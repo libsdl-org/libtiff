@@ -33,6 +33,8 @@
 
 #include <stdbool.h>
 
+struct tiff;
+
 /**
  * \file tif_hash_set.h
  *
@@ -63,11 +65,22 @@ extern "C"
     /** TIFFHashSetFreeEltFunc */
     typedef void (*TIFFHashSetFreeEltFunc)(void *elt);
 
+    /** TIFFHashSetFreeEltFuncExt */
+    typedef void (*TIFFHashSetFreeEltFuncExt)(struct tiff *tif, void *elt);
+
     /* Functions */
 
     TIFFHashSet *TIFFHashSetNew(TIFFHashSetHashFunc fnHashFunc,
                                 TIFFHashSetEqualFunc fnEqualFunc,
                                 TIFFHashSetFreeEltFunc fnFreeEltFunc);
+
+#if defined(__GNUC__) && __GNUC__ >= 4
+    __attribute__((visibility("hidden")))
+#endif
+    TIFFHashSet *TIFFHashSetNewExt(struct tiff *tif,
+                                   TIFFHashSetHashFunc fnHashFunc,
+                                   TIFFHashSetEqualFunc fnEqualFunc,
+                                   TIFFHashSetFreeEltFuncExt fnFreeEltFuncExt);
 
     void TIFFHashSetDestroy(TIFFHashSet *set);
 
