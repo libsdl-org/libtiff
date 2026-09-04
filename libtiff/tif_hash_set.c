@@ -26,9 +26,7 @@
  * DEALINGS IN THE SOFTWARE.
  ****************************************************************************/
 
-#include "tif_config.h"
-
-#include "tif_hash_set.h"
+#include "tiffiop.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -54,9 +52,11 @@ struct _TIFFList
 
 struct _TIFFHashSet
 {
+    TIFF *tif;
     TIFFHashSetHashFunc fnHashFunc;
     TIFFHashSetEqualFunc fnEqualFunc;
     TIFFHashSetFreeEltFunc fnFreeEltFunc;
+    TIFFHashSetFreeEltFuncExt fnFreeEltFuncExt;
     TIFFList **tabList;
     int nSize;
     int nIndiceAllocatedSize;
@@ -110,6 +110,38 @@ static bool TIFFHashSetEqualPointer(const void *elt1, const void *elt2)
     return elt1 == elt2;
 }
 
+static TIFFHashSet *
+TIFFHashSetNewInternal(TIFF *tif, TIFFHashSetHashFunc fnHashFunc,
+                       TIFFHashSetEqualFunc fnEqualFunc,
+                       TIFFHashSetFreeEltFunc fnFreeEltFunc,
+                       TIFFHashSetFreeEltFuncExt fnFreeEltFuncExt)
+{
+    TIFFHashSet *set = (TIFFHashSet *)_TIFFmallocExt(tif, sizeof(TIFFHashSet));
+    if (set == NULL)
+        return NULL;
+    set->tif = tif;
+    set->fnHashFunc = fnHashFunc ? fnHashFunc : TIFFHashSetHashPointer;
+    set->fnEqualFunc = fnEqualFunc ? fnEqualFunc : TIFFHashSetEqualPointer;
+    set->fnFreeEltFunc = fnFreeEltFunc;
+    set->fnFreeEltFuncExt = fnFreeEltFuncExt;
+    set->nSize = 0;
+    set->tabList = (TIFFList **)_TIFFcallocExt(tif, 53, sizeof(TIFFList *));
+    if (set->tabList == NULL)
+    {
+        _TIFFfreeExt(tif, set);
+        return NULL;
+    }
+    set->nIndiceAllocatedSize = 0;
+    set->nAllocatedSize = 53;
+    set->psRecyclingList = NULL;
+    set->nRecyclingListSize = 0;
+    set->bRehash = false;
+#ifdef HASH_DEBUG
+    set->nCollisions = 0;
+#endif
+    return set;
+}
+
 /************************************************************************/
 /*                           TIFFHashSetNew()                           */
 /************************************************************************/
@@ -139,28 +171,46 @@ TIFFHashSet *TIFFHashSetNew(TIFFHashSetHashFunc fnHashFunc,
                             TIFFHashSetEqualFunc fnEqualFunc,
                             TIFFHashSetFreeEltFunc fnFreeEltFunc)
 {
-    TIFFHashSet *set = (TIFFHashSet *)malloc(sizeof(TIFFHashSet));
-    if (set == NULL)
-        return NULL;
-    set->fnHashFunc = fnHashFunc ? fnHashFunc : TIFFHashSetHashPointer;
-    set->fnEqualFunc = fnEqualFunc ? fnEqualFunc : TIFFHashSetEqualPointer;
-    set->fnFreeEltFunc = fnFreeEltFunc;
-    set->nSize = 0;
-    set->tabList = (TIFFList **)(calloc(53, sizeof(TIFFList *)));
-    if (set->tabList == NULL)
-    {
-        free(set);
-        return NULL;
-    }
-    set->nIndiceAllocatedSize = 0;
-    set->nAllocatedSize = 53;
-    set->psRecyclingList = NULL;
-    set->nRecyclingListSize = 0;
-    set->bRehash = false;
-#ifdef HASH_DEBUG
-    set->nCollisions = 0;
-#endif
-    return set;
+    return TIFFHashSetNewInternal(NULL, fnHashFunc, fnEqualFunc, fnFreeEltFunc,
+                                  NULL);
+}
+
+/************************************************************************/
+/*                         TIFFHashSetNewExt()                          */
+/************************************************************************/
+
+/**
+ * Creates a new hash set whose container allocations use the supplied TIFF
+ * handle. The extended element free callback, when non-NULL, receives that
+ * same handle when elements are destroyed, removed, replaced, or released
+ * after a failed insertion. A non-NULL handle must outlive the set, with its
+ * allocation-accounting settings unchanged until set destruction.
+ *
+ * NULL hash and equality callbacks use the pointer defaults. If
+ * fnFreeEltFuncExt is NULL, inserted elements are not freed by the set.
+ *
+ * @param tif TIFF handle used for container allocation and element freeing.
+ * @param fnHashFunc hash function. May be NULL.
+ * @param fnEqualFunc equal function. May be NULL.
+ * @param fnFreeEltFuncExt extended element free function. May be NULL.
+ *
+ * @return a new hash set
+ */
+
+TIFFHashSet *TIFFHashSetNewExt(TIFF *tif, TIFFHashSetHashFunc fnHashFunc,
+                               TIFFHashSetEqualFunc fnEqualFunc,
+                               TIFFHashSetFreeEltFuncExt fnFreeEltFuncExt)
+{
+    return TIFFHashSetNewInternal(tif, fnHashFunc, fnEqualFunc, NULL,
+                                  fnFreeEltFuncExt);
+}
+
+static void TIFFHashSetFreeElement(TIFFHashSet *set, void *elt)
+{
+    if (set->fnFreeEltFuncExt)
+        set->fnFreeEltFuncExt(set->tif, elt);
+    else if (set->fnFreeEltFunc)
+        set->fnFreeEltFunc(elt);
 }
 
 /************************************************************************/
@@ -198,7 +248,7 @@ static TIFFList *TIFFHashSetGetNewListElt(TIFFHashSet *set)
         return psRet;
     }
 
-    return (TIFFList *)malloc(sizeof(TIFFList));
+    return (TIFFList *)_TIFFmallocExt(set->tif, sizeof(TIFFList));
 }
 
 /************************************************************************/
@@ -215,7 +265,7 @@ static void TIFFHashSetReturnListElt(TIFFHashSet *set, TIFFList *psList)
     }
     else
     {
-        free(psList);
+        _TIFFfreeExt(set->tif, psList);
     }
 }
 
@@ -231,11 +281,10 @@ static void TIFFHashSetClearInternal(TIFFHashSet *set, bool bFinalize)
         TIFFList *cur = set->tabList[i];
         while (cur)
         {
-            if (set->fnFreeEltFunc)
-                set->fnFreeEltFunc(cur->pData);
+            TIFFHashSetFreeElement(set, cur->pData);
             TIFFList *psNext = cur->psNext;
             if (bFinalize)
-                free(cur);
+                _TIFFfreeExt(set->tif, cur);
             else
                 TIFFHashSetReturnListElt(set, cur);
             cur = psNext;
@@ -257,14 +306,14 @@ static void TIFFHashSetClearInternal(TIFFHashSet *set, bool bFinalize)
  *
  */
 
-static void TIFFListDestroy(TIFFList *psList)
+static void TIFFListDestroy(TIFF *tif, TIFFList *psList)
 {
     TIFFList *psCurrent = psList;
 
     while (psCurrent)
     {
         TIFFList *const psNext = psCurrent->psNext;
-        free(psCurrent);
+        _TIFFfreeExt(tif, psCurrent);
         psCurrent = psNext;
     }
 }
@@ -287,9 +336,9 @@ void TIFFHashSetDestroy(TIFFHashSet *set)
     if (set)
     {
         TIFFHashSetClearInternal(set, true);
-        free(set->tabList);
-        TIFFListDestroy(set->psRecyclingList);
-        free(set);
+        _TIFFfreeExt(set->tif, set->tabList);
+        TIFFListDestroy(set->tif, set->psRecyclingList);
+        _TIFFfreeExt(set->tif, set);
     }
 }
 
@@ -366,8 +415,8 @@ void TIFFHashSetForeach(TIFFHashSet *set, TIFFHashSetIterEltFunc fnIterFunc,
 static bool TIFFHashSetRehash(TIFFHashSet *set)
 {
     int nNewAllocatedSize = anPrimes[set->nIndiceAllocatedSize];
-    TIFFList **newTabList =
-        (TIFFList **)(calloc((size_t)nNewAllocatedSize, sizeof(TIFFList *)));
+    TIFFList **newTabList = (TIFFList **)_TIFFcallocExt(
+        set->tif, nNewAllocatedSize, sizeof(TIFFList *));
     if (newTabList == NULL)
         return false;
 #ifdef HASH_DEBUG
@@ -395,7 +444,7 @@ static bool TIFFHashSetRehash(TIFFHashSet *set)
             cur = psNext;
         }
     }
-    free(set->tabList);
+    _TIFFfreeExt(set->tif, set->tabList);
     set->tabList = newTabList;
     set->nAllocatedSize = nNewAllocatedSize;
     set->bRehash = false;
@@ -444,8 +493,7 @@ bool TIFFHashSetInsert(TIFFHashSet *set, void *elt)
     void **pElt = TIFFHashSetFindPtr(set, elt);
     if (pElt)
     {
-        if (set->fnFreeEltFunc)
-            set->fnFreeEltFunc(*pElt);
+        TIFFHashSetFreeElement(set, *pElt);
 
         *pElt = elt;
         return true;
@@ -459,8 +507,7 @@ bool TIFFHashSetInsert(TIFFHashSet *set, void *elt)
         if (!TIFFHashSetRehash(set))
         {
             set->nIndiceAllocatedSize--;
-            if (set->fnFreeEltFunc)
-                set->fnFreeEltFunc(elt);
+            TIFFHashSetFreeElement(set, elt);
             return false;
         }
     }
@@ -475,8 +522,7 @@ bool TIFFHashSetInsert(TIFFHashSet *set, void *elt)
     TIFFList *new_elt = TIFFHashSetGetNewListElt(set);
     if (new_elt == NULL)
     {
-        if (set->fnFreeEltFunc)
-            set->fnFreeEltFunc(elt);
+        TIFFHashSetFreeElement(set, elt);
         return false;
     }
     new_elt->pData = elt;
@@ -528,8 +574,10 @@ static bool TIFFHashSetRemoveInternal(TIFFHashSet *set, const void *elt,
         {
             if (!TIFFHashSetRehash(set))
             {
+                /* Rehashing is an optimization. Allocation failure must not
+                 * prevent removal, especially when another set shares
+                 * ownership of the same element. */
                 set->nIndiceAllocatedSize++;
-                return false;
             }
         }
     }
@@ -547,8 +595,7 @@ static bool TIFFHashSetRemoveInternal(TIFFHashSet *set, const void *elt,
             else
                 set->tabList[nHashVal] = cur->psNext;
 
-            if (set->fnFreeEltFunc)
-                set->fnFreeEltFunc(cur->pData);
+            TIFFHashSetFreeElement(set, cur->pData);
 
             TIFFHashSetReturnListElt(set, cur);
 #ifdef HASH_DEBUG
