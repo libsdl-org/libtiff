@@ -85,7 +85,7 @@ JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN=
 endif
 
 if BUILD_STATIC
-STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read
+STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_hash_set_ext
 endif
 
 # Executable programs which need to be built in order to support tests
@@ -276,6 +276,10 @@ thunder_decode_SOURCES = thunder_decode.c
 thunder_decode_LDADD = $(LIBTIFF)
 
 if BUILD_STATIC
+test_hash_set_ext_SOURCES = test_hash_set_ext.c
+test_hash_set_ext_LDADD = $(LIBTIFF)
+test_hash_set_ext_LDFLAGS = -static
+
 rational_precision2double_SOURCES = rational_precision2double.c
 rational_precision2double_LDADD = $(LIBTIFF)
 rational_precision2double_LDFLAGS = -static
