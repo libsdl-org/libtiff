@@ -454,6 +454,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                   va_arg(ap, uint16_t *), v32);
             _TIFFsetShortArrayExt(tif, &td->td_colormap[2],
                                   va_arg(ap, uint16_t *), v32);
+            td->td_colormap_count = v32;
             break;
         case TIFFTAG_EXTRASAMPLES:
             if (!setExtraSamples(tif, ap, &v))
@@ -576,6 +577,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             for (i = 0; i < v; i++)
                 _TIFFsetShortArrayExt(tif, &td->td_transferfunction[i],
                                       va_arg(ap, uint16_t *), count);
+            td->td_transferfunction_count = count;
             break;
         }
         case TIFFTAG_REFERENCEBLACKWHITE:
@@ -1668,6 +1670,7 @@ void TIFFFreeDirectory(TIFF *tif)
     CleanupField(td_colormap[0]);
     CleanupField(td_colormap[1]);
     CleanupField(td_colormap[2]);
+    td->td_colormap_count = 0;
     CleanupField(td_sampleinfo);
     CleanupField(td_subifd);
     CleanupField(td_inknames);
@@ -1675,6 +1678,7 @@ void TIFFFreeDirectory(TIFF *tif)
     CleanupField(td_transferfunction[0]);
     CleanupField(td_transferfunction[1]);
     CleanupField(td_transferfunction[2]);
+    td->td_transferfunction_count = 0;
     CleanupField(td_stripoffset_p);
     CleanupField(td_stripbytecount_p);
     td->td_stripoffsetbyteallocsize = 0;
