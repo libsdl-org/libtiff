@@ -302,9 +302,7 @@ static int setExtraSamples(TIFF *tif, va_list ap, uint32_t *v)
                         "ExtraSamples tag value is changing, "
                         "but TransferFunction was read with a different value. "
                         "Canceling it");
-        TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
-        _TIFFfreeExt(tif, td->td_transferfunction[0]);
-        td->td_transferfunction[0] = NULL;
+        cancelTransferFunction(tif);
     }
 
     td->td_extrasamples = (uint16_t)*v;
@@ -382,7 +380,43 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             td->td_imagelength = (uint32_t)va_arg(ap, uint32_t);
             break;
         case TIFFTAG_BITSPERSAMPLE:
-            td->td_bitspersample = (uint16_t)va_arg(ap, uint16_vap);
+            v = (uint16_t)va_arg(ap, uint16_vap);
+            /*
+             * ColorMap and TransferFunction were allocated with
+             * 2**BitsPerSample entries per plane, for the BitsPerSample in
+             * effect when they were set.  A different BitsPerSample leaves
+             * them the wrong length for the tag they describe, so cancel
+             * them, as SamplesPerPixel already does for SMinSampleValue and
+             * SMaxSampleValue (see
+             * http://bugzilla.maptools.org/show_bug.cgi?id=2500), and as
+             * SamplesPerPixel and ExtraSamples already do for the number of
+             * TransferFunction curves (see
+             * http://bugzilla.maptools.org/show_bug.cgi?id=2820).
+             *
+             * Only a tag the caller actually set is cancelled: the default
+             * TransferFunction built by TIFFGetFieldDefaulted() does not set
+             * FIELD_TRANSFERFUNCTION and is not the caller's to lose.
+             */
+            if (v != td->td_bitspersample)
+            {
+                if (TIFFFieldSet(tif, FIELD_COLORMAP))
+                {
+                    TIFFWarningExtR(tif, module,
+                                    "BitsPerSample tag value is changing, "
+                                    "but ColorMap was read with a different "
+                                    "value. Canceling it");
+                    cancelColorMap(tif);
+                }
+                if (TIFFFieldSet(tif, FIELD_TRANSFERFUNCTION))
+                {
+                    TIFFWarningExtR(tif, module,
+                                    "BitsPerSample tag value is changing, "
+                                    "but TransferFunction was read with a "
+                                    "different value. Canceling it");
+                    cancelTransferFunction(tif);
+                }
+            }
+            td->td_bitspersample = (uint16_t)v;
             /*
              * If the data require post-decoding processing to byte-swap
              * samples, set it up here.  Note that since tags are required
@@ -485,9 +519,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                     "SamplesPerPixel tag value is changing, "
                                     "but TransferFunction was read with a "
                                     "different value. Canceling it");
-                    TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
-                    _TIFFfreeExt(tif, td->td_transferfunction[0]);
-                    td->td_transferfunction[0] = NULL;
+                    cancelTransferFunction(tif);
                 }
             }
             td->td_samplesperpixel = (uint16_t)v;
