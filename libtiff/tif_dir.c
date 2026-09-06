@@ -133,6 +133,132 @@ static void setDoubleArrayOneValue(TIFF *tif, double **vpp, double value,
 }
 
 /*
+ * Install a short array together with the number of elements it holds.
+ *
+ * The count is the only record the library keeps of the length of the
+ * array, so it is written here and nowhere else, and is cleared whenever
+ * the array is not installed.  Returns zero if the array could not be
+ * allocated.
+ */
+static int setShortArrayWithCount(TIFF *tif, uint16_t **wpp, uint32_t *countp,
+                                  const uint16_t *wp, uint32_t n)
+{
+    _TIFFsetShortArrayExt(tif, wpp, wp, n);
+    if (*wpp == NULL)
+    {
+        *countp = 0;
+        return 0;
+    }
+    *countp = n;
+    return 1;
+}
+
+/*
+ * Drop a ColorMap or a TransferFunction that no longer describes the
+ * directory it belongs to: release every plane, clear the recorded length
+ * with them, and unset the tag.
+ */
+static void cancelColorMap(TIFF *tif)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    int i;
+
+    for (i = 0; i < 3; i++)
+    {
+        if (td->td_colormap[i] != NULL)
+        {
+            _TIFFfreeExt(tif, td->td_colormap[i]);
+            td->td_colormap[i] = NULL;
+        }
+    }
+    td->td_colormap_count = 0;
+    TIFFClrFieldBit(tif, FIELD_COLORMAP);
+}
+
+static void cancelTransferFunction(TIFF *tif)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    int i;
+
+    for (i = 0; i < 3; i++)
+    {
+        if (td->td_transferfunction[i] != NULL)
+        {
+            _TIFFfreeExt(tif, td->td_transferfunction[i]);
+            td->td_transferfunction[i] = NULL;
+        }
+    }
+    td->td_transferfunction_count = 0;
+    TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
+}
+
+/*
+ * Install the ColorMap arrays.
+ *
+ * All three planes hold count entries and are installed as a unit, so that
+ * the length of the ColorMap never has to be derived from BitsPerSample
+ * again.  A missing plane is rejected here rather than left as a NULL
+ * pointer for TIFFWriteDirectory() to dereference.
+ */
+static int setColorMap(TIFF *tif, va_list ap, uint32_t count)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    static const char module[] = "setColorMap";
+    uint16_t *cm[3];
+    int i;
+
+    for (i = 0; i < 3; i++)
+    {
+        cm[i] = va_arg(ap, uint16_t *);
+        if (cm[i] == NULL) /* typically missing param */
+        {
+            TIFFErrorExtR(tif, module,
+                          "%s: ColorMap requires three arrays of %" PRIu32
+                          " values each",
+                          tif->tif_name, count);
+            return 0; /* nothing installed yet, leave the old value alone */
+        }
+    }
+    for (i = 0; i < 3; i++)
+    {
+        if (!setShortArrayWithCount(tif, &td->td_colormap[i],
+                                    &td->td_colormap_count, cm[i], count))
+        {
+            cancelColorMap(tif);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/*
+ * Install the TransferFunction curves.
+ *
+ * Depending on SamplesPerPixel and ExtraSamples either one or three curves
+ * of count entries are expected.  As for the ColorMap, the curves and the
+ * count they were allocated for are installed as a unit.
+ */
+static int setTransferFunction(TIFF *tif, va_list ap, uint32_t count)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    uint32_t i;
+    uint32_t v;
+
+    v = (td->td_samplesperpixel - td->td_extrasamples) > 1 ? 3 : 1;
+    for (i = 0; i < v; i++)
+    {
+        if (!setShortArrayWithCount(tif, &td->td_transferfunction[i],
+                                    &td->td_transferfunction_count,
+                                    va_arg(ap, uint16_t *), count))
+        {
+            cancelTransferFunction(tif);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/*
  * Install extra samples information.
  */
 static int setExtraSamples(TIFF *tif, va_list ap, uint32_t *v)
@@ -448,13 +574,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 goto badvalue;
             }
             v32 = 1U << td->td_bitspersample;
-            _TIFFsetShortArrayExt(tif, &td->td_colormap[0],
-                                  va_arg(ap, uint16_t *), v32);
-            _TIFFsetShortArrayExt(tif, &td->td_colormap[1],
-                                  va_arg(ap, uint16_t *), v32);
-            _TIFFsetShortArrayExt(tif, &td->td_colormap[2],
-                                  va_arg(ap, uint16_t *), v32);
-            td->td_colormap_count = v32;
+            if (!setColorMap(tif, ap, v32))
+                status = 0;
             break;
         case TIFFTAG_EXTRASAMPLES:
             if (!setExtraSamples(tif, ap, &v))
@@ -564,22 +685,14 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             td->td_ycbcrsubsampling[1] = (uint16_t)va_arg(ap, uint16_vap);
             break;
         case TIFFTAG_TRANSFERFUNCTION:
-        {
-            uint32_t i;
-            uint32_t count;
             if (td->td_bitspersample >= 32)
             {
                 v = td->td_bitspersample;
                 goto badvalue;
             }
-            count = 1U << td->td_bitspersample;
-            v = (td->td_samplesperpixel - td->td_extrasamples) > 1 ? 3 : 1;
-            for (i = 0; i < v; i++)
-                _TIFFsetShortArrayExt(tif, &td->td_transferfunction[i],
-                                      va_arg(ap, uint16_t *), count);
-            td->td_transferfunction_count = count;
+            if (!setTransferFunction(tif, ap, 1U << td->td_bitspersample))
+                status = 0;
             break;
-        }
         case TIFFTAG_REFERENCEBLACKWHITE:
             /* XXX should check for null range */
             _TIFFsetFloatArrayExt(tif, &td->td_refblackwhite,
