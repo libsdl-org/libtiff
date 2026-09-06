@@ -2168,12 +2168,13 @@ static int TIFFWriteDirectoryTagColormap(TIFF *tif, uint32_t *ndir,
     tmsize_t plane_bytes;
     uint16_t *n;
     int o;
-    if (tif->tif_dir.td_bitspersample >= 32)
+    m = tif->tif_dir.td_colormap_count;
+    if (m == 0)
     {
-        TIFFErrorExtR(tif, module, "BitsPerSample too large for Colormap");
-        return (0);
+        TIFFWarningExtR(tif, module,
+                        "No ColorMap entries stored. Tag not written to file");
+        return (1); /* Not an error; only tag is not written. */
     }
-    m = 1U << tif->tif_dir.td_bitspersample;
     count64 = _TIFFMultiply64(tif, 3U, m, module);
     if (count64 == 0)
         return (0);
@@ -2217,16 +2218,18 @@ static int TIFFWriteDirectoryTagTransferfunction(TIFF *tif, uint32_t *ndir,
     uint16_t n;
     uint16_t *o;
     int p;
-    /* TIFFTAG_TRANSFERFUNCTION expects (1 or 3) pointer to arrays with
-     * 2**BitsPerSample uint16_t values.
+    /* TIFFTAG_TRANSFERFUNCTION is (1 or 3) arrays of
+     * td_transferfunction_count uint16_t values, that count being the
+     * length they were allocated with.
      */
-    if (tif->tif_dir.td_bitspersample >= 32)
+    m = tif->tif_dir.td_transferfunction_count;
+    if (m == 0)
     {
-        TIFFErrorExtR(tif, module,
-                      "BitsPerSample too large for TransferFunction");
-        return (0);
+        TIFFWarningExtR(
+            tif, module,
+            "No TransferFunction entries stored. Tag not written to file");
+        return (1); /* Not an error; only tag is not written. */
     }
-    m = 1U << tif->tif_dir.td_bitspersample;
     plane_bytes = _TIFFCastUInt64ToSSize(
         tif, _TIFFMultiply64(tif, m, sizeof(uint16_t), module), module);
     if (plane_bytes == 0)
