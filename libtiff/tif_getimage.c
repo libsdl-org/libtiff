@@ -1029,20 +1029,38 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 ret = 0;
                 break;
             }
+            /* The put routines read from buf + pos inside the tile buffer
+             * of size bufsize. Compute pos in 64-bit so that 32-bit builds
+             * cannot wrap this arithmetic; the check below then keeps pos
+             * inside the buffer. */
+            uint32_t trow = ((uint32_t)row + (uint32_t)img->row_offset) % th;
+            uint64_t pos64;
             if (ycbcr_subsampled)
             {
-                uint32_t rit = ((uint32_t)row + (uint32_t)img->row_offset) % th;
-                pos = (tmsize_t)(rit / ycbcr_ss_v) * ycbcr_bpr * ycbcr_bsz +
-                      (tmsize_t)(fromskew / ycbcr_ss_h) * ycbcr_bsz;
+                pos64 = (uint64_t)(trow / ycbcr_ss_v) * ycbcr_bpr * ycbcr_bsz +
+                        (uint64_t)((uint32_t)fromskew / ycbcr_ss_h) * ycbcr_bsz;
             }
             else
             {
-                pos = (((uint32_t)row + (uint32_t)img->row_offset) % th) *
-                          TIFFTileRowSize(tif) +
-                      (((tmsize_t)fromskew * img->samplesperpixel *
-                        img->bitspersample) /
-                       8);
+                tmsize_t trowsize = TIFFTileRowSize(tif);
+                if (trowsize < 0)
+                {
+                    ret = 0;
+                    break;
+                }
+                pos64 = (uint64_t)trow * (uint64_t)trowsize +
+                        ((uint64_t)(uint32_t)fromskew * img->samplesperpixel *
+                         img->bitspersample) /
+                            8;
             }
+            if (pos64 > (uint64_t)bufsize)
+            {
+                TIFFErrorExtR(tif, TIFFFileName(tif),
+                              "Integer overflow in gtTileContig");
+                ret = 0;
+                break;
+            }
+            pos = (tmsize_t)pos64;
             if (tocol + this_tw > wcpy)
             {
                 /*
@@ -1260,9 +1278,19 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
 
             /* For SEPARATE the pos-offset is per sample and should not be
              * multiplied by img->samplesperpixel. */
-            pos = (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) % th) *
-                      TIFFTileRowSize(tif) +
-                  ((tmsize_t)fromskew * img->bitspersample / 8);
+            /* Same 64-bit safety net as in gtTileContig(). */
+            uint32_t trow = (uint32_t)((int32_t)row + img->row_offset) % th;
+            tmsize_t trowsize = TIFFTileRowSize(tif);
+            uint64_t pos64 = ((uint64_t)trow * (uint64_t)trowsize) +
+                             (((uint64_t)fromskew * img->bitspersample) / 8);
+            if (trowsize < 0 || pos64 > (uint64_t)bufsize)
+            {
+                TIFFErrorExtR(tif, TIFFFileName(tif),
+                              "Integer overflow in gtTileSeparate");
+                ret = 0;
+                break;
+            }
+            pos = (tmsize_t)pos64;
             if (tocol + this_tw > wcpy)
             {
                 /*
