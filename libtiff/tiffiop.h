@@ -480,6 +480,7 @@ extern "C"
         TIFF_ATTRIBUTE((__format__(__printf__, 4, 5)));
 
     extern uint32_t _TIFFMultiply32(TIFF *, uint32_t, uint32_t, const char *);
+    extern uint32_t _TIFFParseUInt32(const char *, uint32_t, uint32_t);
     extern uint64_t _TIFFMultiply64(TIFF *, uint64_t, uint64_t, const char *);
     extern uint64_t _TIFFAdd64(TIFF *, uint64_t, uint64_t, const char *);
     extern tmsize_t _TIFFMultiplySSize(TIFF *, tmsize_t, tmsize_t,

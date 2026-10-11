@@ -29,8 +29,10 @@
  */
 #include "tif_predict.h"
 #include "tiffiop.h"
+#include <errno.h>
 #include <float.h>
 #include <math.h>
+#include <stdlib.h>
 
 uint32_t _TIFFMultiply32(TIFF *tif, uint32_t first, uint32_t second,
                          const char *where)
@@ -48,6 +50,21 @@ uint64_t _TIFFMultiply64(TIFF *tif, uint64_t first, uint64_t second,
     }
 
     return first * second;
+}
+
+uint32_t _TIFFParseUInt32(const char *str, uint32_t default_value,
+                          uint32_t max_value)
+{
+    unsigned long val;
+    char *endptr;
+
+    if (str == NULL || *str == '\0')
+        return default_value;
+    errno = 0;
+    val = strtoul(str, &endptr, 10);
+    if (errno != 0 || endptr == str || *endptr != '\0' || val > max_value)
+        return default_value;
+    return (uint32_t)val;
 }
 
 uint64_t _TIFFAdd64(TIFF *tif, uint64_t first, uint64_t second,
