@@ -546,6 +546,8 @@ else
   HAVE_PIXARLOG=no
 fi
 
+AM_CONDITIONAL(HAVE_PIXARLOG, test "$HAVE_PIXARLOG" = 'yes')
+
 dnl ---------------------------------------------------------------------------
 dnl Check for JPEG.
 dnl ---------------------------------------------------------------------------
