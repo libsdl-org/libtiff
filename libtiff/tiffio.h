@@ -294,6 +294,48 @@ typedef struct
 #define TIFF_ATTRIBUTE(x) /*nothing*/
 #endif
 
+/*
+ * Attributes describing memory allocation functions to the compiler.
+ *
+ * TIFF_ATTRIBUTE_MALLOC: the function returns a new block of memory, or NULL.
+ * TIFF_ATTRIBUTE_ALLOC_SIZE(n): the size in bytes of the returned block is
+ * given by argument n.
+ * TIFF_ATTRIBUTE_ALLOC_SIZE2(n, m): the size in bytes is the product of
+ * arguments n and m.
+ * TIFF_ATTRIBUTE_DEALLOC(f, n): the returned block must be released by
+ * passing it as argument n of function f.
+ *
+ * GCC and Clang use them for diagnostics such as -Warray-bounds and
+ * -Wstringop-overflow, and for the run-time checks of _FORTIFY_SOURCE and
+ * -fsanitize=object-size. GCC 11 or later also diagnoses a block released
+ * with the wrong function (-Wmismatched-dealloc) or used after it has been
+ * released (-Wuse-after-free).
+ */
+#if defined(__has_attribute)
+#if __has_attribute(__malloc__)
+#define TIFF_ATTRIBUTE_MALLOC __attribute__((__malloc__))
+#endif
+#if __has_attribute(__alloc_size__)
+#define TIFF_ATTRIBUTE_ALLOC_SIZE(n) __attribute__((__alloc_size__(n)))
+#define TIFF_ATTRIBUTE_ALLOC_SIZE2(n, m) __attribute__((__alloc_size__(n, m)))
+#endif
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#if __GNUC__ >= 11
+#define TIFF_ATTRIBUTE_DEALLOC(f, n) __attribute__((__malloc__(f, n)))
+#endif
+#endif
+#ifndef TIFF_ATTRIBUTE_MALLOC
+#define TIFF_ATTRIBUTE_MALLOC
+#endif
+#ifndef TIFF_ATTRIBUTE_ALLOC_SIZE
+#define TIFF_ATTRIBUTE_ALLOC_SIZE(n)
+#define TIFF_ATTRIBUTE_ALLOC_SIZE2(n, m)
+#endif
+#ifndef TIFF_ATTRIBUTE_DEALLOC
+#define TIFF_ATTRIBUTE_DEALLOC(f, n)
+#endif
+
 #if defined(c_plusplus) || defined(__cplusplus)
 extern "C"
 {
