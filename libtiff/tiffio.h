@@ -365,10 +365,13 @@ extern "C"
      * Auxiliary functions.
      */
 #ifndef TIFF_DO_NOT_USE_NON_EXT_ALLOC_FUNCTIONS
-    extern void *_TIFFmalloc(tmsize_t s);
-    extern void *_TIFFcalloc(tmsize_t nmemb, tmsize_t siz);
-    extern void *_TIFFrealloc(void *p, tmsize_t s);
     extern void _TIFFfree(void *p);
+    extern void *_TIFFmalloc(tmsize_t s) TIFF_ATTRIBUTE_MALLOC
+        TIFF_ATTRIBUTE_ALLOC_SIZE(1) TIFF_ATTRIBUTE_DEALLOC(_TIFFfree, 1);
+    extern void *_TIFFcalloc(tmsize_t nmemb, tmsize_t siz) TIFF_ATTRIBUTE_MALLOC
+        TIFF_ATTRIBUTE_ALLOC_SIZE2(1, 2) TIFF_ATTRIBUTE_DEALLOC(_TIFFfree, 1);
+    extern void *_TIFFrealloc(void *p, tmsize_t s) TIFF_ATTRIBUTE_ALLOC_SIZE(2)
+        TIFF_ATTRIBUTE_DEALLOC(_TIFFfree, 1);
 #endif
     extern void _TIFFmemset(void *p, int v, tmsize_t c);
     extern void _TIFFmemcpy(void *d, const void *s, tmsize_t c);
