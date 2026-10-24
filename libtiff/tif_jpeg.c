@@ -1524,6 +1524,7 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
     JPEGState *sp = JState(tif);
     tmsize_t nrows;
+    tmsize_t jpeg_row_bytes;
     (void)s;
 
     /*
@@ -1557,6 +1558,14 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
         memset(buf, 0, (size_t)cc);
     }
 
+    /* Number of bytes libjpeg writes for one output row.  For a
+     * planar-separate image with subsampling, JPEGPreDecode() scales
+     * sp->strile_width by the sampling factor, so the guard above can pass
+     * while libjpeg only produces a downsampled component row.  Every byte
+     * of the caller's scanline must be defined: zero the tail. */
+    jpeg_row_bytes =
+        (tmsize_t)sp->cinfo.d.output_width * sp->cinfo.d.output_components;
+
     /* data is expected to be read in multiples of a scanline */
     if (nrows)
     {
@@ -1573,6 +1582,10 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                 memset(buf, 0, (size_t)cc);
                 return (0);
             }
+
+            if (jpeg_row_bytes < sp->bytesperline)
+                memset(buf + jpeg_row_bytes, 0,
+                       (size_t)(sp->bytesperline - jpeg_row_bytes));
 
             ++tif->tif_dir.td_row;
             buf += sp->bytesperline;
@@ -1650,6 +1663,8 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
         {
             if (line_work_buf != NULL)
             {
+                tmsize_t row_bytes = sp->bytesperline;
+
                 /*
                  * In the MK1 case, we always read into a 16bit
                  * buffer, and then pack down to 12bit or 8bit.
@@ -1685,6 +1700,7 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                     if ((value_count & 1) != 0)
                         JPEGWritePacked12Sample((uint8_t *)buf, value_count - 1,
                                                 line_work_buf[value_count - 1]);
+                    row_bytes = (value_count * 3 + 1) / 2;
                 }
                 else if (sp->cinfo.d.data_precision == 8)
                 {
@@ -1698,7 +1714,14 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                         ((unsigned char *)buf)[iValue] =
                             (unsigned char)(line_work_buf[iValue] & 0xff);
                     }
+                    row_bytes = value_count;
                 }
+
+                /* See the 8-bit JPEGDecode(): a downsampled separate-plane
+                 * row is shorter than sp->bytesperline.  Zero the tail. */
+                if (row_bytes < sp->bytesperline)
+                    memset(buf + row_bytes, 0,
+                           (size_t)(sp->bytesperline - row_bytes));
             }
 
             ++tif->tif_dir.td_row;
