@@ -2353,6 +2353,8 @@ static int LogL16InitState(TIFF *tif)
             multiply_ms(tif, module, td->td_imagewidth, td->td_imagelength);
     if (sp->tbuflen == 0)
         return (0); /* already reported by multiply_ms() */
+    _TIFFfreeExt(tif, sp->tbuf);
+    sp->tbuf = NULL;
     if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(int16_t)) == 0 ||
         (sp->tbuf = (uint8_t *)_TIFFmallocExt(
              tif, (tmsize_t)((size_t)sp->tbuflen * sizeof(int16_t)))) == NULL)
@@ -2494,6 +2496,8 @@ static int LogLuvInitState(TIFF *tif)
             multiply_ms(tif, module, td->td_imagewidth, td->td_imagelength);
     if (sp->tbuflen == 0)
         return (0); /* already reported by multiply_ms() */
+    _TIFFfreeExt(tif, sp->tbuf);
+    sp->tbuf = NULL;
     if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(uint32_t)) ==
             0 ||
         (sp->tbuf = (uint8_t *)_TIFFmallocExt(
@@ -2830,11 +2834,12 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
 {
     static const char module[] = "LogLuvVSetField";
     LogLuvState *sp = DecoderState(tif);
-    int bps, fmt;
+    int bps, fmt, old_datafmt;
 
     switch (tag)
     {
         case TIFFTAG_SGILOGDATAFMT:
+            old_datafmt = sp->user_datafmt;
             sp->user_datafmt = (int)va_arg(ap, int);
             /*
              * Tweak the TIFF header so that the rest of libtiff knows what
@@ -2869,6 +2874,15 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                         sp->user_datafmt);
                     return (0);
             }
+            /* Undo the samples/pixel change made for SGILOGDATAFMT_RAW. */
+            if (old_datafmt == SGILOGDATAFMT_RAW &&
+                sp->user_datafmt != SGILOGDATAFMT_RAW &&
+                tif->tif_dir.td_photometric == PHOTOMETRIC_LOGLUV)
+            {
+                if (!TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3))
+                    return (0);
+            }
+
             if (!TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps))
                 return (0);
             if (!TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, fmt))
@@ -2879,6 +2893,21 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
             tif->tif_dir.td_tilesize =
                 isTiled(tif) ? TIFFTileSize(tif) : (tmsize_t)-1;
             tif->tif_dir.td_scanlinesize = TIFFScanlineSize(tif);
+            /*
+             * pixel_size, tfunc and tbuf depend on the data format: redo
+             * the codec setup if it has already been done.
+             */
+            if (sp->user_datafmt != old_datafmt &&
+                (tif->tif_flags & TIFF_CODERSETUP))
+            {
+                if (tif->tif_mode != O_RDONLY)
+                    tif->tif_flags &= ~TIFF_CODERSETUP;
+                else if (!LogLuvSetupDecode(tif))
+                {
+                    tif->tif_flags &= ~TIFF_CODERSETUP;
+                    return (0);
+                }
+            }
             return (1);
         case TIFFTAG_SGILOGENCODE:
             sp->encode_meth = (int)va_arg(ap, int);
