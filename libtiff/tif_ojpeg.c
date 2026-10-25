@@ -2771,8 +2771,10 @@ static int jpeg_read_scanlines_encap(OJPEGState *sp,
         return 0;
     else
     {
-        jpeg_read_scanlines(cinfo, (JSAMPARRAY)scanlines, max_lines);
-        return 1;
+        /* 0 when libjpeg has no more lines, e.g. when the file declares
+         * more lines than the JPEG frame has: callers treat it as an error. */
+        return (int)jpeg_read_scanlines(cinfo, (JSAMPARRAY)scanlines,
+                                        max_lines);
     }
 }
 #endif
@@ -2786,8 +2788,8 @@ static int jpeg_read_raw_data_encap(OJPEGState *sp,
         return 0;
     else
     {
-        jpeg_read_raw_data(cinfo, (JSAMPIMAGE)data, max_lines);
-        return 1;
+        /* Same as jpeg_read_scanlines_encap(). */
+        return (int)jpeg_read_raw_data(cinfo, (JSAMPIMAGE)data, max_lines);
     }
 }
 #endif

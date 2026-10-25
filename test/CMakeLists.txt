@@ -495,6 +495,12 @@ set_target_properties(test_pixarlog_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_pixarlog_stale_tags PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_pixarlog_stale_tags)
 
+add_executable(test_ojpeg_short_scanlines ../placeholder.h)
+target_sources(test_ojpeg_short_scanlines PRIVATE test_ojpeg_short_scanlines.c)
+set_target_properties(test_ojpeg_short_scanlines PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_ojpeg_short_scanlines PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_ojpeg_short_scanlines)
+
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
   tiff_target_compile_as_cxx(${target})
