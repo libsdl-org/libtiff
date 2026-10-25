@@ -46,6 +46,79 @@ extern "C" void handle_error(const char *unused, const char *unused2,
     return;
 }
 
+/* One function per codec, so that each codec gets its own crash signature.
+ * The volatile store keeps the compiler from merging the instances. */
+template <uint16_t compression>
+[[noreturn]] __attribute__((noinline)) static void unwritten_output()
+{
+    volatile uint16_t c = compression;
+    (void)c;
+    abort();
+}
+
+static void report_unwritten_output(uint16_t compression)
+{
+    switch (compression)
+    {
+#define CODEC(c)                                                               \
+    case c:                                                                    \
+        unwritten_output<c>();
+        CODEC(COMPRESSION_NONE)
+        CODEC(COMPRESSION_LZW)
+        CODEC(COMPRESSION_OJPEG)
+        CODEC(COMPRESSION_JPEG)
+        CODEC(COMPRESSION_ADOBE_DEFLATE)
+        CODEC(COMPRESSION_DEFLATE)
+        CODEC(COMPRESSION_NEXT)
+        CODEC(COMPRESSION_PACKBITS)
+        CODEC(COMPRESSION_THUNDERSCAN)
+        CODEC(COMPRESSION_PIXARLOG)
+        CODEC(COMPRESSION_SGILOG)
+        CODEC(COMPRESSION_SGILOG24)
+        CODEC(COMPRESSION_JBIG)
+        CODEC(COMPRESSION_LERC)
+        CODEC(COMPRESSION_LZMA)
+        CODEC(COMPRESSION_ZSTD)
+        CODEC(COMPRESSION_WEBP)
+#undef CODEC
+        default:
+            unwritten_output<0>();
+    }
+}
+
+/* A strip or tile read that reports success must have written every byte it
+ * reports. Decode it twice into buffers filled with different patterns: a
+ * byte that still holds its pattern in both buffers was never written. (Some
+ * decoders produce different output when the same strip or tile is read
+ * again, so the buffers are not simply compared.) */
+static void read_strile_twice(tmsize_t (*read_fn)(TIFF *, uint32_t, void *,
+                                                  tmsize_t),
+                              TIFF *tif, uint32_t strile, uint8_t *buf1,
+                              uint8_t *buf2, tmsize_t size)
+{
+    uint16_t compression = COMPRESSION_NONE;
+    TIFFGetField(tif, TIFFTAG_COMPRESSION, &compression);
+
+    memset(buf1, 0x55, (size_t)size);
+    tmsize_t ret1 = read_fn(tif, strile, buf1, size);
+    /* The CCITT decoders deliberately return success for badly terminated
+     * data, leaving the remaining rows unwritten. */
+    if (ret1 <= 0 || compression == COMPRESSION_CCITTRLE ||
+        compression == COMPRESSION_CCITTRLEW ||
+        compression == COMPRESSION_CCITTFAX3 ||
+        compression == COMPRESSION_CCITTFAX4)
+        return;
+    memset(buf2, 0xAA, (size_t)size);
+    tmsize_t ret2 = read_fn(tif, strile, buf2, size);
+    if (ret2 != ret1)
+        return;
+    for (tmsize_t i = 0; i < ret1; i++)
+    {
+        if (buf1[i] == 0x55 && buf2[i] == 0xAA)
+            report_unwritten_output(compression);
+    }
+}
+
 static void read_striles(TIFF *tif)
 {
     if (TIFFIsTiled(tif))
@@ -68,9 +141,12 @@ static void read_striles(TIFF *tif)
         {
             return;
         }
-        void *buf = _TIFFmalloc(tilesize);
-        if (buf == NULL)
+        uint8_t *buf = (uint8_t *)_TIFFmalloc(tilesize);
+        uint8_t *buf2 = (uint8_t *)_TIFFmalloc(tilesize);
+        if (buf == NULL || buf2 == NULL)
         {
+            _TIFFfree(buf);
+            _TIFFfree(buf2);
             return;
         }
         uint32_t ntiles = TIFFNumberOfTiles(tif);
@@ -80,9 +156,11 @@ static void read_striles(TIFF *tif)
         }
         for (uint32_t tile = 0; tile < ntiles; tile++)
         {
-            TIFFReadEncodedTile(tif, tile, buf, (tmsize_t)-1);
+            read_strile_twice(TIFFReadEncodedTile, tif, tile, buf, buf2,
+                              tilesize);
         }
         _TIFFfree(buf);
+        _TIFFfree(buf2);
     }
     else
     {
@@ -103,9 +181,12 @@ static void read_striles(TIFF *tif)
         {
             return;
         }
-        void *buf = _TIFFmalloc(stripsize);
-        if (buf == NULL)
+        uint8_t *buf = (uint8_t *)_TIFFmalloc(stripsize);
+        uint8_t *buf2 = (uint8_t *)_TIFFmalloc(stripsize);
+        if (buf == NULL || buf2 == NULL)
         {
+            _TIFFfree(buf);
+            _TIFFfree(buf2);
             return;
         }
         uint32_t nstrips = TIFFNumberOfStrips(tif);
@@ -115,9 +196,11 @@ static void read_striles(TIFF *tif)
         }
         for (uint32_t strip = 0; strip < nstrips; strip++)
         {
-            TIFFReadEncodedStrip(tif, strip, buf, (tmsize_t)-1);
+            read_strile_twice(TIFFReadEncodedStrip, tif, strip, buf, buf2,
+                              stripsize);
         }
         _TIFFfree(buf);
+        _TIFFfree(buf2);
     }
 }
 
@@ -158,8 +241,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
         uint32_t size = __TIFFSafeMultiply(uint32_t, w, h);
         if (size != 0 && size <= MAX_SIZE / sizeof(uint32_t))
         {
-            uint32_t *raster =
-                (uint32_t *)_TIFFmalloc(size * sizeof(uint32_t));
+            uint32_t *raster = (uint32_t *)_TIFFmalloc(size * sizeof(uint32_t));
             if (raster != NULL)
             {
                 TIFFReadRGBAImageOriented(tif, w, h, raster,
