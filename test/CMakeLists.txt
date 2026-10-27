@@ -135,6 +135,13 @@ set_target_properties(strip_rw PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(strip_rw PRIVATE tiff tiff_port)
 list(APPEND simple_tests strip_rw)
 
+# LogLuv strip/tile row-multiple precondition (tif_luv.c)
+add_executable(logluv_fractional_rows ../placeholder.h)
+target_sources(logluv_fractional_rows PRIVATE logluv_fractional_rows.c)
+set_target_properties(logluv_fractional_rows PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(logluv_fractional_rows PRIVATE tiff tiff_port)
+list(APPEND simple_tests logluv_fractional_rows)
+
 add_executable(rewrite ../placeholder.h)
 target_sources(rewrite PRIVATE rewrite_tag.c)
 set_target_properties(rewrite PROPERTIES LINKER_LANGUAGE CXX)
