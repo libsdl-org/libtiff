@@ -303,12 +303,20 @@ int main(void)
     int failed = 0;
 
     for (l = 0; l < SMALL_COUNT; l++)
+    {
         small_map[l] = (uint16_t)(l * 0xffff / (SMALL_COUNT - 1));
+    }
     for (i = 0; i < 3; i++)
+    {
         for (l = 0; l < FINAL_COUNT; l++)
+        {
             final_map[i][l] = (uint16_t)((l + i) * 257);
+        }
+    }
     for (l = 0; l < FINAL_COUNT; l++)
+    {
         curve[l] = (uint16_t)(l * 257);
+    }
 
     /* Every case is run even after one has failed, so that a report names
      * all of them rather than only the first. */
