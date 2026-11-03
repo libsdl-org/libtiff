@@ -1179,6 +1179,9 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
     if (TIFFGetField(hTIFF, TIFFTAG_ROWSPERSTRIP, &(nBlockYSize)))
     {
         nBlockXSize = nXSize;
+        /* TIFFStripSize() covers at most ImageLength rows. */
+        if (nBlockYSize > nYSize)
+            nBlockYSize = nYSize;
         bTiled = FALSE;
     }
     else
