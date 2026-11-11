@@ -489,6 +489,12 @@ set_target_properties(test_pixarlog_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_pixarlog_stale_tags PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_pixarlog_stale_tags)
 
+add_executable(test_exif_custom_ifd ../placeholder.h)
+target_sources(test_exif_custom_ifd PRIVATE test_exif_custom_ifd.c)
+set_target_properties(test_exif_custom_ifd PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_exif_custom_ifd PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_exif_custom_ifd)
+
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
   tiff_target_compile_as_cxx(${target})
