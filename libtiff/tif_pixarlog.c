@@ -1668,14 +1668,33 @@ static void PixarLogClose(TIFF *tif)
 
     if (sp->state & PLSTATE_INIT)
     {
-        /* We test the state to avoid an issue such as in
-         * http://bugzilla.maptools.org/show_bug.cgi?id=2604
-         * What appends in that case is that the bitspersample is 1 and
-         * a TransferFunction is set. The size of the TransferFunction
-         * depends on 1<<bitspersample. So if we increase it, an access
-         * out of the buffer will happen at directory flushing.
-         * Another option would be to clear those targs.
-         */
+        /* Invalidate BPS-dependent tags before changing BitsPerSample.
+         * ColorMap and TransferFunction have 1<<BPS entries per plane;
+         * increasing BPS to 8 causes an OOB read in the directory writer
+         * (see bugzilla 2604).  SMin/SMaxSampleValue are double arrays
+         * sized by SamplesPerPixel, not BPS, but are invalidated because
+         * the codec also forces SampleFormat to UINT and stores 8-bit
+         * data, so the old extrema no longer describe the samples.
+         * We cannot use TIFFSetField() here because OkToChangeTag()
+         * blocks BPS changes after TIFF_BEENWRITING. */
+        if (td->td_bitspersample != 8)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                _TIFFfreeExt(tif, td->td_colormap[i]);
+                td->td_colormap[i] = NULL;
+                _TIFFfreeExt(tif, td->td_transferfunction[i]);
+                td->td_transferfunction[i] = NULL;
+            }
+            TIFFClrFieldBit(tif, FIELD_COLORMAP);
+            TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
+            _TIFFfreeExt(tif, td->td_sminsamplevalue);
+            td->td_sminsamplevalue = NULL;
+            TIFFClrFieldBit(tif, FIELD_SMINSAMPLEVALUE);
+            _TIFFfreeExt(tif, td->td_smaxsamplevalue);
+            td->td_smaxsamplevalue = NULL;
+            TIFFClrFieldBit(tif, FIELD_SMAXSAMPLEVALUE);
+        }
         td->td_bitspersample = 8;
         td->td_sampleformat = SAMPLEFORMAT_UINT;
     }
