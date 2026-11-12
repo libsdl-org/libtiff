@@ -208,6 +208,8 @@ static int LogL16Decode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 
     if (sp->tbuflen < npixels)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(op, 0, occ);
         TIFFErrorExtR(tif, module, "Translation buffer too short");
         return (0);
     }
@@ -240,6 +242,8 @@ static int LogL16Decode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
         }
         if (i != npixels)
         {
+            /* Clear the part of the buffer that is not written. */
+            _TIFFmemset(op, 0, occ);
             TIFFErrorExtR(tif, module,
                           "Not enough data at row %" PRIu32
                           " (short %" TIFF_SSIZE_FORMAT " pixels)",
@@ -279,6 +283,8 @@ static int LogLuvDecode24(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 
     if (sp->tbuflen < npixels)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(op, 0, occ);
         TIFFErrorExtR(tif, module, "Translation buffer too short");
         return (0);
     }
@@ -296,6 +302,8 @@ static int LogLuvDecode24(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
     tif->tif_rawcc = cc;
     if (i != npixels)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(op, 0, occ);
         TIFFErrorExtR(tif, module,
                       "Not enough data at row %" PRIu32
                       " (short %" TIFF_SSIZE_FORMAT " pixels)",
@@ -334,6 +342,8 @@ static int LogLuvDecode32(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 
     if (sp->tbuflen < npixels)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(op, 0, occ);
         TIFFErrorExtR(tif, module, "Translation buffer too short");
         return (0);
     }
@@ -366,6 +376,8 @@ static int LogLuvDecode32(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
         }
         if (i != npixels)
         {
+            /* Clear the part of the buffer that is not written. */
+            _TIFFmemset(op, 0, occ);
             TIFFErrorExtR(tif, module,
                           "Not enough data at row %" PRIu32
                           " (short %" TIFF_SSIZE_FORMAT " pixels)",
@@ -394,10 +406,16 @@ static int LogLuvDecodeStrip(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     tmsize_t rowlen = TIFFScanlineSize(tif);
 
     if (rowlen == 0)
+    {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
         return 0;
+    }
 
     if (cc % rowlen != 0)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
         TIFFErrorExtR(tif, "LogLuvDecodeStrip",
                       "Fractional scanline cannot be read");
         return 0;
@@ -407,7 +425,13 @@ static int LogLuvDecodeStrip(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
         bp += rowlen;
         cc -= rowlen;
     }
-    return (cc == 0);
+    if (cc)
+    {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
+        return (0);
+    }
+    return (1);
 }
 
 /*
@@ -420,10 +444,16 @@ static int LogLuvDecodeTile(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     tmsize_t rowlen = TIFFTileRowSize(tif);
 
     if (rowlen == 0)
+    {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
         return 0;
+    }
 
     if (cc % rowlen != 0)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
         TIFFErrorExtR(tif, "LogLuvDecodeTile",
                       "Fractional scanline cannot be read");
         return 0;
@@ -433,7 +463,13 @@ static int LogLuvDecodeTile(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
         bp += rowlen;
         cc -= rowlen;
     }
-    return (cc == 0);
+    if (cc)
+    {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
+        return (0);
+    }
+    return (1);
 }
 
 /*
