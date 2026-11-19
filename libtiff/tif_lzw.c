@@ -1067,10 +1067,26 @@ static int LZWSetupEncode(TIFF *tif)
  */
 static int LZWPreEncode(TIFF *tif, uint16_t s)
 {
+    static const char module[] = "LZWPreEncode";
     LZWCodecState *sp = LZWEncoderState(tif);
 
     (void)s;
     assert(sp != NULL);
+
+    /*
+     * LZWEncode() may write two codes (up to 4 bytes) after its room check,
+     * and LZWPostEncode() may write up to 5 bytes. Both assume the raw data
+     * buffer holds at least 5 bytes.
+     */
+    if (tif->tif_rawdatasize < 5)
+    {
+        TIFFErrorExtR(tif, module,
+                      "Raw data buffer of %" TIFF_SSIZE_FORMAT
+                      " bytes is too small for LZW encoding, at least 5 bytes"
+                      " are needed",
+                      tif->tif_rawdatasize);
+        return (0);
+    }
 
     if (sp->enc_hashtab == NULL)
     {

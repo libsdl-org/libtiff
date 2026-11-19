@@ -752,6 +752,14 @@ int TIFFWriteBufferSetup(TIFF *tif, void *bp, tmsize_t size)
 {
     static const char module[] = "TIFFWriteBufferSetup";
 
+    /* Size -1 selects the library default; any other size must be positive. */
+    if (size != (tmsize_t)(-1) && size <= 0)
+    {
+        TIFFErrorExtR(tif, module,
+                      "Invalid raw data buffer size %" TIFF_SSIZE_FORMAT, size);
+        return (0);
+    }
+
     if (tif->tif_rawdata)
     {
         if (tif->tif_flags & TIFF_MYBUFFER)

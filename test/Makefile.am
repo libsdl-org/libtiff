@@ -101,7 +101,7 @@ if TIFF_TESTS
 check_PROGRAMS = \
 	ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_read_buffer_setup \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
-	test_append_to_strip test_ifd_loop_detection test_RGBAImage testtypes test_signed_tags thunder_decode $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_append_to_strip test_ifd_loop_detection test_RGBAImage testtypes test_signed_tags thunder_decode test_write_buffer_size $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # Test scripts to execute
@@ -286,6 +286,8 @@ thunder_decode_SOURCES = thunder_decode.c
 thunder_decode_LDADD = $(LIBTIFF)
 test_read_buffer_setup_SOURCES = test_read_buffer_setup.c
 test_read_buffer_setup_LDADD = $(LIBTIFF)
+test_write_buffer_size_SOURCES = test_write_buffer_size.c
+test_write_buffer_size_LDADD = $(LIBTIFF)
 
 if BUILD_STATIC
 rational_precision2double_SOURCES = rational_precision2double.c
