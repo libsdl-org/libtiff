@@ -51,6 +51,7 @@ noinst_HEADERS = \
 	tif_dir.h \
 	tif_hash_set.h \
 	tif_predict.h \
+	tiff_bounds_safety.h \
 	tiffiop.h \
 	uvcode.h
 

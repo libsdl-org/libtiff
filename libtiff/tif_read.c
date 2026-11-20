@@ -95,18 +95,19 @@ static int TIFFReadAndRealloc(TIFF *tif, tmsize_t size, tmsize_t rawdata_offset,
         if (already_read + to_read + rawdata_offset > tif->tif_rawdatasize)
         {
             uint8_t *new_rawdata;
+            tmsize_t new_rawdatasize;
             assert((tif->tif_flags & TIFF_MYBUFFER) != 0);
-            tif->tif_rawdatasize = (tmsize_t)TIFFroundup_64(
+            new_rawdatasize = (tmsize_t)TIFFroundup_64(
                 (uint64_t)already_read + (uint64_t)to_read +
                     (uint64_t)rawdata_offset,
                 1024);
-            if (tif->tif_rawdatasize == 0)
+            if (new_rawdatasize == 0)
             {
                 TIFFErrorExtR(tif, module, "Invalid buffer size");
                 return 0;
             }
             new_rawdata = (uint8_t *)_TIFFreallocExt(tif, tif->tif_rawdata,
-                                                     tif->tif_rawdatasize);
+                                                     new_rawdatasize);
             if (new_rawdata == 0)
             {
                 TIFFErrorExtR(tif, module,
@@ -117,6 +118,7 @@ static int TIFFReadAndRealloc(TIFF *tif, tmsize_t size, tmsize_t rawdata_offset,
                 tif->tif_rawdatasize = 0;
                 return 0;
             }
+            tif->tif_rawdatasize = new_rawdatasize;
             tif->tif_rawdata = new_rawdata;
         }
         if (tif->tif_rawdata == NULL)
@@ -1519,25 +1521,28 @@ int TIFFReadBufferSetup(TIFF *tif, void *bp, tmsize_t size)
     }
     else
     {
-        tif->tif_rawdatasize = (tmsize_t)TIFFroundup_64((uint64_t)size, 1024);
-        if (tif->tif_rawdatasize == 0)
+        tmsize_t new_rawdatasize =
+            (tmsize_t)TIFFroundup_64((uint64_t)size, 1024);
+        uint8_t *new_rawdata;
+        if (new_rawdatasize == 0)
         {
             TIFFErrorExtR(tif, module, "Invalid buffer size");
             return (0);
         }
         /* Initialize to zero to avoid uninitialized buffers in case of */
         /* short reads (http://bugzilla.maptools.org/show_bug.cgi?id=2651) */
-        tif->tif_rawdata =
-            (uint8_t *)_TIFFcallocExt(tif, 1, tif->tif_rawdatasize);
+        new_rawdata = (uint8_t *)_TIFFcallocExt(tif, 1, new_rawdatasize);
+        /* Set even on failure, so a later read retries the allocation. */
         tif->tif_flags |= TIFF_MYBUFFER;
-    }
-    if (tif->tif_rawdata == NULL)
-    {
-        TIFFErrorExtR(tif, module,
-                      "No space for data buffer at scanline %" PRIu32,
-                      tif->tif_dir.td_row);
-        tif->tif_rawdatasize = 0;
-        return (0);
+        if (new_rawdata == NULL)
+        {
+            TIFFErrorExtR(tif, module,
+                          "No space for data buffer at scanline %" PRIu32,
+                          tif->tif_dir.td_row);
+            return (0);
+        }
+        tif->tif_rawdatasize = new_rawdatasize;
+        tif->tif_rawdata = new_rawdata;
     }
     return (1);
 }

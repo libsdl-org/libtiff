@@ -52,6 +52,8 @@
 
 #include "tif_dir.h"
 
+#include "tiff_bounds_safety.h"
+
 #include <limits.h>
 
 #ifndef STRIP_SIZE_DEFAULT
@@ -221,7 +223,8 @@ struct tiff
     TIFFGetMaxCompressionRatioMethod tif_getmaxcompressionratio;
     uint8_t *tif_data; /* compression scheme private data */
     /* input/output buffering */
-    uint8_t *tif_rawdata;       /* raw data buffer */
+    uint8_t *tif_rawdata
+        TIFF_COUNTED_BY_OR_NULL(tif_rawdatasize); /* raw data buffer */
     tmsize_t tif_rawdatasize;   /* # of bytes in raw data buffer */
     tmsize_t tif_rawdataoff;    /* rawdata offset within strip */
     tmsize_t tif_rawdataloaded; /* amount of data in rawdata */
