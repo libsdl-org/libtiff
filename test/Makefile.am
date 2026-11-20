@@ -93,6 +93,7 @@ if TIFF_TESTS
 check_PROGRAMS = \
 	ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
+	test_predictor_encode_tile_failure \
 	test_append_to_strip test_ifd_loop_detection test_RGBAImage testtypes test_signed_tags thunder_decode $(JPEG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
@@ -301,6 +302,8 @@ test_IFD_enlargement_SOURCES = test_IFD_enlargement.c
 test_IFD_enlargement_LDADD = $(LIBTIFF)
 test_open_options_SOURCES = test_open_options.c
 test_open_options_LDADD = $(LIBTIFF)
+test_predictor_encode_tile_failure_SOURCES = test_predictor_encode_tile_failure.c
+test_predictor_encode_tile_failure_LDADD = $(LIBTIFF)
 test_append_to_strip_SOURCES = test_append_to_strip.c
 test_append_to_strip_LDADD = $(LIBTIFF)
 test_ifd_loop_detection_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
