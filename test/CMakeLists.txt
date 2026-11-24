@@ -188,6 +188,11 @@ set_target_properties(custom_dir_EXIF_231 PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(custom_dir_EXIF_231 PRIVATE tiff tiff_port)
 list(APPEND simple_tests custom_dir_EXIF_231)
 
+add_executable(test_dirwrite_asserts ../placeholder.h)
+target_sources(test_dirwrite_asserts PRIVATE test_dirwrite_asserts.c)
+target_link_libraries(test_dirwrite_asserts PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_dirwrite_asserts)
+
 add_executable(defer_strile_loading ../placeholder.h)
 target_sources(defer_strile_loading PRIVATE defer_strile_loading.c)
 set_target_properties(defer_strile_loading PROPERTIES LINKER_LANGUAGE CXX)
