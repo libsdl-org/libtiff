@@ -33,6 +33,11 @@
  *  - the same for the TransferFunction,
  *  - TIFFSetField() rejects a ColorMap with a missing plane instead of
  *    reporting success and leaving a NULL pointer behind,
+ *  - a ColorMap that is still long enough for a narrower BitsPerSample
+ *    survives the change, since discarding it would write a Palette image
+ *    with no ColorMap,
+ *  - TIFFSetField() rejects a TransferFunction with a missing curve and
+ *    keeps the curves that were already installed,
  *  - a ColorMap set for the BitsPerSample that is finally used still
  *    round-trips through a file unchanged.
  */
@@ -53,6 +58,8 @@
 #define SMALL_COUNT (1 << SMALL_BPS)
 #define FINAL_BPS 8
 #define FINAL_COUNT (1 << FINAL_BPS)
+#define NARROW_BPS 4
+#define NARROW_COUNT (1 << NARROW_BPS)
 
 static const char *filename = "test_colormap_bitspersample.tif";
 
@@ -226,6 +233,128 @@ failure:
     return 1;
 }
 
+/* A ColorMap allocated for BitsPerSample=8 is 256 entries long, which is
+ * more than a directory that says BitsPerSample=4 needs.  Cancelling it
+ * there would write a Palette image whose required ColorMap is missing, so
+ * the planes stay and only the recorded length follows. */
+static int test_colormap_survives_narrowing(void)
+{
+    TIFF *tif;
+    TIFFErrorHandler warnHandler;
+    const uint16_t *r;
+    const uint16_t *g;
+    const uint16_t *b;
+    int ret;
+
+    tif = TIFFOpen(filename, "w");
+    if (tif == NULL)
+    {
+        fprintf(stderr, "Can't create %s.\n", filename);
+        return 1;
+    }
+    if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_PALETTE))
+        goto failure;
+    if (!TIFFSetField(tif, TIFFTAG_COLORMAP, final_map[0], final_map[1],
+                      final_map[2]))
+    {
+        fprintf(stderr, "Can't set a ColorMap for BitsPerSample=%d.\n",
+                FINAL_BPS);
+        goto failure;
+    }
+    /* No warning is expected here, but suppress one rather than let it
+     * decide the result. */
+    warnHandler = TIFFSetWarningHandler(NULL);
+    ret = TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, NARROW_BPS);
+    TIFFSetWarningHandler(warnHandler);
+    if (!ret)
+    {
+        fprintf(stderr, "Can't change BitsPerSample to %d.\n", NARROW_BPS);
+        goto failure;
+    }
+    if (!TIFFGetField(tif, TIFFTAG_COLORMAP, &r, &g, &b))
+    {
+        fprintf(stderr,
+                "ColorMap of %d entries did not survive a BitsPerSample "
+                "change to %d, which needs only %d.\n",
+                FINAL_COUNT, NARROW_BPS, NARROW_COUNT);
+        goto failure;
+    }
+    if (r[1] != final_map[0][1] || g[1] != final_map[1][1] ||
+        b[1] != final_map[2][1])
+    {
+        fprintf(stderr, "ColorMap contents changed with BitsPerSample.\n");
+        goto failure;
+    }
+    TIFFClose(tif);
+    unlink(filename);
+    return 0;
+
+failure:
+    TIFFClose(tif);
+    unlink(filename);
+    return 1;
+}
+
+/* As for the ColorMap, a TransferFunction with a missing curve has to be
+ * refused before anything is installed, so that the curves the caller set
+ * earlier are still there afterwards. */
+static int test_incomplete_transferfunction_is_refused(void)
+{
+    TIFF *tif;
+    TIFFErrorHandler errHandler;
+    const uint16_t *r;
+    const uint16_t *g;
+    const uint16_t *b;
+    int ret;
+
+    tif = TIFFOpen(filename, "w");
+    if (tif == NULL)
+    {
+        fprintf(stderr, "Can't create %s.\n", filename);
+        return 1;
+    }
+    if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_RGB))
+        goto failure;
+    if (!TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3))
+    {
+        fprintf(stderr, "Can't set SamplesPerPixel.\n");
+        goto failure;
+    }
+    if (!TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, curve, curve, curve))
+    {
+        fprintf(stderr, "Can't set three TransferFunction curves.\n");
+        goto failure;
+    }
+    /* Suppress the expected error message about the missing curve. */
+    errHandler = TIFFSetErrorHandler(NULL);
+    ret = TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, curve, curve,
+                       (uint16_t *)NULL);
+    TIFFSetErrorHandler(errHandler);
+    if (ret)
+    {
+        fprintf(stderr,
+                "TransferFunction with a missing curve was accepted.\n");
+        TIFFUnsetField(tif, TIFFTAG_TRANSFERFUNCTION);
+        goto failure;
+    }
+    if (!TIFFGetField(tif, TIFFTAG_TRANSFERFUNCTION, &r, &g, &b) ||
+        r == NULL || g == NULL || b == NULL)
+    {
+        fprintf(stderr,
+                "A refused TransferFunction cancelled the curves that were "
+                "already set.\n");
+        goto failure;
+    }
+    TIFFClose(tif);
+    unlink(filename);
+    return 0;
+
+failure:
+    TIFFClose(tif);
+    unlink(filename);
+    return 1;
+}
+
 /* The ordinary case still has to work end to end. */
 static int test_colormap_roundtrip(void)
 {
@@ -323,6 +452,8 @@ int main(void)
     failed |= test_colormap_is_cancelled();
     failed |= test_transferfunction_is_cancelled();
     failed |= test_incomplete_colormap_is_refused();
+    failed |= test_colormap_survives_narrowing();
+    failed |= test_incomplete_transferfunction_is_refused();
     failed |= test_colormap_roundtrip();
 
     if (failed)
