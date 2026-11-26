@@ -19,9 +19,12 @@
  * OF THIS SOFTWARE.
  */
 
-/* Direct hash-set API tests. No files are opened or parsed. */
+/* Hash-set and directory-tracking tests against the per-handle memory
+ * limits. No files are opened or parsed: each handle is a zero-initialised
+ * structure that only carries the allocation account and an error counter. */
 #include "tiffiop.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -85,6 +88,19 @@ static void freeItem(TIFF *tif, void *value)
 {
     recordFree((Item *)value, tif);
     _TIFFfreeExt(tif, value);
+}
+
+/* Counts the errors a handle reports and keeps the expected ones out of the
+ * test log. */
+static int countError(TIFF *tif, void *user_data, const char *module,
+                      const char *fmt, va_list ap)
+{
+    (void)tif;
+    (void)module;
+    (void)fmt;
+    (void)ap;
+    ++*(unsigned int *)user_data;
+    return 1;
 }
 
 static void testLifecycle(void)
@@ -235,10 +251,182 @@ static void testTwoHandleIsolation(void)
           "destroying second set returns its account to zero");
 }
 
+/* Removing from a table that has grown first tries to shrink it. When the
+ * limit rejects the smaller table, the element must still be removed. */
+static void testRemovalAfterRejectedShrink(void)
+{
+    static int values[40];
+    TIFF tif = {0};
+    unsigned int errors = 0;
+    TIFFHashSet *set;
+    tmsize_t emptyCharge, nodeCharge;
+    int i;
+
+    tif.tif_errorhandler = countError;
+    tif.tif_errorhandler_user_data = &errors;
+    tif.tif_max_cumulated_mem_alloc = TEST_BUDGET;
+    set = TIFFHashSetNew(&tif, NULL, NULL, NULL);
+    CHECK(set != NULL, "construct set for the shrink test");
+    emptyCharge = tif.tif_cur_cumulated_mem_alloc;
+    CHECK(TIFFHashSetInsert(set, &values[0]), "insert first pointer");
+    nodeCharge = tif.tif_cur_cumulated_mem_alloc - emptyCharge;
+    CHECK(nodeCharge > 0, "a node is accounted");
+    for (i = 1; i < 40; i++)
+        CHECK(TIFFHashSetInsert(set, &values[i]), "insert past first growth");
+    CHECK(tif.tif_cur_cumulated_mem_alloc > emptyCharge + 40 * nodeCharge,
+          "the table has grown");
+    CHECK(errors == 0, "no error while there is room");
+
+    /* No room for the smaller table. */
+    tif.tif_max_cumulated_mem_alloc = tif.tif_cur_cumulated_mem_alloc;
+    CHECK(TIFFHashSetRemove(set, &values[0]),
+          "removal succeeds when the shrink is rejected");
+    CHECK(errors == 1, "the limit rejected the smaller table");
+    CHECK(TIFFHashSetSize(set) == 39, "the element is removed");
+    CHECK(TIFFHashSetLookup(set, &values[0]) == NULL,
+          "the removed element is absent");
+    for (i = 1; i < 40; i++)
+        CHECK(TIFFHashSetLookup(set, &values[i]) == &values[i],
+              "other elements stay reachable after a rejected shrink");
+
+    /* With room again, the next removal shrinks the table. */
+    tif.tif_max_cumulated_mem_alloc = TEST_BUDGET;
+    CHECK(TIFFHashSetRemove(set, &values[1]), "removal with room to shrink");
+    CHECK(errors == 1, "the shrink is no longer rejected");
+    CHECK(tif.tif_cur_cumulated_mem_alloc == emptyCharge + 40 * nodeCharge,
+          "the table is back to its first size");
+    for (i = 2; i < 40; i++)
+        CHECK(TIFFHashSetLookup(set, &values[i]) == &values[i],
+              "other elements stay reachable after a shrink");
+    TIFFHashSetDestroy(set);
+    CHECK(tif.tif_cur_cumulated_mem_alloc == 0,
+          "destroy releases the table and all nodes");
+}
+
+/* If either directory map cannot be created, the directory check must
+ * report failure rather than accept a directory it cannot track. */
+static void testMapConstructionFailure(void)
+{
+    TIFF tif = {0};
+    unsigned int errors = 0;
+    TIFFHashSet *set;
+    tmsize_t setCharge;
+    uint64_t diroff = 0;
+
+    tif.tif_errorhandler = countError;
+    tif.tif_errorhandler_user_data = &errors;
+    tif.tif_max_cumulated_mem_alloc = TEST_BUDGET;
+    set = TIFFHashSetNew(&tif, NULL, NULL, NULL);
+    CHECK(set != NULL, "construct set to measure its charge");
+    setCharge = tif.tif_cur_cumulated_mem_alloc;
+    TIFFHashSetDestroy(set);
+    CHECK(setCharge > 1 && tif.tif_cur_cumulated_mem_alloc == 0,
+          "an empty set has a measurable charge");
+
+    /* No room for the first map. */
+    tif.tif_max_cumulated_mem_alloc = setCharge - 1;
+    CHECK(_TIFFCheckDirNumberAndOffset(&tif, 0, 8) == 0,
+          "failure to create the offset map is reported");
+    CHECK(errors > 0, "the failure is reported as an error");
+    CHECK(tif.tif_map_dir_offset_to_number == NULL &&
+              tif.tif_map_dir_number_to_offset == NULL,
+          "no map is left behind");
+    CHECK(tif.tif_cur_cumulated_mem_alloc == 0,
+          "a failed construction leaves nothing accounted");
+
+    /* Room for the first map only. */
+    errors = 0;
+    tif.tif_max_cumulated_mem_alloc = 2 * setCharge - 1;
+    CHECK(_TIFFCheckDirNumberAndOffset(&tif, 0, 8) == 0,
+          "failure to create the number map is reported");
+    CHECK(errors > 0, "the second failure is reported as an error");
+    CHECK(tif.tif_map_dir_offset_to_number != NULL &&
+              tif.tif_map_dir_number_to_offset == NULL,
+          "only the offset map exists");
+    CHECK(TIFFHashSetSize(tif.tif_map_dir_offset_to_number) == 0,
+          "the directory was not recorded");
+    CHECK(tif.tif_cur_cumulated_mem_alloc == setCharge,
+          "only the offset map is accounted");
+
+    /* With room, the same directory is accepted and tracked. */
+    errors = 0;
+    tif.tif_max_cumulated_mem_alloc = TEST_BUDGET;
+    CHECK(_TIFFCheckDirNumberAndOffset(&tif, 0, 8) == 1,
+          "the directory is accepted once both maps exist");
+    CHECK(errors == 0, "no error once there is room");
+    CHECK(_TIFFGetOffsetFromDirNumber(&tif, 0, &diroff) && diroff == 8,
+          "the directory is tracked");
+    _TIFFCleanupIFDOffsetAndNumberMaps(&tif);
+    CHECK(tif.tif_cur_cumulated_mem_alloc == 0,
+          "cleanup releases both maps and the entry");
+}
+
+/* A new directory is inserted into the offset map, which owns the entry,
+ * and then into the number map, which borrows it. If the second insertion
+ * fails, the first must be undone. */
+static void testBorrowerInsertRollback(void)
+{
+    TIFF tif = {0};
+    unsigned int errors = 0;
+    TIFFOffsetAndDirNumber key;
+    const tmsize_t entryCharge = (tmsize_t)sizeof(TIFFOffsetAndDirNumber);
+    tmsize_t before, perDirectory, nodeCharge;
+    uint64_t diroff = 0;
+
+    tif.tif_errorhandler = countError;
+    tif.tif_errorhandler_user_data = &errors;
+    tif.tif_max_cumulated_mem_alloc = TEST_BUDGET;
+    CHECK(_TIFFCheckDirNumberAndOffset(&tif, 0, 8) == 1, "track directory 0");
+    before = tif.tif_cur_cumulated_mem_alloc;
+    CHECK(_TIFFCheckDirNumberAndOffset(&tif, 1, 16) == 1, "track directory 1");
+    perDirectory = tif.tif_cur_cumulated_mem_alloc - before;
+    CHECK(perDirectory > entryCharge && (perDirectory - entryCharge) % 2 == 0,
+          "a directory costs one entry and one node in each map");
+    nodeCharge = (perDirectory - entryCharge) / 2;
+    before = tif.tif_cur_cumulated_mem_alloc;
+    CHECK(errors == 0, "no error while there is room");
+
+    /* Room for the entry and the offset map's node, but not for the number
+     * map's node. */
+    tif.tif_max_cumulated_mem_alloc = before + entryCharge + nodeCharge;
+    CHECK(_TIFFCheckDirNumberAndOffset(&tif, 2, 24) == 0,
+          "failure to insert into the number map is reported");
+    CHECK(errors > 0, "the failed insertion is reported as an error");
+    key.offset = 24;
+    key.dirNumber = 2;
+    CHECK(TIFFHashSetLookup(tif.tif_map_dir_offset_to_number, &key) == NULL,
+          "the offset map does not keep the entry");
+    CHECK(TIFFHashSetSize(tif.tif_map_dir_offset_to_number) == 2 &&
+              TIFFHashSetSize(tif.tif_map_dir_number_to_offset) == 2,
+          "both maps hold the same two directories");
+    CHECK(!_TIFFGetOffsetFromDirNumber(&tif, 2, &diroff),
+          "the directory is not tracked");
+    CHECK(tif.tif_cur_cumulated_mem_alloc <= before + nodeCharge,
+          "the entry is released");
+
+    /* With room, the same directory is accepted and tracked in both maps. */
+    errors = 0;
+    tif.tif_max_cumulated_mem_alloc = TEST_BUDGET;
+    CHECK(_TIFFCheckDirNumberAndOffset(&tif, 2, 24) == 1,
+          "the directory is accepted once there is room");
+    CHECK(errors == 0, "no error once there is room");
+    CHECK(TIFFHashSetSize(tif.tif_map_dir_offset_to_number) == 3 &&
+              TIFFHashSetSize(tif.tif_map_dir_number_to_offset) == 3,
+          "both maps hold the three directories");
+    CHECK(_TIFFGetOffsetFromDirNumber(&tif, 2, &diroff) && diroff == 24,
+          "the directory is tracked");
+    _TIFFCleanupIFDOffsetAndNumberMaps(&tif);
+    CHECK(tif.tif_cur_cumulated_mem_alloc == 0,
+          "cleanup releases both maps and all entries");
+}
+
 int main(void)
 {
     testLifecycle();
     testNullHandle();
     testTwoHandleIsolation();
+    testRemovalAfterRejectedShrink();
+    testMapConstructionFailure();
+    testBorrowerInsertRollback();
     return EXIT_SUCCESS;
 }
