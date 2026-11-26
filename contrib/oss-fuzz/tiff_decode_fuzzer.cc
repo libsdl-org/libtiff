@@ -90,11 +90,16 @@ static void report_unwritten_output(uint16_t compression)
  * reports. Decode it twice into buffers filled with different patterns: a
  * byte that still holds its pattern in both buffers was never written. (Some
  * decoders produce different output when the same strip or tile is read
- * again, so the buffers are not simply compared.) */
+ * again, so the buffers are not simply compared.)
+ *
+ * The second decode uses a second handle on the same input, both advancing
+ * through the striles in order. Re-reading a strile on the same handle makes
+ * OJPEG restart its libjpeg session and skip from the beginning of the
+ * stream, which turns a multi-strip file into quadratic work. */
 static void read_strile_twice(tmsize_t (*read_fn)(TIFF *, uint32_t, void *,
                                                   tmsize_t),
-                              TIFF *tif, uint32_t strile, uint8_t *buf1,
-                              uint8_t *buf2, tmsize_t size)
+                              TIFF *tif, TIFF *tif2, uint32_t strile,
+                              uint8_t *buf1, uint8_t *buf2, tmsize_t size)
 {
     uint16_t compression = COMPRESSION_NONE;
     TIFFGetField(tif, TIFFTAG_COMPRESSION, &compression);
@@ -103,13 +108,13 @@ static void read_strile_twice(tmsize_t (*read_fn)(TIFF *, uint32_t, void *,
     tmsize_t ret1 = read_fn(tif, strile, buf1, size);
     /* The CCITT decoders deliberately return success for badly terminated
      * data, leaving the remaining rows unwritten. */
-    if (ret1 <= 0 || compression == COMPRESSION_CCITTRLE ||
+    if (ret1 <= 0 || tif2 == nullptr || compression == COMPRESSION_CCITTRLE ||
         compression == COMPRESSION_CCITTRLEW ||
         compression == COMPRESSION_CCITTFAX3 ||
         compression == COMPRESSION_CCITTFAX4)
         return;
     memset(buf2, 0xAA, (size_t)size);
-    tmsize_t ret2 = read_fn(tif, strile, buf2, size);
+    tmsize_t ret2 = read_fn(tif2, strile, buf2, size);
     if (ret2 != ret1)
         return;
     for (tmsize_t i = 0; i < ret1; i++)
@@ -119,7 +124,7 @@ static void read_strile_twice(tmsize_t (*read_fn)(TIFF *, uint32_t, void *,
     }
 }
 
-static void read_striles(TIFF *tif)
+static void read_striles(TIFF *tif, TIFF *tif2)
 {
     if (TIFFIsTiled(tif))
     {
@@ -156,7 +161,7 @@ static void read_striles(TIFF *tif)
         }
         for (uint32_t tile = 0; tile < ntiles; tile++)
         {
-            read_strile_twice(TIFFReadEncodedTile, tif, tile, buf, buf2,
+            read_strile_twice(TIFFReadEncodedTile, tif, tif2, tile, buf, buf2,
                               tilesize);
         }
         _TIFFfree(buf);
@@ -196,7 +201,7 @@ static void read_striles(TIFF *tif)
         }
         for (uint32_t strip = 0; strip < nstrips; strip++)
         {
-            read_strile_twice(TIFFReadEncodedStrip, tif, strip, buf, buf2,
+            read_strile_twice(TIFFReadEncodedStrip, tif, tif2, strip, buf, buf2,
                               stripsize);
         }
         _TIFFfree(buf);
@@ -219,11 +224,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
 #endif
 #endif
     TIFFMemoryReader reader;
+    TIFFMemoryReader reader2;
     TIFF *tif = TIFFOpenMemory("MemTIFF", Data, Size, &reader);
     if (!tif)
     {
         return 0;
     }
+    TIFF *tif2 = TIFFOpenMemory("MemTIFF2", Data, Size, &reader2);
 
     int dirs = 0;
     do
@@ -233,7 +240,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
             break;
         }
 
-        read_striles(tif);
+        /* Keep the second handle on the directory being read. */
+        if (tif2 != nullptr && !TIFFSetDirectory(tif2, (tdir_t)(dirs - 1)))
+        {
+            TIFFClose(tif2);
+            tif2 = nullptr;
+        }
+
+        read_striles(tif, tif2);
 
         uint32_t w = 0, h = 0;
         TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &w);
@@ -251,6 +265,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
         }
     } while (TIFFReadDirectory(tif));
 
+    if (tif2 != nullptr)
+        TIFFClose(tif2);
     TIFFClose(tif);
     return 0;
 }
