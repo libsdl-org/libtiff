@@ -600,8 +600,8 @@ static int TWebPPreEncode(TIFF *tif, uint16_t s)
     (void)s;
 
     assert(sp != NULL);
-    if (sp->state != LSTATE_INIT_ENCODE)
-        tif->tif_setupencode(tif);
+    if (sp->state != LSTATE_INIT_ENCODE && !tif->tif_setupencode(tif))
+        return 0;
 
     /*
      * Set encoding parameters for this strip/tile.
