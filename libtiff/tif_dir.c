@@ -401,11 +401,26 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             {
                 if (TIFFFieldSet(tif, FIELD_COLORMAP))
                 {
-                    TIFFWarningExtR(tif, module,
-                                    "BitsPerSample tag value is changing, "
-                                    "but ColorMap was read with a different "
-                                    "value. Canceling it");
-                    cancelColorMap(tif);
+                    /*
+                     * A narrower BitsPerSample needs fewer entries than are
+                     * already allocated, so the planes still describe the
+                     * directory and only the recorded length has to follow.
+                     * Discarding them would write a Palette image with no
+                     * ColorMap, which cannot be read back.
+                     */
+                    uint64_t newcount =
+                        v < 32 ? (uint64_t)1 << v : (uint64_t)0;
+
+                    if (newcount != 0 && newcount <= td->td_colormap_count)
+                        td->td_colormap_count = (uint32_t)newcount;
+                    else
+                    {
+                        TIFFWarningExtR(tif, module,
+                                        "BitsPerSample tag value is changing, "
+                                        "but ColorMap was read with a "
+                                        "different value. Canceling it");
+                        cancelColorMap(tif);
+                    }
                 }
                 if (TIFFFieldSet(tif, FIELD_TRANSFERFUNCTION))
                 {
