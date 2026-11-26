@@ -448,6 +448,14 @@ set_target_properties(test_logluv_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_logluv_stale_tags PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_logluv_stale_tags)
 
+if(PIXARLOG_SUPPORT)
+  add_executable(test_pixarlog_stale_tags ../placeholder.h)
+  target_sources(test_pixarlog_stale_tags PRIVATE test_pixarlog_stale_tags.c)
+  set_target_properties(test_pixarlog_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_pixarlog_stale_tags PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_pixarlog_stale_tags)
+endif()
+
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
   tiff_target_compile_as_cxx(${target})
