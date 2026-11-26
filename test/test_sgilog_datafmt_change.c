@@ -72,9 +72,9 @@ static int make_tiff(const char *filename, uint16_t photometric,
 }
 
 /* Decode one row at 8 bit, switch to new_datafmt and read rows 1 and 0. */
-static int check(const char *filename, int new_datafmt)
+static int check(const char *filename, const char *mode, int new_datafmt)
 {
-    TIFF *tif = TIFFOpen(filename, "r");
+    TIFF *tif = TIFFOpen(filename, mode);
     unsigned char *buf = NULL;
     tmsize_t size;
     uint32_t row;
@@ -188,8 +188,10 @@ int main(void)
         fprintf(stderr, "Cannot create test files\n");
         return 1;
     }
-    ret |= check(logl, SGILOGDATAFMT_16BIT);
-    ret |= check(logluv, SGILOGDATAFMT_RAW);
+    ret |= check(logl, "r", SGILOGDATAFMT_16BIT);
+    ret |= check(logl, "r+", SGILOGDATAFMT_16BIT);
+    ret |= check(logluv, "r", SGILOGDATAFMT_RAW);
+    ret |= check(logluv, "r+", SGILOGDATAFMT_RAW);
     ret |= check_from_raw(logluv);
     if (ret == 0)
     {
