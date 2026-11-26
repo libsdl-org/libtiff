@@ -241,15 +241,29 @@ static int setColorMap(TIFF *tif, va_list ap, uint32_t count)
 static int setTransferFunction(TIFF *tif, va_list ap, uint32_t count)
 {
     TIFFDirectory *td = &tif->tif_dir;
+    static const char module[] = "setTransferFunction";
+    uint16_t *tf[3];
     uint32_t i;
     uint32_t v;
 
     v = (td->td_samplesperpixel - td->td_extrasamples) > 1 ? 3 : 1;
     for (i = 0; i < v; i++)
     {
+        tf[i] = va_arg(ap, uint16_t *);
+        if (tf[i] == NULL) /* typically missing param */
+        {
+            TIFFErrorExtR(tif, module,
+                          "%s: TransferFunction requires %" PRIu32
+                          " curves of %" PRIu32 " values each",
+                          tif->tif_name, v, count);
+            return 0; /* nothing installed yet, leave the old value alone */
+        }
+    }
+    for (i = 0; i < v; i++)
+    {
         if (!setShortArrayWithCount(tif, &td->td_transferfunction[i],
-                                    &td->td_transferfunction_count,
-                                    va_arg(ap, uint16_t *), count))
+                                    &td->td_transferfunction_count, tf[i],
+                                    count))
         {
             cancelTransferFunction(tif);
             return 0;
