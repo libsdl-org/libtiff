@@ -351,7 +351,11 @@ int main(void)
     TIFFSetWarningHandler(quiet);
 
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    {
+        if (!TIFFIsCODECConfigured(cases[i].compression))
+            continue;
         failures += run_case(&cases[i]);
+    }
 
     unlink(FULL_NAME);
     unlink(TRUNC_NAME);
