@@ -264,8 +264,15 @@ static int check_strip(uint16_t bps)
         memset(buf2, 0x55, (size_t)ss);
         n1 = TIFFReadEncodedStrip(tif, strip, buf1, ss);
         n2 = TIFFReadEncodedStrip(tif, strip, buf2, ss);
-        if (n1 < 0 || n2 < 0 || n1 != n2)
-            continue;
+        if (n1 != ss || n2 != ss)
+        {
+            fprintf(stderr,
+                    "test_jpeg_separate_short_scanline: %u-bit strip %u "
+                    "read returned %ld/%ld, expected %ld\n",
+                    bps, strip, (long)n1, (long)n2, (long)ss);
+            ret = 1;
+            break;
+        }
         for (i = 0; i < n1; i++)
         {
             if (buf1[i] == 0xAA && buf2[i] == 0x55)
@@ -337,7 +344,21 @@ int main(void)
             memset(buf2, 0x55, (size_t)sl);
             if (TIFFReadScanline(t1, buf1, row, plane) < 0 ||
                 TIFFReadScanline(t2, buf2, row, plane) < 0)
+            {
+                /* The chroma components of this 10x10 image are stored at
+                 * half height (2x2 subsampling), so rows 5..9 are past the
+                 * end of the component.  A failure there is expected; a
+                 * failure in rows 0..4 is not. */
+                if (row < 5)
+                {
+                    fprintf(stderr,
+                            "test_jpeg_separate_short_scanline: plane %u row "
+                            "%u read failed\n",
+                            plane, row);
+                    ret = 1;
+                }
                 break;
+            }
             for (i = 0; i < sl; i++)
             {
                 if (buf1[i] == 0xAA && buf2[i] == 0x55)
