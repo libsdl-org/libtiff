@@ -2900,11 +2900,18 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
             if (sp->user_datafmt != old_datafmt &&
                 (tif->tif_flags & TIFF_CODERSETUP))
             {
-                if (tif->tif_mode != O_RDONLY)
-                    tif->tif_flags &= ~TIFF_CODERSETUP;
-                else if (!LogLuvSetupDecode(tif))
+                /*
+                 * pixel_size, tfunc and tbuf belong to the old data format.
+                 * Redo the decoder setup before the next row is decoded.
+                 * If that fails, drop the setup and invalidate the current
+                 * strip and tile so the next read retries setup instead of
+                 * using the half-updated state.
+                 */
+                if (!LogLuvSetupDecode(tif))
                 {
                     tif->tif_flags &= ~TIFF_CODERSETUP;
+                    tif->tif_dir.td_curstrip = NOSTRIP;
+                    tif->tif_dir.td_curtile = NOTILE;
                     return (0);
                 }
             }
