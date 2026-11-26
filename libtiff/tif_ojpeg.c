@@ -354,8 +354,9 @@ static int OJPEGPreDecode(TIFF *tif, uint16_t s);
 static int OJPEGPreDecodeSkipRaw(TIFF *tif);
 static int OJPEGPreDecodeSkipScanlines(TIFF *tif);
 static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s);
-static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc);
-static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc);
+static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s);
+static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc,
+                                uint16_t s);
 static void OJPEGPostDecode(TIFF *tif, uint8_t *buf, tmsize_t cc);
 static int OJPEGSetupEncode(TIFF *tif);
 static int OJPEGPreEncode(TIFF *tif, uint16_t s);
@@ -835,7 +836,6 @@ static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
     static const char module[] = "OJPEGDecode";
     OJPEGState *sp = (OJPEGState *)tif->tif_data;
-    (void)s;
     if (!sp->decoder_ok)
     {
         memset(buf, 0, (size_t)cc);
@@ -864,7 +864,7 @@ static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     }
     if (sp->libjpeg_jpeg_query_style == 0)
     {
-        if (OJPEGDecodeRaw(tif, buf, cc) == 0)
+        if (OJPEGDecodeRaw(tif, buf, cc, s) == 0)
         {
             memset(buf, 0, (size_t)cc);
             return (0);
@@ -872,7 +872,7 @@ static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     }
     else
     {
-        if (OJPEGDecodeScanlines(tif, buf, cc) == 0)
+        if (OJPEGDecodeScanlines(tif, buf, cc, s) == 0)
         {
             memset(buf, 0, (size_t)cc);
             return (0);
@@ -881,7 +881,34 @@ static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     return (1);
 }
 
-static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc)
+/*
+ * Image row of the first line of the current strip or tile.  The decoder
+ * uses it to distinguish a truncated image, which is an error, from the
+ * padding rows of the last tile or strip, which have no JPEG lines.
+ */
+static uint64_t OJPEGStrileRowStart(TIFF *tif, uint16_t s)
+{
+    OJPEGState *sp = (OJPEGState *)tif->tif_data;
+    TIFFDirectory *td = &tif->tif_dir;
+    uint32_t strile = isTiled(tif) ? td->td_curtile : td->td_curstrip;
+    uint32_t strile_row;
+
+    if (td->td_planarconfig == PLANARCONFIG_SEPARATE)
+        strile -= (uint32_t)s * td->td_stripsperimage;
+    if (isTiled(tif))
+    {
+        uint32_t tiles_across =
+            TIFFhowmany_32(td->td_imagewidth, td->td_tilewidth);
+        if (tiles_across == 0)
+            tiles_across = 1;
+        strile_row = strile / tiles_across;
+    }
+    else
+        strile_row = strile;
+    return (uint64_t)strile_row * sp->strile_length;
+}
+
+static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
     static const char module[] = "OJPEGDecodeRaw";
     OJPEGState *sp = (OJPEGState *)tif->tif_data;
@@ -894,6 +921,7 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc)
     uint32_t q;
     uint8_t *r;
     uint8_t sx, sy;
+    uint64_t row = OJPEGStrileRowStart(tif, s);
     if (cc % sp->bytes_per_line != 0)
     {
         TIFFErrorExtR(tif, module, "Fractional scanline not read");
@@ -912,8 +940,15 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc)
                     sp->subsampling_convert_ycbcrimage,
                     (uint32_t)sp->subsampling_ver * 8) == 0)
             {
-                sp->error_in_raw_data_decoding = 1;
-                return (0);
+                if (row < sp->image_length)
+                {
+                    sp->error_in_raw_data_decoding = 1;
+                    return (0);
+                }
+                /* The JPEG frame ends inside this last tile or strip.
+                 * The remaining lines are padding and have no JPEG data. */
+                _TIFFmemset(m, 0, n);
+                return (1);
             }
         }
         oy = sp->subsampling_convert_ybuf +
@@ -942,16 +977,19 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc)
             sp->subsampling_convert_state = 0;
         m += sp->bytes_per_line;
         n -= sp->bytes_per_line;
+        row++;
     } while (n > 0);
     return (1);
 }
 
-static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc)
+static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc,
+                                uint16_t s)
 {
     static const char module[] = "OJPEGDecodeScanlines";
     OJPEGState *sp = (OJPEGState *)tif->tif_data;
     uint8_t *m;
     tmsize_t n;
+    uint64_t row = OJPEGStrileRowStart(tif, s);
     if (cc % sp->bytes_per_line != 0)
     {
         TIFFErrorExtR(tif, module, "Fractional scanline not read");
@@ -965,9 +1003,17 @@ static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc)
     {
         if (jpeg_read_scanlines_encap(sp, &(sp->libjpeg_jpeg_decompress_struct),
                                       &m, 1) == 0)
-            return (0);
+        {
+            if (row < sp->image_length)
+                return (0);
+            /* The JPEG frame ends inside this last tile or strip.
+             * The remaining lines are padding and have no JPEG data. */
+            _TIFFmemset(m, 0, n);
+            return (1);
+        }
         m += sp->bytes_per_line;
         n -= sp->bytes_per_line;
+        row++;
     } while (n > 0);
     return (1);
 }
