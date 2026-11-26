@@ -108,6 +108,10 @@ typedef struct
      * the count says how long the arrays are, not whether they are set.
      */
     uint16_t *td_colormap[3];
+    /**
+     * @brief Number of entries in each installed ColorMap plane, zero when
+     * none is installed.
+     */
     uint32_t td_colormap_count;
     uint16_t td_halftonehints[2];
     uint16_t td_extrasamples;
@@ -153,6 +157,10 @@ typedef struct
     /* As for td_colormap above: td_transferfunction_count is the number of
      * entries in each installed curve, and the only record of it. */
     uint16_t *td_transferfunction[3];
+    /**
+     * @brief Number of entries in each installed TransferFunction curve, zero
+     * when none is installed.
+     */
     uint32_t td_transferfunction_count;
     float *td_refblackwhite;
     /* CMYK parameters */

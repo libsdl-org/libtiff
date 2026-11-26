@@ -132,13 +132,20 @@ static void setDoubleArrayOneValue(TIFF *tif, double **vpp, double value,
     }
 }
 
-/*
- * Install a short array together with the number of elements it holds.
+/**
+ * @brief Install a short array together with the number of elements it holds.
+ * @ingroup libtiff_private_memory
  *
- * The count is the only record the library keeps of the length of the
- * array, so it is written here and nowhere else, and is cleared whenever
- * the array is not installed.  Returns zero if the array could not be
- * allocated.
+ * The count is the only record the library keeps of the length of the array,
+ * so it is written here and nowhere else, and is cleared whenever the array
+ * is not installed.
+ *
+ * @param[in,out] tif Directory handle owning the allocation.
+ * @param[in,out] wpp Owner slot for the array.
+ * @param[out] countp Recorded length that belongs to @p wpp.
+ * @param[in] wp Readable source of @p n entries.
+ * @param[in] n Number of entries to copy.
+ * @return Nonzero on success, zero if the array could not be allocated.
  */
 static int setShortArrayWithCount(TIFF *tif, uint16_t **wpp, uint32_t *countp,
                                   const uint16_t *wp, uint32_t n)
@@ -153,10 +160,15 @@ static int setShortArrayWithCount(TIFF *tif, uint16_t **wpp, uint32_t *countp,
     return 1;
 }
 
-/*
- * Drop a ColorMap or a TransferFunction that no longer describes the
- * directory it belongs to: release every plane, clear the recorded length
- * with them, and unset the tag.
+/**
+ * @brief Drop a ColorMap that no longer describes the directory it belongs
+ * to.
+ * @ingroup libtiff_private_tag_access
+ *
+ * Releases every plane, clears the recorded length with them, and unsets
+ * FIELD_COLORMAP.  Safe to call when nothing is installed.
+ *
+ * @param[in,out] tif Directory handle owning the planes.
  */
 static void cancelColorMap(TIFF *tif)
 {
@@ -175,6 +187,16 @@ static void cancelColorMap(TIFF *tif)
     TIFFClrFieldBit(tif, FIELD_COLORMAP);
 }
 
+/**
+ * @brief Drop a TransferFunction that no longer describes the directory it
+ * belongs to.
+ * @ingroup libtiff_private_tag_access
+ *
+ * Releases every curve, clears the recorded length with them, and unsets
+ * FIELD_TRANSFERFUNCTION.  Safe to call when nothing is installed.
+ *
+ * @param[in,out] tif Directory handle owning the curves.
+ */
 static void cancelTransferFunction(TIFF *tif)
 {
     TIFFDirectory *td = &tif->tif_dir;
@@ -192,13 +214,20 @@ static void cancelTransferFunction(TIFF *tif)
     TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
 }
 
-/*
- * Install the ColorMap arrays.
+/**
+ * @brief Install the ColorMap arrays.
+ * @ingroup libtiff_private_tag_access
  *
- * All three planes hold count entries and are installed as a unit, so that
- * the length of the ColorMap never has to be derived from BitsPerSample
+ * All three planes hold @p count entries and are installed as a unit, so
+ * that the length of the ColorMap never has to be derived from BitsPerSample
  * again.  A missing plane is rejected here rather than left as a NULL
  * pointer for TIFFWriteDirectory() to dereference.
+ *
+ * @param[in,out] tif Directory handle receiving the ColorMap.
+ * @param[in] ap Argument list positioned at three uint16_t arrays.
+ * @param[in] count Number of entries in each plane.
+ * @return Nonzero on success, zero if a plane is missing or cannot be
+ * allocated.
  */
 static int setColorMap(TIFF *tif, va_list ap, uint32_t count)
 {
@@ -231,12 +260,20 @@ static int setColorMap(TIFF *tif, va_list ap, uint32_t count)
     return 1;
 }
 
-/*
- * Install the TransferFunction curves.
+/**
+ * @brief Install the TransferFunction curves.
+ * @ingroup libtiff_private_tag_access
  *
  * Depending on SamplesPerPixel and ExtraSamples either one or three curves
- * of count entries are expected.  As for the ColorMap, the curves and the
- * count they were allocated for are installed as a unit.
+ * of @p count entries are expected.  As for the ColorMap, the curves and the
+ * count they were allocated for are installed as a unit, and a missing curve
+ * is rejected before any of them is installed.
+ *
+ * @param[in,out] tif Directory handle receiving the curves.
+ * @param[in] ap Argument list positioned at one or three uint16_t arrays.
+ * @param[in] count Number of entries in each curve.
+ * @return Nonzero on success, zero if a curve is missing or cannot be
+ * allocated.
  */
 static int setTransferFunction(TIFF *tif, va_list ap, uint32_t count)
 {
