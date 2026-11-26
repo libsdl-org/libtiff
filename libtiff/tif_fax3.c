@@ -587,6 +587,7 @@ static int Fax3SetupState(TIFF *tif)
     Fax3CodecState *dsp = (Fax3CodecState *)Fax3State(tif);
     tmsize_t rowbytes;
     uint32_t rowpixels;
+    uint32_t totalRuns;
 
     if (td->td_bitspersample != 1)
     {
@@ -635,7 +636,7 @@ static int Fax3SetupState(TIFF *tif)
     /*
       Assure that allocation computations do not overflow.
 
-      TIFFroundup and TIFFSafeMultiply return zero on integer overflow
+      TIFFroundup and _TIFFMultiply32 return zero on integer overflow
     */
     if (dsp->runs != NULL)
     {
@@ -645,9 +646,11 @@ static int Fax3SetupState(TIFF *tif)
     dsp->nruns = TIFFroundup_32(rowpixels + 1, 32);
     if (needsRefLine)
     {
-        dsp->nruns = TIFFSafeMultiply(uint32_t, dsp->nruns, 2);
+        dsp->nruns = _TIFFMultiply32(tif, dsp->nruns, 2, module);
     }
-    if ((dsp->nruns == 0) || (TIFFSafeMultiply(uint32_t, dsp->nruns, 2) == 0))
+    /* totalRuns is the size actually allocated and cleared below. */
+    totalRuns = _TIFFMultiply32(tif, dsp->nruns, 2, module);
+    if ((dsp->nruns == 0) || (totalRuns == 0))
     {
         TIFFErrorExtR(tif, tif->tif_name,
                       "Row pixels integer overflow (rowpixels %" PRIu32 ")",
@@ -655,12 +658,10 @@ static int Fax3SetupState(TIFF *tif)
         return (0);
     }
     dsp->runs = (uint32_t *)_TIFFCheckMalloc(
-        tif, TIFFSafeMultiply(uint32_t, dsp->nruns, 2), sizeof(uint32_t),
-        "for Group 3/4 run arrays");
+        tif, totalRuns, sizeof(uint32_t), "for Group 3/4 run arrays");
     if (dsp->runs == NULL)
         return (0);
-    memset(dsp->runs, 0,
-           TIFFSafeMultiply(uint32_t, dsp->nruns, 2) * sizeof(uint32_t));
+    memset(dsp->runs, 0, totalRuns * sizeof(uint32_t));
     dsp->curruns = dsp->runs;
     if (needsRefLine)
         dsp->refruns = dsp->runs + dsp->nruns;
