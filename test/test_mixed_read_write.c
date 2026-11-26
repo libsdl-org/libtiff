@@ -173,6 +173,13 @@ int main(void)
     uint32_t seed = 1;
     int i;
 
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        fprintf(stderr, "test_mixed_read_write: LZW compression support is not "
+                        "configured, skipping\n");
+        return 77;
+    }
+
     memset(row0, 0x20, WIDTH);
     memset(new_row0, 0xA5, WIDTH);
     for (i = 0; i < WIDTH; i++)
