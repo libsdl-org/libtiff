@@ -46,6 +46,7 @@
 
 #include "tiffio.h"
 
+#ifdef LOGLUV_SUPPORT
 #define FILENAME "test_sgilog_small_write_buffer.tif"
 #define GUARD_SIZE 512
 #define GUARD_BYTE 0xA5
@@ -205,6 +206,8 @@ end:
     return ret;
 }
 
+#endif /* LOGLUV_SUPPORT */
+
 int main(void)
 {
     int ret = 0;
@@ -230,8 +233,6 @@ int main(void)
                     PHOTOMETRIC_LOGLUV, 200, 256, 1);
     ret |= test_one("LogLuvEncode24/control", COMPRESSION_SGILOG24,
                     PHOTOMETRIC_LOGLUV, 50, 256, 1);
-#else
-    (void)quiet_handler;
 #endif
     return ret;
 }

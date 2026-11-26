@@ -179,13 +179,29 @@ struct logLuvState
 
 #define MINRUN 4 /* minimum run length */
 
-/*
- * Flush the raw data buffer when fewer than `need` bytes remain at the
- * local output cursor (op, occ), and reload the cursor afterwards.
- * Flushing can never provide more than tif_rawdatasize bytes, so a
- * caller-supplied raw buffer (TIFFWriteBufferSetup()) may still be too
- * small for the next unit: every write site is therefore also guarded by
- * LogLuvFits().  Returns 0 if the flush failed.
+/**
+ * @brief Flush the raw data buffer when fewer than @p need bytes remain.
+ * @ingroup libtiff_private_sgilog
+ *
+ * If the local remaining count (*occ) already satisfies @p need,
+ * returns immediately with no I/O.  Otherwise publishes the local
+ * cursor into tif->tif_rawcp / tif->tif_rawcc, calls
+ * TIFFFlushData1(), and reloads *opp / *occ from the refreshed
+ * handle state.  A successful flush can never provide more than
+ * tif_rawdatasize bytes, so the caller must still verify capacity
+ * via LogLuvFits() before writing.  On flush failure *opp and *occ
+ * are not reloaded; diagnostics are emitted by TIFFFlushData1.
+ * No allocation occurs; opp and occ are borrowed in/out pointers.
+ *
+ * @param[in,out] tif Live SGILog handle whose raw cursor and count
+ * may change across the flush.
+ * @param[in,out] opp Borrowed pointer to the encoder's local raw
+ * output cursor; updated on successful flush.
+ * @param[in,out] occ Borrowed pointer to the local remaining byte
+ * count; updated on successful flush.
+ * @param[in] need Minimum bytes the caller requires before writing.
+ * @return One if @p need bytes are available (or were already);
+ * zero if TIFFFlushData1() failed.
  */
 static int LogLuvReserve(TIFF *tif, uint8_t **opp, tmsize_t *occ, tmsize_t need)
 {
@@ -200,11 +216,24 @@ static int LogLuvReserve(TIFF *tif, uint8_t **opp, tmsize_t *occ, tmsize_t need)
     return (1);
 }
 
-/*
- * Check that `need` bytes fit between the output cursor and the end of the
- * raw data buffer.  One loop iteration of the run-length encoders can emit
- * a 128-byte literal block followed by a 2-byte run, so a raw data buffer
- * smaller than that used to be overrun.  Report an error instead.
+/**
+ * @brief Verify that @p need bytes fit before the raw buffer end.
+ * @ingroup libtiff_private_sgilog
+ *
+ * One loop iteration of the run-length encoders can emit a 128-byte
+ * literal block followed by a 2-byte run; a raw data buffer smaller
+ * than that used to be silently overrun.  This helper reports an
+ * error via TIFFErrorExtR() and returns zero instead.  It does not
+ * write to the raw buffer or modify any cursor.
+ *
+ * @param[in] tif Live SGILog handle; only tif_rawdata and
+ * tif_rawdatasize are read.
+ * @param[in] module Borrowed diagnostic prefix string.
+ * @param[in] op Borrowed pointer to the current output cursor
+ * within the raw buffer.
+ * @param[in] need Number of bytes the next write unit requires.
+ * @return One if @p need bytes fit between @p op and the buffer
+ * end; zero otherwise (error already reported).
  */
 static int LogLuvFits(TIFF *tif, const char *module, const uint8_t *op,
                       tmsize_t need)
