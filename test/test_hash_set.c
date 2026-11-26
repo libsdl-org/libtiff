@@ -64,9 +64,7 @@ static Item *newItem(FreeRecord *record, int key, unsigned int serial)
 {
     Item *item;
     CHECK(serial < 4, "test item serial is in range");
-    item = record->owner
-               ? (Item *)_TIFFmallocExt(record->owner, (tmsize_t)sizeof(Item))
-               : (Item *)malloc(sizeof(Item));
+    item = (Item *)_TIFFmallocExt(record->owner, (tmsize_t)sizeof(Item));
     CHECK(item != NULL, "allocate a small test item");
     item->key = key;
     item->serial = serial;
@@ -83,19 +81,13 @@ static void recordFree(Item *item, TIFF *tif)
     item->record->frees[item->serial]++;
 }
 
-static void freeItemExt(TIFF *tif, void *value)
+static void freeItem(TIFF *tif, void *value)
 {
     recordFree((Item *)value, tif);
     _TIFFfreeExt(tif, value);
 }
 
-static void freeItemLegacy(void *value)
-{
-    recordFree((Item *)value, NULL);
-    free(value);
-}
-
-static void testExtendedLifecycle(void)
+static void testLifecycle(void)
 {
     TIFF tif = {0};
     FreeRecord record = {&tif, {0}};
@@ -108,19 +100,19 @@ static void testExtendedLifecycle(void)
 
     tif.tif_max_cumulated_mem_alloc = TEST_BUDGET;
     CHECK(tif.tif_cur_cumulated_mem_alloc == 0, "initial account is zero");
-    set = TIFFHashSetNewExt(&tif, hashItem, equalItem, freeItemExt);
-    CHECK(set != NULL, "construct extended set");
-    CHECK(TIFFHashSetSize(set) == 0, "new extended set is empty");
+    set = TIFFHashSetNew(&tif, hashItem, equalItem, freeItem);
+    CHECK(set != NULL, "construct set");
+    CHECK(TIFFHashSetSize(set) == 0, "new set is empty");
     emptyCharge = tif.tif_cur_cumulated_mem_alloc;
     CHECK(emptyCharge > 0, "container allocations are accounted");
 
     first = newItem(&record, 7, 0);
     firstCharge = tif.tif_cur_cumulated_mem_alloc;
     CHECK(firstCharge > emptyCharge, "item allocation increases the account");
-    CHECK(TIFFHashSetInsert(set, first), "insert first extended item");
+    CHECK(TIFFHashSetInsert(set, first), "insert first item");
     CHECK(tif.tif_cur_cumulated_mem_alloc > firstCharge,
           "inserting a fresh node increases the account");
-    CHECK(TIFFHashSetLookup(set, &key) == first, "lookup first extended item");
+    CHECK(TIFFHashSetLookup(set, &key) == first, "lookup first item");
 
     beforeReplacement = tif.tif_cur_cumulated_mem_alloc;
     replacement = newItem(&record, 7, 1);
@@ -153,30 +145,35 @@ static void testExtendedLifecycle(void)
           "destroy releases container, items, and recycled nodes");
 }
 
-static void testLegacyCompatibility(void)
+/* A set created without a handle works the same way; its allocations are
+ * not counted against any handle. */
+static void testNullHandle(void)
 {
     FreeRecord record = {NULL, {0}};
     Item key = {5, 0, NULL};
-    TIFFHashSet *set = TIFFHashSetNew(hashItem, equalItem, freeItemLegacy);
+    TIFFHashSet *set = TIFFHashSetNew(NULL, hashItem, equalItem, freeItem);
     Item *replacement;
     int borrowed[2] = {1, 2};
 
-    CHECK(set != NULL, "construct legacy set");
-    CHECK(TIFFHashSetInsert(set, newItem(&record, 5, 0)), "legacy insert");
+    CHECK(set != NULL, "construct set without a handle");
+    CHECK(TIFFHashSetInsert(set, newItem(&record, 5, 0)),
+          "insert without a handle");
     replacement = newItem(&record, 5, 1);
-    CHECK(TIFFHashSetInsert(set, replacement), "legacy replacement");
-    CHECK(TIFFHashSetSize(set) == 1, "legacy replacement preserves size");
-    CHECK(TIFFHashSetLookup(set, &key) == replacement, "legacy lookup");
+    CHECK(TIFFHashSetInsert(set, replacement), "replace without a handle");
+    CHECK(TIFFHashSetSize(set) == 1, "replacement preserves size");
+    CHECK(TIFFHashSetLookup(set, &key) == replacement,
+          "lookup returns replacement");
     CHECK(record.frees[0] == 1 && record.frees[1] == 0,
-          "legacy callback frees only the replaced item");
-    CHECK(TIFFHashSetRemove(set, &key), "legacy remove");
-    CHECK(record.frees[1] == 1, "legacy removal frees replacement");
-    CHECK(TIFFHashSetInsert(set, newItem(&record, 6, 2)), "legacy reuse");
+          "callback frees only the replaced item");
+    CHECK(TIFFHashSetRemove(set, &key), "remove without a handle");
+    CHECK(record.frees[1] == 1, "removal frees replacement");
+    CHECK(TIFFHashSetInsert(set, newItem(&record, 6, 2)),
+          "reuse without a handle");
     TIFFHashSetDestroy(set);
-    CHECK(record.frees[2] == 1, "legacy destroy frees the remaining item");
+    CHECK(record.frees[2] == 1, "destroy frees the remaining item");
 
-    set = TIFFHashSetNew(NULL, NULL, NULL);
-    CHECK(set != NULL, "construct legacy set with pointer defaults");
+    set = TIFFHashSetNew(NULL, NULL, NULL, NULL);
+    CHECK(set != NULL, "construct set with pointer defaults");
     CHECK(TIFFHashSetInsert(set, &borrowed[0]), "insert borrowed pointer");
     CHECK(TIFFHashSetLookup(set, &borrowed[0]) == &borrowed[0],
           "default lookup uses pointer identity");
@@ -197,12 +194,12 @@ static void testTwoHandleIsolation(void)
 
     first.tif_max_cumulated_mem_alloc = TEST_BUDGET;
     second.tif_max_cumulated_mem_alloc = TEST_BUDGET;
-    firstSet = TIFFHashSetNewExt(&first, hashItem, equalItem, freeItemExt);
+    firstSet = TIFFHashSetNew(&first, hashItem, equalItem, freeItem);
     CHECK(firstSet != NULL, "construct first isolated set");
     firstCharge = first.tif_cur_cumulated_mem_alloc;
     CHECK(firstCharge > 0 && second.tif_cur_cumulated_mem_alloc == 0,
           "constructing first set charges only first handle");
-    secondSet = TIFFHashSetNewExt(&second, hashItem, equalItem, freeItemExt);
+    secondSet = TIFFHashSetNew(&second, hashItem, equalItem, freeItem);
     CHECK(secondSet != NULL, "construct second isolated set");
     secondCharge = second.tif_cur_cumulated_mem_alloc;
     CHECK(secondCharge > 0 && first.tif_cur_cumulated_mem_alloc == firstCharge,
@@ -240,8 +237,8 @@ static void testTwoHandleIsolation(void)
 
 int main(void)
 {
-    testExtendedLifecycle();
-    testLegacyCompatibility();
+    testLifecycle();
+    testNullHandle();
     testTwoHandleIsolation();
     return EXIT_SUCCESS;
 }
