@@ -12,6 +12,7 @@ EXTRA_DIST = \
 	CMakeLists.txt \
 	tiff_test_support.h \
 	test_aux.cpp \
+	test_dirread.cpp \
 	test_hash_set.cpp \
 	test_sanity.cpp \
 	test_support.cpp \
@@ -27,7 +28,7 @@ AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_builddir)/libtiff $(GTEST_CFLAGS)
 check_LTLIBRARIES = libtifftestsupport.la
 libtifftestsupport_la_SOURCES = tiff_test_support.cpp tiff_test_support.h
 
-check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals
+check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals unit_dirread
 
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
@@ -58,6 +59,11 @@ unit_dirread_internals_SOURCES = test_dirread_internals.cpp
 unit_dirread_internals_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 unit_dirread_internals_LDFLAGS = -static
+
+unit_dirread_SOURCES = test_dirread.cpp
+unit_dirread_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+unit_dirread_LDFLAGS = -static
 
 TESTS = $(check_PROGRAMS)
 
