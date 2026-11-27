@@ -27,7 +27,7 @@ AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_builddir)/libtiff $(GTEST_CFLAGS)
 check_LTLIBRARIES = libtifftestsupport.la
 libtifftestsupport_la_SOURCES = tiff_test_support.cpp tiff_test_support.h
 
-check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux
+check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals
 
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
@@ -53,6 +53,11 @@ unit_aux_SOURCES = test_aux.cpp
 unit_aux_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 unit_aux_LDFLAGS = -static
+
+unit_dirread_internals_SOURCES = test_dirread_internals.cpp
+unit_dirread_internals_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+unit_dirread_internals_LDFLAGS = -static
 
 TESTS = $(check_PROGRAMS)
 
