@@ -989,6 +989,44 @@ fi
 AM_CONDITIONAL(HAVE_CXX, test "$HAVE_CXX" = "yes")
 
 dnl ---------------------------------------------------------------------------
+dnl Check for Google Test (unit tests).
+dnl ---------------------------------------------------------------------------
+
+AC_ARG_ENABLE([unit-tests],
+	      AS_HELP_STRING([--enable-unit-tests@<:@=yes|no|auto@:>@],
+			     [build the Google Test unit tests (requires C++, static libraries and gtest; default: auto)]),
+	      [enable_unit_tests=$enableval], [enable_unit_tests=auto])
+
+case "$enable_unit_tests" in
+  yes|no|auto) ;;
+  *) AC_MSG_ERROR([invalid value '$enable_unit_tests' for --enable-unit-tests (use yes, no or auto)]) ;;
+esac
+
+TIFF_UNITTESTS=no
+if test "x$enable_unit_tests" != "xno" ; then
+  unit_tests_missing=
+  if test "x$HAVE_CXX" != "xyes" ; then
+    unit_tests_missing="C++ support (--enable-cxx)"
+  elif test "x$enable_static" != "xyes" ; then
+    unit_tests_missing="static libraries (--enable-static)"
+  else
+    PKG_PROG_PKG_CONFIG
+    PKG_CHECK_MODULES([GTEST], [gtest_main gtest],
+                      [TIFF_UNITTESTS=yes],
+                      [unit_tests_missing="Google Test (gtest and gtest_main found via pkg-config)"])
+  fi
+  if test "x$TIFF_UNITTESTS" != "xyes" ; then
+    if test "x$enable_unit_tests" = "xyes" ; then
+      AC_MSG_ERROR([unit tests requested but missing prerequisite: $unit_tests_missing])
+    else
+      AC_MSG_NOTICE([unit tests disabled: missing $unit_tests_missing])
+    fi
+  fi
+fi
+
+AM_CONDITIONAL(TIFF_UNITTESTS, test "$TIFF_UNITTESTS" = "yes")
+
+dnl ---------------------------------------------------------------------------
 dnl Check for OpenGL and GLUT.
 dnl ---------------------------------------------------------------------------
 
@@ -1241,6 +1279,7 @@ AC_CONFIG_FILES([Makefile \
 		 libtiff/tiffvers.h \
 		 port/Makefile \
 		 test/Makefile \
+		 test/unit/Makefile \
 		 tools/Makefile])
 AC_OUTPUT
 
@@ -1296,6 +1335,7 @@ LOC_MSG([  ZSTD support:                       ${HAVE_ZSTD}])
 LOC_MSG([  WEBP support:                       ${HAVE_WEBP}])
 LOC_MSG()
 LOC_MSG([  C++ support:                        ${HAVE_CXX}])
+LOC_MSG([  Unit tests (Google Test):           ${TIFF_UNITTESTS}])
 LOC_MSG()
 dnl LOC_MSG([  X Athena Widgets support:           ${HAVE_XAW}])
 LOC_MSG([  OpenGL support:                     ${HAVE_OPENGL}])
