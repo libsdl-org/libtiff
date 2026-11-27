@@ -30,6 +30,7 @@
  *     through TIFFOpenOptions with allocation caps set
  */
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -38,10 +39,27 @@
 
 #include <tiffio.h>
 
+#include "tiff_handle.h"
+
 static constexpr uint64_t kMaxAlloc = 64ULL * 1024 * 1024;
 static constexpr tmsize_t kMaxBuffer = 4 * 1024 * 1024;
 
 static void DummyHandler(const char *, const char *, va_list) {}
+
+/* RAII helper for TIFFOpenOptions: TIFFOpenOptionsFree() runs on every
+ * exit path, including early returns. */
+struct OpenOptionsCloser
+{
+    void operator()(TIFFOpenOptions *options) const noexcept
+    {
+        if (options != nullptr)
+        {
+            TIFFOpenOptionsFree(options);
+        }
+    }
+};
+
+using OpenOptionsHandle = std::unique_ptr<TIFFOpenOptions, OpenOptionsCloser>;
 
 struct FuzzIO
 {
@@ -72,7 +90,8 @@ static tmsize_t fuzz_read(thandle_t h, void *buf, tmsize_t n)
     {
         n = avail;
     }
-    memcpy(buf, io->data + io->pos, static_cast<size_t>(n));
+    std::copy_n(io->data + io->pos, static_cast<size_t>(n),
+                static_cast<uint8_t *>(buf));
     io->pos += static_cast<size_t>(n);
     return n;
 }
@@ -85,22 +104,28 @@ static tmsize_t fuzz_write(thandle_t, void *, tmsize_t)
 static toff_t fuzz_seek(thandle_t h, toff_t off, int whence)
 {
     auto *io = reinterpret_cast<FuzzIO *>(h);
-    size_t newpos;
+    int64_t newpos = 0;
     switch (whence)
     {
         case SEEK_SET:
-            newpos = static_cast<size_t>(off);
+            newpos = static_cast<int64_t>(off);
             break;
         case SEEK_CUR:
-            newpos = io->pos + static_cast<size_t>(off);
+            newpos = static_cast<int64_t>(io->pos) + static_cast<int64_t>(off);
             break;
         case SEEK_END:
-            newpos = io->size + static_cast<size_t>(off);
+            newpos = static_cast<int64_t>(io->size) + static_cast<int64_t>(off);
             break;
         default:
             return static_cast<toff_t>(-1);
     }
-    io->pos = newpos;
+    /* A negative result is not a valid file position and is reported as an
+     * error instead of being wrapped around to a huge unsigned value. */
+    if (newpos < 0)
+    {
+        return static_cast<toff_t>(-1);
+    }
+    io->pos = static_cast<size_t>(newpos);
     return static_cast<toff_t>(newpos);
 }
 
@@ -119,41 +144,41 @@ static void fuzz_unmap(thandle_t, void *, toff_t) {}
  * strip or tile per directory to mix codec and I/O error paths. */
 static void WalkImage(FuzzIO *io)
 {
-    TIFF *tif = TIFFClientOpen("fuzz", "r", reinterpret_cast<thandle_t>(io),
-                               fuzz_read, fuzz_write, fuzz_seek, fuzz_close,
-                               fuzz_size, fuzz_map, fuzz_unmap);
+    tiff_fuzz::TiffHandle tif(TIFFClientOpen(
+        "fuzz", "r", reinterpret_cast<thandle_t>(io), fuzz_read, fuzz_write,
+        fuzz_seek, fuzz_close, fuzz_size, fuzz_map, fuzz_unmap));
     if (!tif)
     {
         return;
     }
 
-    tdir_t ndirs = TIFFNumberOfDirectories(tif);
+    tdir_t ndirs = TIFFNumberOfDirectories(tif.get());
     if (ndirs > 64)
     {
         ndirs = 64;
     }
     for (tdir_t d = 0; d < ndirs; ++d)
     {
-        if (!TIFFSetDirectory(tif, d))
+        if (!TIFFSetDirectory(tif.get(), d))
         {
             break;
         }
-        tmsize_t sz = TIFFIsTiled(tif) ? TIFFTileSize(tif) : TIFFStripSize(tif);
+        tmsize_t sz = TIFFIsTiled(tif.get()) ? TIFFTileSize(tif.get())
+                                             : TIFFStripSize(tif.get());
         if (sz > 0 && sz <= kMaxBuffer)
         {
             const auto buf =
                 std::make_unique<uint8_t[]>(static_cast<size_t>(sz));
-            if (TIFFIsTiled(tif))
+            if (TIFFIsTiled(tif.get()))
             {
-                TIFFReadEncodedTile(tif, 0, buf.get(), sz);
+                TIFFReadEncodedTile(tif.get(), 0, buf.get(), sz);
             }
             else
             {
-                TIFFReadEncodedStrip(tif, 0, buf.get(), sz);
+                TIFFReadEncodedStrip(tif.get(), 0, buf.get(), sz);
             }
         }
     }
-    TIFFClose(tif);
 }
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
@@ -177,21 +202,19 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
     /* Open 2: fuzz-controlled error injection through TIFFOpenOptions,
      * with libtiff-side allocation limits set. */
-    TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
+    OpenOptionsHandle opts(TIFFOpenOptionsAlloc());
     if (opts)
     {
-        TIFFOpenOptionsSetMaxSingleMemAlloc(opts, kMaxAlloc);
-        TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, kMaxAlloc);
-        TIFF *tif =
+        TIFFOpenOptionsSetMaxSingleMemAlloc(opts.get(), kMaxAlloc);
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts.get(), kMaxAlloc);
+        tiff_fuzz::TiffHandle tif(
             TIFFClientOpenExt("fuzz", "r", reinterpret_cast<thandle_t>(&flaky),
                               fuzz_read, fuzz_write, fuzz_seek, fuzz_close,
-                              fuzz_size, fuzz_map, fuzz_unmap, opts);
+                              fuzz_size, fuzz_map, fuzz_unmap, opts.get()));
         if (tif)
         {
-            TIFFNumberOfDirectories(tif);
-            TIFFClose(tif);
+            TIFFNumberOfDirectories(tif.get());
         }
-        TIFFOpenOptionsFree(opts);
     }
 
     return 0;

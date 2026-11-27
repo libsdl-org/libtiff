@@ -42,6 +42,7 @@
 
 #include <tiffio.h>
 
+#include "tiff_handle.h"
 #include "tiff_memory_reader.h"
 
 static constexpr uint32_t kMaxStriles = 4096;
@@ -54,26 +55,26 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     TIFFSetErrorHandler(DummyHandler);
     TIFFSetWarningHandler(DummyHandler);
 
-    TIFFMemoryReader reader;
-    TIFF *tif = TIFFOpenMemory("FuzzTIFF", data, size, &reader);
+    TIFFMemoryReader reader{};
+    tiff_fuzz::TiffHandle tif(TIFFOpenMemory("FuzzTIFF", data, size, &reader));
     if (!tif)
     {
         return 0;
     }
 
-    if (TIFFIsTiled(tif))
+    if (TIFFIsTiled(tif.get()))
     {
-        const auto ntiles = TIFFNumberOfTiles(tif);
+        const auto ntiles = TIFFNumberOfTiles(tif.get());
         for (uint32_t t = 0; t < ntiles && t < kMaxStriles; ++t)
         {
-            const auto nbytes = TIFFGetStrileByteCount(tif, t);
+            const auto nbytes = TIFFGetStrileByteCount(tif.get(), t);
             if (nbytes == 0 || nbytes > TIFF_FUZZ_MAX_ALLOC)
             {
                 continue;
             }
             const auto buf =
                 std::make_unique<uint8_t[]>(static_cast<size_t>(nbytes));
-            if (TIFFReadRawTile(tif, t, buf.get(),
+            if (TIFFReadRawTile(tif.get(), t, buf.get(),
                                 static_cast<tmsize_t>(nbytes)) == -1)
             {
                 break;
@@ -82,17 +83,17 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
     else
     {
-        const auto nstrips = TIFFNumberOfStrips(tif);
+        const auto nstrips = TIFFNumberOfStrips(tif.get());
         for (uint32_t s = 0; s < nstrips && s < kMaxStriles; ++s)
         {
-            const auto nbytes = TIFFGetStrileByteCount(tif, s);
+            const auto nbytes = TIFFGetStrileByteCount(tif.get(), s);
             if (nbytes == 0 || nbytes > TIFF_FUZZ_MAX_ALLOC)
             {
                 continue;
             }
             const auto buf =
                 std::make_unique<uint8_t[]>(static_cast<size_t>(nbytes));
-            if (TIFFReadRawStrip(tif, s, buf.get(),
+            if (TIFFReadRawStrip(tif.get(), s, buf.get(),
                                  static_cast<tmsize_t>(nbytes)) == -1)
             {
                 break;
@@ -100,12 +101,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         }
     }
 
-    const auto scanlineSize = TIFFScanlineSize(tif);
+    const auto scanlineSize = TIFFScanlineSize(tif.get());
     if (scanlineSize > 0 &&
         static_cast<size_t>(scanlineSize) <= TIFF_FUZZ_MAX_ALLOC)
     {
         uint32_t rows = 0;
-        TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &rows);
+        TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &rows);
         if (rows > kMaxScanRows)
         {
             rows = kMaxScanRows;
@@ -114,13 +115,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             std::make_unique<uint8_t[]>(static_cast<size_t>(scanlineSize));
         for (uint32_t row = 0; row < rows; ++row)
         {
-            if (TIFFReadScanline(tif, buf.get(), row, 0) == -1)
+            if (TIFFReadScanline(tif.get(), buf.get(), row, 0) == -1)
             {
                 break;
             }
         }
     }
 
-    TIFFClose(tif);
     return 0;
 }
