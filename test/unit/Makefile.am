@@ -10,7 +10,9 @@ AUTOMAKE_OPTIONS = 1.11 color-tests parallel-tests foreign
 
 EXTRA_DIST = \
 	CMakeLists.txt \
-	test_sanity.cpp
+	tiff_test_support.h \
+	test_sanity.cpp \
+	test_support.cpp
 
 if TIFF_UNITTESTS
 
@@ -18,11 +20,21 @@ if TIFF_UNITTESTS
 AM_CXXFLAGS = -std=gnu++17
 AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_builddir)/libtiff $(GTEST_CFLAGS)
 
-check_PROGRAMS = unit_sanity
+# Shared helpers (in-memory TIFF, diagnostic capture) linked into every test.
+check_LTLIBRARIES = libtifftestsupport.la
+libtifftestsupport_la_SOURCES = tiff_test_support.cpp tiff_test_support.h
+
+check_PROGRAMS = unit_sanity unit_support
 
 unit_sanity_SOURCES = test_sanity.cpp
-unit_sanity_LDADD = $(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+unit_sanity_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 unit_sanity_LDFLAGS = -static
+
+unit_support_SOURCES = test_support.cpp
+unit_support_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+unit_support_LDFLAGS = -static
 
 TESTS = $(check_PROGRAMS)
 
