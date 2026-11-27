@@ -62,7 +62,8 @@ Autotools:
 
 Unit tests (optional; require GoogleTest):
 
-    cmake -S . -B cmake-build -Dunit-tests=ON && ctest --test-dir cmake-build -L unit
+    cmake -S . -B cmake-build -Dunit-tests=ON &&
+        cmake --build cmake-build && ctest --test-dir cmake-build -L unit
     ./configure --enable-unit-tests && make check
 
 All changes must build without warnings and pass the test suite. Bug fixes

@@ -1013,7 +1013,7 @@ if test "x$enable_unit_tests" != "xno" ; then
     PKG_PROG_PKG_CONFIG
     PKG_CHECK_MODULES([GTEST], [gtest_main gtest],
                       [TIFF_UNITTESTS=yes],
-                      [unit_tests_missing="Google Test (gtest and gtest_main found via pkg-config)"])
+                      [unit_tests_missing="Google Test (gtest and gtest_main not found via pkg-config)"])
   fi
   if test "x$TIFF_UNITTESTS" != "xyes" ; then
     if test "x$enable_unit_tests" = "xyes" ; then

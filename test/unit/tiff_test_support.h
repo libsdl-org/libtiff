@@ -21,7 +21,9 @@ namespace tifftest
  * A TIFF file held in memory, accessed through TIFFClientOpenExt().
  *
  * The backing store grows as the file is written.  Only one TIFF handle
- * should be open on a MemoryTiff at a time.
+ * should be open on a MemoryTiff at a time.  The MemoryTiff (and any
+ * ErrorCapture passed to open()) must outlive the TIFF handle: call
+ * TIFFClose() before either is destroyed.
  */
 class MemoryTiff
 {

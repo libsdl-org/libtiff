@@ -140,6 +140,8 @@ if (WIN32)
 endif ()
 
 
+# NOTE: tiff_unit copies the LINK_LIBRARIES of tiff after this block; link
+# dependencies added to tiff below it will not reach tiff_unit.
 set(tiff_libs_private_list "") # cmake list
 set(tiff_requires_private "") # cmake string
 
@@ -213,6 +215,8 @@ if(TIFF_BUILD_UNITTESTS)
       PRIVATE
           ${TIFF_INCLUDES}
   )
+  # NOTE: LINK_LIBRARIES of tiff are copied here, so link dependencies added
+  # to the tiff target after this point will not reach tiff_unit.
   get_target_property(tiff_link_libraries tiff LINK_LIBRARIES)
   if(tiff_link_libraries)
     target_link_libraries(tiff_unit PRIVATE ${tiff_link_libraries})

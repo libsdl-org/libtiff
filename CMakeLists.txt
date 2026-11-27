@@ -147,6 +147,9 @@ enable_testing()
 
 # Google Test (system installation only) for the unit tests
 set(TIFF_BUILD_UNITTESTS FALSE)
+if(unit-tests STREQUAL "ON" AND NOT tiff-tests)
+  message(FATAL_ERROR "unit-tests=ON requires tiff-tests=ON")
+endif()
 if(tiff-tests AND NOT unit-tests STREQUAL "OFF")
   find_package(GTest)
   if(GTest_FOUND)

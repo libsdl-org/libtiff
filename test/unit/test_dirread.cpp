@@ -34,8 +34,8 @@ uint32_t bswap32(uint32_t v)
 }
 
 // Open a handle, with the 8 rational bytes placed at kDataOffset in the
-// backing store (classic TIFF). `fileSwapped` selects a file whose byte order
-// differs from the host (so TIFF_SWAB is set on the handle).
+// backing store (classic TIFF). The open mode selects the byte order: a file
+// whose order differs from the host has TIFF_SWAB set on the handle.
 struct Fixture
 {
     MemoryTiff mem;

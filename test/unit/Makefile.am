@@ -10,13 +10,7 @@ AUTOMAKE_OPTIONS = 1.11 color-tests parallel-tests foreign
 
 EXTRA_DIST = \
 	CMakeLists.txt \
-	tiff_test_support.h \
-	test_aux.cpp \
-	test_dirread.cpp \
-	test_hash_set.cpp \
-	test_sanity.cpp \
-	test_support.cpp \
-	test_swab.cpp
+	tiff_test_support.h
 
 if TIFF_UNITTESTS
 
