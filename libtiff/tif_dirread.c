@@ -54,18 +54,6 @@ extern void TIFFCvtIEEEFloatToNative(TIFF *, uint32_t, float *);
 extern void TIFFCvtIEEEDoubleToNative(TIFF *, uint32_t, double *);
 #endif
 
-enum TIFFReadDirEntryErr
-{
-    TIFFReadDirEntryErrOk = 0,
-    TIFFReadDirEntryErrCount = 1,
-    TIFFReadDirEntryErrType = 2,
-    TIFFReadDirEntryErrIo = 3,
-    TIFFReadDirEntryErrRange = 4,
-    TIFFReadDirEntryErrPsdif = 5,
-    TIFFReadDirEntryErrSizesan = 6,
-    TIFFReadDirEntryErrAlloc = 7,
-};
-
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryByte(TIFF *tif, TIFFDirEntry *direntry, uint8_t *value);
 static enum TIFFReadDirEntryErr
@@ -137,9 +125,6 @@ TIFFReadDirEntryCheckedLong8(TIFF *tif, TIFFDirEntry *direntry,
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryCheckedSlong8(TIFF *tif, TIFFDirEntry *direntry,
                               int64_t *value);
-static enum TIFFReadDirEntryErr
-TIFFReadDirEntryCheckedRational(TIFF *tif, TIFFDirEntry *direntry,
-                                double *value);
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryCheckedSrational(TIFF *tif, TIFFDirEntry *direntry,
                                  double *value);
@@ -1038,7 +1023,7 @@ TIFFReadDirEntryFloat(TIFF *tif, TIFFDirEntry *direntry, float *value)
         case TIFF_RATIONAL:
         {
             double m;
-            err = TIFFReadDirEntryCheckedRational(tif, direntry, &m);
+            err = _TIFFReadDirEntryCheckedRational(tif, direntry, &m);
             if (err != TIFFReadDirEntryErrOk)
                 return (err);
             *value = (float)m;
@@ -1141,7 +1126,7 @@ TIFFReadDirEntryDouble(TIFF *tif, TIFFDirEntry *direntry, double *value)
             return (TIFFReadDirEntryErrOk);
         }
         case TIFF_RATIONAL:
-            err = TIFFReadDirEntryCheckedRational(tif, direntry, value);
+            err = _TIFFReadDirEntryCheckedRational(tif, direntry, value);
             return (err);
         case TIFF_SRATIONAL:
             err = TIFFReadDirEntryCheckedSrational(tif, direntry, value);
@@ -3488,9 +3473,9 @@ TIFFReadDirEntryCheckedSlong8(TIFF *tif, TIFFDirEntry *direntry, int64_t *value)
     return (TIFFReadDirEntryErrOk);
 }
 
-static enum TIFFReadDirEntryErr
-TIFFReadDirEntryCheckedRational(TIFF *tif, TIFFDirEntry *direntry,
-                                double *value)
+enum TIFFReadDirEntryErr
+_TIFFReadDirEntryCheckedRational(TIFF *tif, TIFFDirEntry *direntry,
+                                 double *value)
 {
     UInt64Aligned_t m;
 
