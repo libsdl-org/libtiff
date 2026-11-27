@@ -32,3 +32,4 @@ endfunction()
 
 tiff_unit_test(sanity)
 tiff_unit_test(support)
+tiff_unit_test(swab)
