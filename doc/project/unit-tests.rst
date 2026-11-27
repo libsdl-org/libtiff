@@ -203,3 +203,32 @@ repository) builds with coverage enabled, runs the unit tests, and
 publishes the Cobertura report.  GitLab uses this to annotate the lines
 of merge request diffs as covered or uncovered, so a merge request's new
 code can be checked for test coverage directly in the diff view.
+
+
+Testing policy for contributions
+--------------------------------
+
+Unit tests are part of how changes to the library are reviewed, and the
+following is expected of merge requests, from human and AI-assisted
+contributors alike.  It applies to the code a merge request adds or
+changes, and does not require existing, untouched code to be retrofitted
+with tests.
+
+- A merge request which adds or changes library functions must, where
+  practical, create or update unit tests covering those functions.
+- The tests should exercise both the core functionality and the edge
+  cases of each function: boundary values, error paths and the
+  diagnostics they report (using ``ErrorCapture``), overflow conditions,
+  and both byte orders where byte order is relevant.
+- Choose the mechanism following `Writing tests`_: test through the
+  internal headers where the function is reachable that way, use direct
+  inclusion for narrowly scoped static helpers, and promote a static
+  function when it meets the criteria under `Promoting static functions`_.
+  Add new tests to both the CMake and Autotools builds.
+- Reviewers should check the merge request's coverage report (see
+  `Continuous integration`_) for the changed lines, and ask for further
+  tests where those lines are not covered.
+
+Where a function cannot reasonably be tested, for example because it
+needs a resource unavailable to the test environment, say so in the merge
+request description.

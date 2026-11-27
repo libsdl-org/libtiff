@@ -60,8 +60,16 @@ Autotools:
     make
     make check
 
+Unit tests (optional; require GoogleTest):
+
+    cmake -S . -B cmake-build -Dunit-tests=ON && ctest --test-dir cmake-build -L unit
+    ./configure --enable-unit-tests && make check
+
 All changes must build without warnings and pass the test suite. Bug fixes
-should include a regression test where practical.
+should include a regression test where practical. Changes in a merge
+request must be covered by unit tests of the core functionality and all
+edge cases of each added or changed function, where practical. Put new
+tests in `test/unit/`, following `doc/sphinx/project/unit-tests.rst`.
 
 ## Code style
 
