@@ -766,3 +766,7 @@ if(tiff-tools)
   # Test extracting the first and fourth quarters from the left side.
   add_convert_tests(tiffcrop  extractz14 "-E left -Z1:4,2:4"        TIFFIMAGES TRUE)
 endif()
+
+if(TIFF_BUILD_UNITTESTS)
+  add_subdirectory(unit)
+endif()
