@@ -23,6 +23,7 @@ Questions should be sent to the :doc:`mailinglist`.
     license
     mailinglist
     bugs
+    unit-tests
     ai-policy
     psc
     acknowledgements
