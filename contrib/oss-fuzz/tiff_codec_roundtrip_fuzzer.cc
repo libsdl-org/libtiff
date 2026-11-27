@@ -112,21 +112,24 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             return 0;
         }
 
-        (void)TIFFSetField(wtif.get(), TIFFTAG_IMAGEWIDTH, width);
-        (void)TIFFSetField(wtif.get(), TIFFTAG_IMAGELENGTH, height);
-        (void)TIFFSetField(wtif.get(), TIFFTAG_SAMPLESPERPIXEL,
-                           static_cast<uint16_t>(1));
-        (void)TIFFSetField(wtif.get(), TIFFTAG_BITSPERSAMPLE,
-                           static_cast<uint16_t>(8));
-        (void)TIFFSetField(wtif.get(), TIFFTAG_ROWSPERSTRIP, height);
-        (void)TIFFSetField(wtif.get(), TIFFTAG_PLANARCONFIG,
-                           PLANARCONFIG_CONTIG);
-        (void)TIFFSetField(wtif.get(), TIFFTAG_PHOTOMETRIC,
-                           PHOTOMETRIC_MINISBLACK);
-        (void)TIFFSetField(wtif.get(), TIFFTAG_COMPRESSION, compression);
+        static_cast<void>(TIFFSetField(wtif.get(), TIFFTAG_IMAGEWIDTH, width));
+        static_cast<void>(
+            TIFFSetField(wtif.get(), TIFFTAG_IMAGELENGTH, height));
+        static_cast<void>(TIFFSetField(wtif.get(), TIFFTAG_SAMPLESPERPIXEL,
+                                       static_cast<uint16_t>(1)));
+        static_cast<void>(TIFFSetField(wtif.get(), TIFFTAG_BITSPERSAMPLE,
+                                       static_cast<uint16_t>(8)));
+        static_cast<void>(
+            TIFFSetField(wtif.get(), TIFFTAG_ROWSPERSTRIP, height));
+        static_cast<void>(TIFFSetField(wtif.get(), TIFFTAG_PLANARCONFIG,
+                                       PLANARCONFIG_CONTIG));
+        static_cast<void>(TIFFSetField(wtif.get(), TIFFTAG_PHOTOMETRIC,
+                                       PHOTOMETRIC_MINISBLACK));
+        static_cast<void>(
+            TIFFSetField(wtif.get(), TIFFTAG_COMPRESSION, compression));
 
-        (void)TIFFWriteEncodedStrip(wtif.get(), 0, pixels.data(),
-                                    static_cast<tmsize_t>(needed));
+        static_cast<void>(TIFFWriteEncodedStrip(wtif.get(), 0, pixels.data(),
+                                                static_cast<tmsize_t>(needed)));
     }
 
     /* --- Read side --- */
@@ -139,8 +142,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             {
                 const auto buffer =
                     std::make_unique<uint8_t[]>(static_cast<size_t>(stripsize));
-                (void)TIFFReadEncodedStrip(rtif.get(), 0, buffer.get(),
-                                           stripsize);
+                static_cast<void>(TIFFReadEncodedStrip(
+                    rtif.get(), 0, buffer.get(), stripsize));
             }
         }
     }

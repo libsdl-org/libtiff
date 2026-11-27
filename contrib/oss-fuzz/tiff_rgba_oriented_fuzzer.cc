@@ -63,8 +63,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
     uint32_t width = 0;
     uint32_t height = 0;
-    (void)TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &width);
-    (void)TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &height);
+    static_cast<void>(TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &width));
+    static_cast<void>(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &height));
 
     if (width == 0 || height == 0)
     {
@@ -84,8 +84,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     for (int orientation = ORIENTATION_TOPLEFT;
          orientation <= ORIENTATION_LEFTBOT; ++orientation)
     {
-        (void)TIFFReadRGBAImageOriented(tif.get(), width, height, raster.data(),
-                                        orientation, 0);
+        static_cast<void>(TIFFReadRGBAImageOriented(
+            tif.get(), width, height, raster.data(), orientation, 0));
     }
 
     /* Low-level path: TIFFRGBAImageBegin + TIFFRGBAImageGet. */
@@ -98,8 +98,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                     static_cast<uint64_t>(image.height) <=
                 kMaxPixels)
         {
-            (void)TIFFRGBAImageGet(&image, raster.data(), image.width,
-                                   image.height);
+            static_cast<void>(TIFFRGBAImageGet(&image, raster.data(),
+                                               image.width, image.height));
         }
         TIFFRGBAImageEnd(&image);
     }

@@ -83,7 +83,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         }
         for (int t = 0; t < tagcount; ++t)
         {
-            (void)TIFFGetTagListEntry(tif.get(), t);
+            static_cast<void>(TIFFGetTagListEntry(tif.get(), t));
         }
 
         /* Try printing the directory: this exercises the format and print
@@ -100,8 +100,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (TIFFGetField(tif.get(), TIFFTAG_EXIFIFD, &exif_offset) &&
             exif_offset != 0)
         {
-            (void)TIFFReadEXIFDirectory(tif.get(),
-                                        static_cast<toff_t>(exif_offset));
+            static_cast<void>(TIFFReadEXIFDirectory(
+                tif.get(), static_cast<toff_t>(exif_offset)));
         }
 
         /* Try the GPS sub-IFD. */
@@ -109,8 +109,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (TIFFGetField(tif.get(), TIFFTAG_GPSIFD, &gps_offset) &&
             gps_offset != 0)
         {
-            (void)TIFFReadGPSDirectory(tif.get(),
-                                       static_cast<toff_t>(gps_offset));
+            static_cast<void>(TIFFReadGPSDirectory(
+                tif.get(), static_cast<toff_t>(gps_offset)));
         }
     }
 
