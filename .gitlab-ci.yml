@@ -79,6 +79,22 @@ linux-cmake-ninja-current:
   script:
     - sh build/gitlab-ci cmake "Ninja" Debug
 
+# Unit tests and coverage. gcovr prints a TOTAL line, which GitLab parses for
+# the coverage percentage; the Cobertura report annotates merge request diffs.
+coverage:
+  stage: build
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  script:
+    - sh build/gitlab-ci cmake "Unix Makefiles" Debug coverage
+  coverage: '/^TOTAL.*\s(\d+(?:\.\d+)?%)/'
+  artifacts:
+    when: always
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: cmake-build/coverage/cobertura.xml
+
 linux-cmake-make-old:
   stage: build
   rules:

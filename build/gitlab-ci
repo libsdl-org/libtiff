@@ -51,6 +51,10 @@ cmake_build()
         opts2="-DBUILD_SHARED_LIBS:BOOL=OFF"
     elif [ "$para3" = "cxxcompat" ]; then
         opts2="-Dcxx-compat-mode:BOOL=ON"
+    elif [ "$para3" = "coverage" ]; then
+        # Build with coverage instrumentation, run the unit tests and the
+        # regular test suite, then report coverage with gcovr.
+        opts2="-Dunit-tests:BOOL=ON -Dcoverage:BOOL=ON"
     else
         opts2=""
     fi
@@ -59,9 +63,15 @@ cmake_build()
     $COVERITY_BUILD cmake --build .
     cmake --build . --target install
     ctest -V
+    if [ "$para3" = "coverage" ]; then
+        # Writes coverage/cobertura.xml and prints the summary with TOTAL line
+        cmake --build . --target coverage
+    fi
     cd ..
     if [ "$para3" = "static" ]; then
         echo No test project build for STATIC CI/CD build - skipped -.
+    elif [ "$para3" = "coverage" ]; then
+        echo No test project build for COVERAGE CI/CD build - skipped -.
     else
         # Build test project using find_package(Tiff CONFIG)
         mkdir cmake-test-build
