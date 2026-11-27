@@ -1256,6 +1256,27 @@ dnl ---------------------------------------------------------------------------
 
 CFLAGS="$SAVED_CFLAGS"
 
+dnl ---------------------------------------------------------------------------
+dnl Code coverage instrumentation (GCC or Clang only).  Done after the feature
+dnl checks above so that --coverage and -O0 do not affect them.  Reports are
+dnl generated manually with gcovr; see the documentation.
+dnl ---------------------------------------------------------------------------
+
+AC_ARG_ENABLE([coverage],
+	      AS_HELP_STRING([--enable-coverage],
+			     [instrument the build for code coverage with --coverage (GCC or Clang only, default: no)]),
+	      [enable_coverage=$enableval], [enable_coverage=no])
+
+case "$enable_coverage" in
+  yes)
+    CFLAGS="$CFLAGS --coverage -O0"
+    CXXFLAGS="$CXXFLAGS --coverage -O0"
+    LDFLAGS="$LDFLAGS --coverage"
+    ;;
+  no) ;;
+  *) AC_MSG_ERROR([invalid value '$enable_coverage' for --enable-coverage (use yes or no)]) ;;
+esac
+
 AC_SUBST(LIBDIR)
 
 AC_CONFIG_HEADERS([config/config.h libtiff/tif_config.h libtiff/tiffconf.h port/libport_config.h])
@@ -1336,6 +1357,7 @@ LOC_MSG([  WEBP support:                       ${HAVE_WEBP}])
 LOC_MSG()
 LOC_MSG([  C++ support:                        ${HAVE_CXX}])
 LOC_MSG([  Unit tests (Google Test):           ${TIFF_UNITTESTS}])
+LOC_MSG([  Code coverage instrumentation:      ${enable_coverage}])
 LOC_MSG()
 dnl LOC_MSG([  X Athena Widgets support:           ${HAVE_XAW}])
 LOC_MSG([  OpenGL support:                     ${HAVE_OPENGL}])

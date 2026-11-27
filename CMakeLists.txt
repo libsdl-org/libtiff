@@ -59,6 +59,7 @@ option(tiff-tools "build TIFF tools" ON)
 option(tiff-tests "build TIFF tests" ON)
 set(unit-tests "AUTO" CACHE STRING "build TIFF unit tests (requires Google Test): AUTO, ON or OFF")
 set_property(CACHE unit-tests PROPERTY STRINGS AUTO ON OFF)
+option(coverage "instrument the build for code coverage and add a 'coverage' gcovr target (GCC or Clang only)" OFF)
 option(tiff-contrib "build TIFF contrib" ON)
 option(tiff-docs "build TIFF documentation" ON)
 option(tiff-deprecated "build TIFF deprecated features" OFF)
@@ -120,6 +121,9 @@ include(AutotoolsCompat)
 
 # Compiler checks (warning flags, etc.)
 include(CompilerChecks)
+
+# Code coverage instrumentation and 'coverage' target
+include(Coverage)
 
 # Linker checks (version script, etc.)
 include(LinkerChecks)
@@ -301,6 +305,7 @@ message(STATUS "  ZSTD support:                       Requested:${zstd} Availabi
 message(STATUS "  WEBP support:                       Requested:${webp} Availability:${WebP_FOUND} Support:${WEBP_SUPPORT}")
 message(STATUS "")
 message(STATUS "  C++ support:                        ${tiff-cxx} (requested) ${CXX_SUPPORT} (availability)")
+message(STATUS "  Code coverage instrumentation:      ${coverage}")
 message(STATUS "")
 # message(STATUS "  X Athena Widgets support:           ${HAVE_XAW}")
 message(STATUS "  OpenGL support:                     Requested:${tiff-opengl} Availability:${HAVE_OPENGL} Support:${OPENGL_SUPPORT}")
