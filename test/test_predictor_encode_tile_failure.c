@@ -124,10 +124,6 @@ int main(void)
     tmsize_t lo = 1, hi = 16 * 1024 * 1024, limit;
     int i;
 
-#if !defined(LZW_SUPPORT)
-    return 77;
-#endif
-
     for (i = 0; i < NPIXELS; i++)
         data[i] = (float)i * 1.25f + 0.5f;
 
