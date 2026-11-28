@@ -7,11 +7,14 @@
  * compares the result against a full-image reference.
  */
 
+#include "tif_config.h"
 #include "tiffio.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef HAVE_UNISTD_H
 #include <unistd.h>
+#endif
 
 static const char *fname = "test_ycbcr_tile_crop.tif";
 
