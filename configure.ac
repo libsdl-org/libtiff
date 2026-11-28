@@ -374,6 +374,7 @@ AC_ARG_ENABLE(lzw,
 if test "$HAVE_LZW" = "yes" ; then
   AC_DEFINE(LZW_SUPPORT,1,[Support LZW algorithm])
 fi
+AM_CONDITIONAL(HAVE_LZW, test "$HAVE_LZW" = 'yes')
 
 AC_ARG_ENABLE(thunder,
 	      AS_HELP_STRING([--disable-thunder],
