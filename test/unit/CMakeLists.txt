@@ -67,6 +67,7 @@ tiff_public_test(get_set_field)
 tiff_public_test(field_info)
 tiff_public_test(custom_tags)
 tiff_public_test(query)
+tiff_public_test(size)
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.
 add_test(NAME unit_api_pin_completeness
