@@ -70,6 +70,7 @@ tiff_public_test(query)
 tiff_public_test(size)
 tiff_public_test(scanline_io)
 tiff_public_test(strip_io)
+tiff_public_test(tile_io)
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.
 add_test(NAME unit_api_pin_completeness
