@@ -1162,12 +1162,6 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             break;
     }
 
-    if (tw == 0 || th == 0)
-    {
-        TIFFErrorExtR(tif, TIFFFileName(tif), "tile width or height is zero");
-        return 0;
-    }
-
     /*
      *	Leftmost tile is clipped on left side if col_offset > 0.
      */
