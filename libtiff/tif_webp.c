@@ -504,6 +504,18 @@ static int TWebPSetupEncode(TIFF *tif)
 
     sp->nSamples = tif->tif_dir.td_samplesperpixel;
 
+    if (tif->tif_dir.td_planarconfig != PLANARCONFIG_CONTIG)
+    {
+        TIFFErrorExtR(tif, module,
+                      "TIFF WEBP requires data to be stored contiguously in "
+                      "RGB e.g. RGBRGBRGB "
+#if WEBP_ENCODER_ABI_VERSION >= 0x0100
+                      "or RGBARGBARGBA"
+#endif
+        );
+        return 0;
+    }
+
     /* check band count */
     if (sp->nSamples != 3
 #if WEBP_ENCODER_ABI_VERSION >= 0x0100
@@ -587,8 +599,8 @@ static int TWebPPreEncode(TIFF *tif, uint16_t s)
     (void)s;
 
     assert(sp != NULL);
-    if (sp->state != LSTATE_INIT_ENCODE)
-        tif->tif_setupencode(tif);
+    if (sp->state != LSTATE_INIT_ENCODE && !tif->tif_setupencode(tif))
+        return 0;
 
     TWebPGetStrileDimensions(tif, &segment_width, &segment_height);
 
