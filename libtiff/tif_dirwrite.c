@@ -1204,8 +1204,14 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
                     break;
                 case TIFF_NOTYPE:
                 default:
-                    assert(0); /* we should never get here */
-                    break;
+                    TIFFErrorExtR(tif, module,
+                                  "Cannot write custom field with tag %" PRIu32
+                                  ": unhandled field type %u",
+                                  (uint32_t)tif->tif_dir.td_customValues[m]
+                                      .info->field_tag,
+                                  (unsigned)tif->tif_dir.td_customValues[m]
+                                      .info->field_type);
+                    goto bad;
             }
         }
         /* "break" if IFD has been written above in second pass.*/
@@ -3001,7 +3007,9 @@ static void DoubleToRational(double value, uint32_t *num, uint32_t *denom)
                      ", denom=%12" PRIu64 " | num2=%12" PRIu64
                      ", denom2=%12" PRIu64 "",
                      value, ullNum, ullDenom, ullNum2, ullDenom2);
-        assert(0);
+        *num = 0xFFFFFFFFU;
+        *denom = 0;
+        return;
     }
 
     /* Check, which one has higher accuracy and take that. */
@@ -3077,7 +3085,9 @@ static void DoubleToSrational(double value, int32_t *num, int32_t *denom)
                      ", denom=%12" PRIu64 " | num2=%12" PRIu64
                      ", denom2=%12" PRIu64 "",
                      neg * value, ullNum, ullDenom, ullNum2, ullDenom2);
-        assert(0);
+        *num = (int32_t)(neg * 0x7FFFFFFFL);
+        *denom = 0;
+        return;
     }
 
     /* Check, which one has higher accuracy and take that. */
