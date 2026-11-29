@@ -26,7 +26,7 @@ libtifftestsupport_la_SOURCES = tiff_test_support.cpp tiff_test_support.h
 
 check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals unit_dirread \
 	unit_public_sanity unit_api_signatures unit_open unit_open_options unit_error \
-	unit_get_set_field
+	unit_get_set_field unit_field_info
 
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
@@ -86,6 +86,10 @@ unit_error_LDADD = libtifftestsupport.la \
 
 unit_get_set_field_SOURCES = test_get_set_field.cpp
 unit_get_set_field_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_field_info_SOURCES = test_field_info.cpp
+unit_field_info_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 # Check that every symbol in the linker map has a pin in
