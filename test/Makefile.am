@@ -101,7 +101,7 @@ if TIFF_TESTS
 check_PROGRAMS = \
 	read_from_user_buffer ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_read_buffer_setup \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
-	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_tile_index_overflow test_RGBAImage testtypes test_signed_tags thunder_decode test_packbits_small_write_buffer $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_tile_index_overflow test_RGBAImage testtypes test_signed_tags thunder_decode test_user_buffer_input_size test_packbits_small_write_buffer $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # Test scripts to execute
@@ -333,6 +333,9 @@ test_tile_index_overflow_SOURCES = test_tile_index_overflow.c
 test_tile_index_overflow_LDADD = $(LIBTIFF)
 test_RGBAImage_SOURCES = test_RGBAImage.c
 test_RGBAImage_LDADD = $(LIBTIFF)
+test_user_buffer_input_size_SOURCES = test_user_buffer_input_size.c
+test_user_buffer_input_size_LDADD = $(LIBTIFF)
+test_user_buffer_input_size_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
 
 AM_CPPFLAGS = -I$(top_srcdir)/libtiff
 
