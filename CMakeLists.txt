@@ -61,6 +61,36 @@ option(tiff-contrib "build TIFF contrib" ON)
 option(tiff-docs "build TIFF documentation" ON)
 option(tiff-deprecated "build TIFF deprecated features" OFF)
 option(tiff-install "install TIFF targets" ${TIFF_INSTALL_DEFAULT})
+
+# Optional counted_by annotations. Default OFF, which leaves the build
+# unchanged. Needs a Clang that supports counted_by_or_null together with
+# -fexperimental-late-parse-attributes (for example LLVM Clang 21, or
+# AppleClang 17). Combine with -fsanitize=bounds to trap out-of-bounds
+# indexing of annotated buffers at run time.
+option(tiff-counted-by "Enable counted_by annotations (needs Clang support)"
+       OFF)
+if(tiff-counted-by)
+  include(CheckCSourceCompiles)
+  include(CMakePushCheckState)
+  cmake_push_check_state(RESET)
+  set(CMAKE_REQUIRED_FLAGS "-fexperimental-late-parse-attributes")
+  check_c_source_compiles(
+    "struct s { int *p __attribute__((counted_by_or_null(n))); int n; };
+     int main(void) { struct s v = {0, 0}; return v.n; }"
+    TIFF_HAVE_COUNTED_BY_OR_NULL)
+  cmake_pop_check_state()
+  if(NOT TIFF_HAVE_COUNTED_BY_OR_NULL)
+    message(
+      FATAL_ERROR
+        "tiff-counted-by requires a C compiler that supports "
+        "-fexperimental-late-parse-attributes and the counted_by_or_null "
+        "attribute (for example LLVM Clang 21 or AppleClang 17); "
+        "${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION} does not")
+  endif()
+  add_compile_definitions(TIFF_ENABLE_COUNTED_BY)
+  add_compile_options(
+    $<$<COMPILE_LANGUAGE:C>:-fexperimental-late-parse-attributes>)
+endif()
 if(APPLE)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     # On embedded Apple platforms (iOS, tvOS, watchOS, visionOS) .dylib is not

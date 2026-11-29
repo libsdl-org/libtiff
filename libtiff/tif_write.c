@@ -784,6 +784,7 @@ int TIFFWriteBufferSetup(TIFF *tif, void *bp, tmsize_t size)
             tif->tif_flags &= ~TIFF_MYBUFFER;
         }
         tif->tif_rawdata = NULL;
+        tif->tif_rawdatasize = 0;
     }
     if (size == (tmsize_t)(-1))
     {

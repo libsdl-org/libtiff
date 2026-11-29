@@ -45,6 +45,7 @@ set(tiff_private_HEADERS
         tif_bytecursor.h
         tif_dir.h
         tif_predict.h
+        tiff_bounds_safety.h
         tiffiop.h
         uvcode.h
         ${CMAKE_CURRENT_BINARY_DIR}/tif_config.h)

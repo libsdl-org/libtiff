@@ -1254,8 +1254,11 @@ static int LERCPostEncode(TIFF *tif)
         {
             int ret;
             uint8_t *tif_rawdata_backup = tif->tif_rawdata;
+            tmsize_t tif_rawdatasize_backup = tif->tif_rawdatasize;
+            tif->tif_rawdatasize = (tmsize_t)sp->uncompressed_alloc;
             tif->tif_rawdata = sp->uncompressed_buffer;
             ret = TIFFFlushData1(tif);
+            tif->tif_rawdatasize = tif_rawdatasize_backup;
             tif->tif_rawdata = tif_rawdata_backup;
             if (!ret)
             {
@@ -1279,9 +1282,12 @@ static int LERCPostEncode(TIFF *tif)
         {
             int ret;
             uint8_t *tif_rawdata_backup = tif->tif_rawdata;
+            tmsize_t tif_rawdatasize_backup = tif->tif_rawdatasize;
+            tif->tif_rawdatasize = (tmsize_t)sp->uncompressed_alloc;
             tif->tif_rawdata = sp->uncompressed_buffer;
             tif->tif_rawcc = (tmsize_t)zstd_ret;
             ret = TIFFFlushData1(tif);
+            tif->tif_rawdatasize = tif_rawdatasize_backup;
             tif->tif_rawdata = tif_rawdata_backup;
             if (!ret)
             {
@@ -1302,9 +1308,12 @@ static int LERCPostEncode(TIFF *tif)
     {
         int ret;
         uint8_t *tif_rawdata_backup = tif->tif_rawdata;
+        tmsize_t tif_rawdatasize_backup = tif->tif_rawdatasize;
+        tif->tif_rawdatasize = (tmsize_t)sp->compressed_size;
         tif->tif_rawdata = (uint8_t *)sp->compressed_buffer;
         tif->tif_rawcc = numBytesWritten;
         ret = TIFFFlushData1(tif);
+        tif->tif_rawdatasize = tif_rawdatasize_backup;
         tif->tif_rawdata = tif_rawdata_backup;
         if (!ret)
             return 0;
