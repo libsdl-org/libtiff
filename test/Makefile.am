@@ -82,9 +82,7 @@ JPEG_LZW_DEPENDENT_CHECK_PROG=
 endif
 
 if HAVE_JPEGTURBO_DUAL_MODE_8_12
-JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12_write
-
-JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12_raw_read
+JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12_write test_jpeg12_raw_read
 else
 JPEG12_DEPENDENT_CHECK_PROG=
 endif
@@ -298,7 +296,6 @@ test_codec_change_write_SOURCES = test_codec_change_write.c
 test_codec_change_write_LDADD = $(LIBTIFF)
 test_jpeg12_write_SOURCES = test_jpeg12_write.c
 test_jpeg12_write_LDADD = $(LIBTIFF)
-
 test_jpeg12_raw_read_SOURCES = test_jpeg12_raw_read.c
 test_jpeg12_raw_read_LDADD = $(LIBTIFF)
 custom_dir_SOURCES = custom_dir.c
@@ -347,17 +344,14 @@ test_write_seek_failure_SOURCES = test_write_seek_failure.c
 test_write_seek_failure_LDADD = $(LIBTIFF)
 test_packbits_small_write_buffer_SOURCES = test_packbits_small_write_buffer.c
 test_packbits_small_write_buffer_LDADD = $(LIBTIFF)
-
 test_user_buffer_decode_failure_SOURCES = test_user_buffer_decode_failure.c
 test_user_buffer_decode_failure_LDADD = $(LIBTIFF)
-
 test_postencode_dir_switch_SOURCES = test_postencode_dir_switch.c
 test_postencode_dir_switch_LDADD = $(LIBTIFF)
 test_write_after_read_same_strip_SOURCES = test_write_after_read_same_strip.c
 test_write_after_read_same_strip_LDADD = $(LIBTIFF)
 test_jpeg_upsampled_dir_switch_SOURCES = test_jpeg_upsampled_dir_switch.c
 test_jpeg_upsampled_dir_switch_LDADD = $(LIBTIFF)
-
 test_allocfail_set_field_SOURCES = test_allocfail_set_field.c
 test_allocfail_set_field_LDADD = $(LIBTIFF)
 test_ifd_loop_detection_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
@@ -370,10 +364,8 @@ test_RGBAImage_LDADD = $(LIBTIFF)
 test_user_buffer_input_size_SOURCES = test_user_buffer_input_size.c
 test_user_buffer_input_size_LDADD = $(LIBTIFF)
 test_user_buffer_input_size_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
-
 test_webp_write_SOURCES = test_webp_write.c
 test_webp_write_LDADD = $(LIBTIFF)
-
 test_setbytearray_uaf_SOURCES = test_setbytearray_uaf.c
 test_setbytearray_uaf_LDADD = $(LIBTIFF)
 
