@@ -101,7 +101,8 @@ echo ""
 echo "============================================================"
 echo "Running Tests"
 echo "============================================================"
-ctest -V -C "$BUILD_TYPE"
+# Run tests in parallel; only show output for failing tests.
+ctest --output-on-failure -j "$(nproc)" -C "$BUILD_TYPE"
 
 # Build test projects (skip for static builds)
 if [ "$LINK_TYPE_LOWER" == "static" ]; then
