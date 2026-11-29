@@ -54,10 +54,17 @@ function Initialize-Vcpkg {
     # Update vcpkg itself
     Push-Location $VcpkgRoot
     try {
-        Write-Host "Updating vcpkg..."
-        & git pull
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "vcpkg git pull failed, continuing anyway..."
+        # The CI images ship with vcpkg and the required packages already
+        # installed.  Updating the ports tree on every job costs time and
+        # makes builds non-reproducible, so only do it when requested.
+        if ($env:LIBTIFF_VCPKG_UPDATE -eq "1") {
+            Write-Host "Updating vcpkg..."
+            & git pull
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "vcpkg git pull failed, continuing anyway..."
+            }
+        } else {
+            Write-Host "Skipping vcpkg update (set LIBTIFF_VCPKG_UPDATE=1 to enable)"
         }
 
         # Bootstrap vcpkg if needed
@@ -231,7 +238,8 @@ function Invoke-CTest {
 
     Push-Location $BuildDir
     try {
-        $ctestArgs = @("-V", "-C", $BuildType)
+        # Run tests in parallel; only show output for failing tests.
+        $ctestArgs = @("--output-on-failure", "-j", [Environment]::ProcessorCount, "-C", $BuildType)
 
         Write-Host "Running: ctest $($ctestArgs -join ' ')"
         & ctest @ctestArgs

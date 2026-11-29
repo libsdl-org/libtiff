@@ -73,6 +73,20 @@ JPEG_DEPENDENT_CHECK_PROG=
 JPEG_DEPENDENT_TESTSCRIPTS_TO_RUN=
 endif
 
+if HAVE_JPEG
+if HAVE_LZW
+JPEG_LZW_DEPENDENT_CHECK_PROG=test_codec_change_write
+endif
+else
+JPEG_LZW_DEPENDENT_CHECK_PROG=
+endif
+
+if HAVE_JPEGTURBO_DUAL_MODE_8_12
+JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12_write test_jpeg12_raw_read
+else
+JPEG12_DEPENDENT_CHECK_PROG=
+endif
+
 JBIG_DEPENDENT_TESTSCRIPTS=\
 	tiffcp-lzw-single-strip-jbig.sh
 
@@ -84,16 +98,22 @@ else
 JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN=
 endif
 
+if HAVE_WEBP
+WEBP_DEPENDENT_CHECK_PROG=test_webp_write
+else
+WEBP_DEPENDENT_CHECK_PROG=
+endif
+
 if BUILD_STATIC
-STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read
+STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_overflow_ext
 endif
 
 # Executable programs which need to be built in order to support tests
 if TIFF_TESTS
 check_PROGRAMS = \
-	ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 \
+	read_from_user_buffer ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_user_buffer_decode_failure test_read_buffer_setup \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
-	test_append_to_strip test_ifd_loop_detection test_RGBAImage testtypes test_signed_tags thunder_decode $(JPEG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_tile_index_overflow test_RGBAImage testtypes test_signed_tags test_setbytearray_uaf thunder_decode test_allocfail_set_field test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # Test scripts to execute
@@ -268,12 +288,24 @@ strip_rw_SOURCES = strip_rw.c strip.c strip.h test_arrays.c test_arrays.h
 strip_rw_LDADD = $(LIBTIFF)
 rewrite_SOURCES = rewrite_tag.c
 rewrite_LDADD = $(LIBTIFF)
+read_from_user_buffer_SOURCES = read_from_user_buffer.c
+read_from_user_buffer_LDADD = $(LIBTIFF)
 raw_decode_SOURCES = raw_decode.c
 raw_decode_LDADD = $(LIBTIFF)
+test_codec_change_write_SOURCES = test_codec_change_write.c
+test_codec_change_write_LDADD = $(LIBTIFF)
+test_jpeg12_write_SOURCES = test_jpeg12_write.c
+test_jpeg12_write_LDADD = $(LIBTIFF)
+test_jpeg12_raw_read_SOURCES = test_jpeg12_raw_read.c
+test_jpeg12_raw_read_LDADD = $(LIBTIFF)
 custom_dir_SOURCES = custom_dir.c
 custom_dir_LDADD = $(LIBTIFF)
 thunder_decode_SOURCES = thunder_decode.c
 thunder_decode_LDADD = $(LIBTIFF)
+test_read_buffer_setup_SOURCES = test_read_buffer_setup.c
+test_read_buffer_setup_LDADD = $(LIBTIFF)
+test_negative_size_args_SOURCES = test_negative_size_args.c
+test_negative_size_args_LDADD = $(LIBTIFF)
 
 if BUILD_STATIC
 rational_precision2double_SOURCES = rational_precision2double.c
@@ -287,6 +319,9 @@ test_write_read_tags_LDFLAGS = -static
 test_transferfunction_write_read_SOURCES = test_transferfunction_write_read.c
 test_transferfunction_write_read_LDADD = $(LIBTIFF)
 test_transferfunction_write_read_LDFLAGS = -static
+test_overflow_ext_SOURCES = test_overflow_ext.c
+test_overflow_ext_LDADD = $(LIBTIFF)
+test_overflow_ext_LDFLAGS = -static
 endif
 
 custom_dir_EXIF_231_SOURCES = custom_dir_EXIF_231.c
@@ -303,11 +338,36 @@ test_open_options_SOURCES = test_open_options.c
 test_open_options_LDADD = $(LIBTIFF)
 test_append_to_strip_SOURCES = test_append_to_strip.c
 test_append_to_strip_LDADD = $(LIBTIFF)
+test_deflate_extra_data_SOURCES = test_deflate_extra_data.c
+test_deflate_extra_data_LDADD = $(LIBTIFF)
+test_write_seek_failure_SOURCES = test_write_seek_failure.c
+test_write_seek_failure_LDADD = $(LIBTIFF)
+test_packbits_small_write_buffer_SOURCES = test_packbits_small_write_buffer.c
+test_packbits_small_write_buffer_LDADD = $(LIBTIFF)
+test_user_buffer_decode_failure_SOURCES = test_user_buffer_decode_failure.c
+test_user_buffer_decode_failure_LDADD = $(LIBTIFF)
+test_postencode_dir_switch_SOURCES = test_postencode_dir_switch.c
+test_postencode_dir_switch_LDADD = $(LIBTIFF)
+test_write_after_read_same_strip_SOURCES = test_write_after_read_same_strip.c
+test_write_after_read_same_strip_LDADD = $(LIBTIFF)
+test_jpeg_upsampled_dir_switch_SOURCES = test_jpeg_upsampled_dir_switch.c
+test_jpeg_upsampled_dir_switch_LDADD = $(LIBTIFF)
+test_allocfail_set_field_SOURCES = test_allocfail_set_field.c
+test_allocfail_set_field_LDADD = $(LIBTIFF)
 test_ifd_loop_detection_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
 test_ifd_loop_detection_SOURCES = test_ifd_loop_detection.c
 test_ifd_loop_detection_LDADD = $(LIBTIFF)
+test_tile_index_overflow_SOURCES = test_tile_index_overflow.c
+test_tile_index_overflow_LDADD = $(LIBTIFF)
 test_RGBAImage_SOURCES = test_RGBAImage.c
 test_RGBAImage_LDADD = $(LIBTIFF)
+test_user_buffer_input_size_SOURCES = test_user_buffer_input_size.c
+test_user_buffer_input_size_LDADD = $(LIBTIFF)
+test_user_buffer_input_size_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
+test_webp_write_SOURCES = test_webp_write.c
+test_webp_write_LDADD = $(LIBTIFF)
+test_setbytearray_uaf_SOURCES = test_setbytearray_uaf.c
+test_setbytearray_uaf_LDADD = $(LIBTIFF)
 
 AM_CPPFLAGS = -I$(top_srcdir)/libtiff
 

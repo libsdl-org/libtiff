@@ -84,11 +84,8 @@
 static void setByteArray(TIFF *tif, void **vpp, const void *vp, size_t nmemb,
                          size_t elem_size)
 {
-    if (*vpp)
-    {
-        _TIFFfreeExt(tif, *vpp);
-        *vpp = 0;
-    }
+    void *old = *vpp;
+    *vpp = NULL;
     if (vp)
     {
         tmsize_t bytes = _TIFFMultiplySSize(NULL, (tmsize_t)nmemb,
@@ -98,6 +95,8 @@ static void setByteArray(TIFF *tif, void **vpp, const void *vp, size_t nmemb,
         if (*vpp)
             _TIFFmemcpy(*vpp, vp, bytes);
     }
+    if (old)
+        _TIFFfreeExt(tif, old);
 }
 void _TIFFsetByteArray(void **vpp, const void *vp, uint32_t n)
 {
@@ -353,6 +352,18 @@ bad:
     return (0);
 }
 
+/*
+ * Remove the custom value at index i, whose value could not be set.
+ * Keeping it would leave an entry with a non-zero count and a NULL value,
+ * which the getters and the directory writer use as a valid field.
+ */
+static void removeCustomValue(TIFFDirectory *td, int i)
+{
+    for (; i < td->td_customValueCount - 1; i++)
+        td->td_customValues[i] = td->td_customValues[i + 1];
+    td->td_customValueCount--;
+}
+
 /**
  * @brief Implement core and generic custom-tag storage.
  * @ingroup libtiff_private_tag_access
@@ -391,6 +402,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
     uint32_t v32, v;
     double dblval;
     char *s;
+    void *old_custom_value = NULL;
     const TIFFField *fip = TIFFFindField(tif, tag, TIFF_ANY);
     uint32_t standard_tag = tag;
     if (fip == NULL) /* cannot happen since OkToChangeTag() already checks it */
@@ -883,11 +895,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 if (td->td_customValues[iCustom].info->field_tag == tag)
                 {
                     tv = td->td_customValues + iCustom;
-                    if (tv->value != NULL)
-                    {
-                        _TIFFfreeExt(tif, tv->value);
-                        tv->value = NULL;
-                    }
+                    old_custom_value = tv->value;
+                    tv->value = NULL;
                     break;
                 }
             }
@@ -933,6 +942,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 status = 0;
                 TIFFErrorExtR(tif, module, "%s: Bad field type %u for \"%s\"",
                               tif->tif_name, fip->field_type, fip->field_name);
+                removeCustomValue(td, iCustom);
                 goto end;
             }
 
@@ -957,12 +967,19 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                       "%s: Too long string value for \"%s\". "
                                       "Maximum supported is 2147483647 bytes",
                                       tif->tif_name, fip->field_name);
+                        removeCustomValue(td, iCustom);
                         goto end;
                     }
                     ma = (uint32_t)len;
                 }
                 tv->count = (int)ma;
                 setByteArray(tif, &tv->value, mb, ma, 1);
+                if (!tv->value && ma != 0)
+                {
+                    removeCustomValue(td, iCustom);
+                    status = 0;
+                    goto end;
+                }
             }
             else
             {
@@ -996,6 +1013,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                              "custom tag binary object");
                 if (!tv->value)
                 {
+                    removeCustomValue(td, iCustom);
                     status = 0;
                     goto end;
                 }
@@ -1208,6 +1226,11 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                     }
                 }
             }
+            if (old_custom_value)
+            {
+                _TIFFfreeExt(tif, old_custom_value);
+                old_custom_value = NULL;
+            }
         }
     }
     if (status)
@@ -1219,6 +1242,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
     }
 
 end:
+    if (old_custom_value)
+        _TIFFfreeExt(tif, old_custom_value);
     va_end(ap);
     return (status);
 badvalue:
@@ -1279,6 +1304,8 @@ badvalueifd8long8:
     {
         assert(0);
     }
+    if (old_custom_value)
+        _TIFFfreeExt(tif, old_custom_value);
     va_end(ap);
 }
     return (0);
@@ -1677,6 +1704,11 @@ static int _TIFFVGetField(TIFF *tif, uint32_t tag, va_list ap)
                 if (tv->info->field_tag != tag)
                     continue;
 
+                /* Without a count, the caller cannot tell that there is no
+                 * value. */
+                if (tv->value == NULL && !fip->field_passcount)
+                    break;
+
                 if (fip->field_passcount)
                 {
                     if (fip->field_readcount == TIFF_VARIABLE2)
@@ -1964,6 +1996,8 @@ int TIFFCreateDirectory(TIFF *tif)
 
 int TIFFCreateCustomDirectory(TIFF *tif, const TIFFFieldArray *infoarray)
 {
+    int retcode = 0;
+
     /* Free previously allocated memory and setup default values. */
     TIFFFreeDirectory(tif);
     TIFFDefaultDirectory(tif);
@@ -1972,8 +2006,19 @@ int TIFFCreateCustomDirectory(TIFF *tif, const TIFFFieldArray *infoarray)
      * Reset the field definitions to match the application provided list.
      * Hopefully TIFFDefaultDirectory() won't have done anything irreversible
      * based on it's assumption this is an image directory.
+     *
+     * Check for valid infoarray and return default directory on error.
      */
-    _TIFFSetupFields(tif, infoarray);
+    if (infoarray)
+    {
+        _TIFFSetupFields(tif, infoarray);
+    }
+    else
+    {
+        TIFFErrorExtR(tif, "TIFFCreateCustomDirectory",
+                      "Invalid TIFFFieldArray provided (NULL pointer)");
+        retcode = 1;
+    }
 
     tif->tif_diroff = 0;
     tif->tif_nextdiroff = 0;
@@ -1984,7 +2029,7 @@ int TIFFCreateCustomDirectory(TIFF *tif, const TIFFFieldArray *infoarray)
     _TIFFCleanupIFDOffsetAndNumberMaps(tif);
     /* To be able to return from SubIFD or custom-IFD to main-IFD */
     tif->tif_setdirectory_force_absolute = TRUE;
-    return 0;
+    return retcode;
 }
 
 int TIFFCreateEXIFDirectory(TIFF *tif)

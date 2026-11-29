@@ -453,6 +453,11 @@ tmsize_t TIFFWriteRawStrip(TIFF *tif, uint32_t strip, void *data, tmsize_t cc)
     static const char module[] = "TIFFWriteRawStrip";
     TIFFDirectory *td = &tif->tif_dir;
 
+    if (cc < 0)
+    {
+        TIFFErrorExtR(tif, module, "Invalid data size %" TIFF_SSIZE_FORMAT, cc);
+        return ((tmsize_t)-1);
+    }
     if (!WRITECHECKSTRIPS(tif, module))
         return ((tmsize_t)-1);
     /*
@@ -520,7 +525,14 @@ tmsize_t TIFFWriteRawStrip(TIFF *tif, uint32_t strip, void *data, tmsize_t cc)
 tmsize_t TIFFWriteTile(TIFF *tif, void *buf, uint32_t x, uint32_t y, uint32_t z,
                        uint16_t s)
 {
+    bool overflow = false;
+    uint32_t tile;
+
     if (!TIFFCheckTile(tif, x, y, z, s))
+        return ((tmsize_t)(-1));
+    /* An overflow returns 0, which is also a valid tile. */
+    tile = _TIFFComputeTileExt(tif, x, y, z, s, &overflow);
+    if (overflow)
         return ((tmsize_t)(-1));
     /*
      * NB: A tile size of -1 is used instead of tif_tilesize knowing
@@ -528,8 +540,7 @@ tmsize_t TIFFWriteTile(TIFF *tif, void *buf, uint32_t x, uint32_t y, uint32_t z,
      *     This is done because the tile size may not be defined until
      *     after the output buffer is setup in TIFFWriteBufferSetup.
      */
-    return (TIFFWriteEncodedTile(tif, TIFFComputeTile(tif, x, y, z, s), buf,
-                                 (tmsize_t)(-1)));
+    return (TIFFWriteEncodedTile(tif, tile, buf, (tmsize_t)(-1)));
 }
 
 /*
@@ -671,6 +682,11 @@ tmsize_t TIFFWriteRawTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
 {
     static const char module[] = "TIFFWriteRawTile";
 
+    if (cc < 0)
+    {
+        TIFFErrorExtR(tif, module, "Invalid data size %" TIFF_SSIZE_FORMAT, cc);
+        return ((tmsize_t)(-1));
+    }
     if (!WRITECHECKTILES(tif, module))
         return ((tmsize_t)(-1));
     if (tile >= tif->tif_dir.td_nstrips)
@@ -816,7 +832,12 @@ int TIFFWriteCheck(TIFF *tif, int tiles, const char *module)
         tif->tif_dir.td_stripbytecount_entry.tdir_offset.toff_long8 == 0 &&
         !(tif->tif_flags & TIFF_DIRTYDIRECT))
     {
-        TIFFForceStrileArrayWriting(tif);
+        if (!TIFFForceStrileArrayWriting(tif))
+        {
+            /* Write macros skip TIFFWriteCheck() while this flag is set */
+            tif->tif_flags &= ~TIFF_BEENWRITING;
+            return (0);
+        }
     }
 
     return (1);

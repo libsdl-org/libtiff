@@ -190,7 +190,12 @@ static int TWebPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     (void)s;
 
     assert(sp != NULL);
-    assert(sp->state == LSTATE_INIT_ENCODE);
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "WebP codec state is not initialized for encoding");
+        return 0;
+    }
 
     if ((uint64_t)sp->buffer_offset + (uint64_t)cc > sp->buffer_size)
     {
@@ -856,9 +861,23 @@ static int TWebPPostEncode(TIFF *tif)
     WebPState *sp = EncoderState(tif);
     assert(sp != NULL);
 
-    assert(sp->state == LSTATE_INIT_ENCODE);
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "WebP codec state is not initialized for encoding");
+        return 0;
+    }
 
     stride = (int64_t)sp->sPicture.width * sp->nSamples;
+
+    /* The whole buffer is compressed below. If fewer bytes than a full
+     * strip/tile were written, clear the rest instead of compressing
+     * uninitialized memory into the file. The state check above ensures
+     * this is the encode buffer, not a decode buffer left by switching to
+     * reading on an "r+" handle. */
+    if (sp->pBuffer != NULL && sp->buffer_offset < sp->buffer_size)
+        memset(sp->pBuffer + sp->buffer_offset, 0,
+               sp->buffer_size - sp->buffer_offset);
 
 #if WEBP_ENCODER_ABI_VERSION >= 0x0100
     if (sp->nSamples == 4)
