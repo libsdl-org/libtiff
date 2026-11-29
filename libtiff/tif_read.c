@@ -945,9 +945,10 @@ int TIFFFillStrip(TIFF *tif, uint32_t strip)
                 tif->tif_rawdatasize = 0;
             }
             tif->tif_flags &= ~TIFF_MYBUFFER;
-            tif->tif_rawdatasize = (tmsize_t)bytecount;
-            tif->tif_rawdata =
+            uint8_t *mapped_rawdata =
                 tif->tif_base + (tmsize_t)TIFFGetStrileOffset(tif, strip);
+            tif->tif_rawdatasize = (tmsize_t)bytecount;
+            tif->tif_rawdata = mapped_rawdata;
             tif->tif_rawdataoff = 0;
             tif->tif_rawdataloaded = (tmsize_t)bytecount;
 
@@ -1436,9 +1437,10 @@ int TIFFFillTile(TIFF *tif, uint32_t tile)
             }
             tif->tif_flags &= ~TIFF_MYBUFFER;
 
-            tif->tif_rawdatasize = (tmsize_t)bytecount;
-            tif->tif_rawdata =
+            uint8_t *mapped_rawdata =
                 tif->tif_base + (tmsize_t)TIFFGetStrileOffset(tif, tile);
+            tif->tif_rawdatasize = (tmsize_t)bytecount;
+            tif->tif_rawdata = mapped_rawdata;
             tif->tif_rawdataoff = 0;
             tif->tif_rawdataloaded = (tmsize_t)bytecount;
             tif->tif_flags |= TIFF_BUFFERMMAP;
