@@ -173,5 +173,7 @@ Notes on releasing.
          bfriesen@upload.osgeo.org:/osgeo/download/libtiff
 
 18. Create a gitlab release at https://gitlab.com/libtiff/libtiff/-/releases
+    Use https://download.osgeo.org/libtiff/ links for the release packages
+    and their detached signatures.
 
 19. Announce to list: tiff@lists.osgeo.org
