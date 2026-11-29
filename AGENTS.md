@@ -70,7 +70,7 @@ All changes must build without warnings and pass the test suite. Bug fixes
 should include a regression test where practical. Changes in a merge
 request must be covered by unit tests of the core functionality and all
 edge cases of each added or changed function, where practical. Put new
-tests in `test/unit/`, following `doc/sphinx/project/unit-tests.rst`.
+tests in `test/unit/`, following `doc/project/unit-tests.rst`.
 
 ## Code style
 
