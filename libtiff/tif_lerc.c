@@ -201,6 +201,14 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
         new_size_64 *= td->td_samplesperpixel;
     }
 
+    /* The narrowing below has no check of its own; make it explicit rather
+     * than relying on the allocation-size check further down. */
+    if (new_size_64 > UINT_MAX)
+    {
+        TIFFErrorExtR(tif, module, "Too large uncompressed strip/tile");
+        return 0;
+    }
+
     new_size = (unsigned int)new_size_64;
     sp->uncompressed_size = new_size;
 
