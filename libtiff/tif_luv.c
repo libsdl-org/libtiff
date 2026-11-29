@@ -229,6 +229,74 @@ struct logLuvState
 
 #define MINRUN 4 /* minimum run length */
 
+/**
+ * @brief Flush the raw data buffer when fewer than @p need bytes remain.
+ * @ingroup libtiff_private_sgilog
+ *
+ * If the local remaining count (*occ) already satisfies @p need,
+ * returns immediately with no I/O.  Otherwise publishes the local
+ * cursor into tif->tif_rawcp / tif->tif_rawcc, calls
+ * TIFFFlushData1(), and reloads *opp / *occ from the refreshed
+ * handle state.  A successful flush can never provide more than
+ * tif_rawdatasize bytes, so the caller must still verify capacity
+ * via LogLuvFits() before writing.  On flush failure *opp and *occ
+ * are not reloaded; diagnostics are emitted by TIFFFlushData1.
+ * No allocation occurs; opp and occ are borrowed in/out pointers.
+ *
+ * @param[in,out] tif Live SGILog handle whose raw cursor and count
+ * may change across the flush.
+ * @param[in,out] opp Borrowed pointer to the encoder's local raw
+ * output cursor; updated on successful flush.
+ * @param[in,out] occ Borrowed pointer to the local remaining byte
+ * count; updated on successful flush.
+ * @param[in] need Minimum bytes the caller requires before writing.
+ * @return One if @p need bytes are available (or were already);
+ * zero if TIFFFlushData1() failed.
+ */
+static int LogLuvReserve(TIFF *tif, uint8_t **opp, tmsize_t *occ, tmsize_t need)
+{
+    if (*occ >= need)
+        return (1);
+    tif->tif_rawcp = *opp;
+    tif->tif_rawcc = tif->tif_rawdatasize - *occ;
+    if (!TIFFFlushData1(tif))
+        return (0);
+    *opp = tif->tif_rawcp;
+    *occ = tif->tif_rawdatasize - tif->tif_rawcc;
+    return (1);
+}
+
+/**
+ * @brief Verify that @p need bytes fit before the raw buffer end.
+ * @ingroup libtiff_private_sgilog
+ *
+ * One loop iteration of the run-length encoders can emit a 128-byte
+ * literal block followed by a 2-byte run; a raw data buffer smaller
+ * than that used to be silently overrun.  This helper reports an
+ * error via TIFFErrorExtR() and returns zero instead.  It does not
+ * write to the raw buffer or modify any cursor.
+ *
+ * @param[in] tif Live SGILog handle; only tif_rawdata and
+ * tif_rawdatasize are read.
+ * @param[in] module Borrowed diagnostic prefix string.
+ * @param[in] op Borrowed pointer to the current output cursor
+ * within the raw buffer.
+ * @param[in] need Number of bytes the next write unit requires.
+ * @return One if @p need bytes fit between @p op and the buffer
+ * end; zero otherwise (error already reported).
+ */
+static int LogLuvFits(TIFF *tif, const char *module, const uint8_t *op,
+                      tmsize_t need)
+{
+    if (need <= (tmsize_t)(tif->tif_rawdata + tif->tif_rawdatasize - op))
+        return (1);
+    TIFFErrorExtR(tif, module,
+                  "Raw data buffer of %" TIFF_SSIZE_FORMAT
+                  " bytes is too small for SGILog encoding",
+                  tif->tif_rawdatasize);
+    return (0);
+}
+
 static void L16toL16(LogLuvState *sp, uint8_t *op, tmsize_t n);
 static void L16fromL16(LogLuvState *sp, uint8_t *op, tmsize_t n);
 static void LuvRawToRaw(LogLuvState *sp, uint8_t *op, tmsize_t n);
@@ -282,6 +350,8 @@ static int LogL16Decode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 
     if (sp->tbuflen < npixels)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(op, 0, occ);
         TIFFErrorExtR(tif, module, "Translation buffer too short");
         return (0);
     }
@@ -314,6 +384,8 @@ static int LogL16Decode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
         }
         if (i != npixels)
         {
+            /* Clear the part of the buffer that is not written. */
+            _TIFFmemset(op, 0, occ);
             TIFFErrorExtR(tif, module,
                           "Not enough data at row %" PRIu32
                           " (short %" TIFF_SSIZE_FORMAT " pixels)",
@@ -376,6 +448,8 @@ static int LogLuvDecode24(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 
     if (sp->tbuflen < npixels)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(op, 0, occ);
         TIFFErrorExtR(tif, module, "Translation buffer too short");
         return (0);
     }
@@ -393,6 +467,8 @@ static int LogLuvDecode24(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
     tif->tif_rawcc = cc;
     if (i != npixels)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(op, 0, occ);
         TIFFErrorExtR(tif, module,
                       "Not enough data at row %" PRIu32
                       " (short %" TIFF_SSIZE_FORMAT " pixels)",
@@ -455,6 +531,8 @@ static int LogLuvDecode32(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 
     if (sp->tbuflen < npixels)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(op, 0, occ);
         TIFFErrorExtR(tif, module, "Translation buffer too short");
         return (0);
     }
@@ -487,6 +565,8 @@ static int LogLuvDecode32(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
         }
         if (i != npixels)
         {
+            /* Clear the part of the buffer that is not written. */
+            _TIFFmemset(op, 0, occ);
             TIFFErrorExtR(tif, module,
                           "Not enough data at row %" PRIu32
                           " (short %" TIFF_SSIZE_FORMAT " pixels)",
@@ -535,10 +615,16 @@ static int LogLuvDecodeStrip(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     tmsize_t rowlen = TIFFScanlineSize(tif);
 
     if (rowlen == 0)
+    {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
         return 0;
+    }
 
     if (cc % rowlen != 0)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
         TIFFErrorExtR(tif, "LogLuvDecodeStrip",
                       "Fractional scanline cannot be read");
         return 0;
@@ -548,7 +634,13 @@ static int LogLuvDecodeStrip(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
         bp += rowlen;
         cc -= rowlen;
     }
-    return (cc == 0);
+    if (cc)
+    {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
+        return (0);
+    }
+    return (1);
 }
 
 /*
@@ -581,10 +673,16 @@ static int LogLuvDecodeTile(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     tmsize_t rowlen = TIFFTileRowSize(tif);
 
     if (rowlen == 0)
+    {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
         return 0;
+    }
 
     if (cc % rowlen != 0)
     {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
         TIFFErrorExtR(tif, "LogLuvDecodeTile",
                       "Fractional scanline cannot be read");
         return 0;
@@ -594,7 +692,13 @@ static int LogLuvDecodeTile(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
         bp += rowlen;
         cc -= rowlen;
     }
-    return (cc == 0);
+    if (cc)
+    {
+        /* Clear the part of the buffer that is not written. */
+        _TIFFmemset(bp, 0, cc);
+        return (0);
+    }
+    return (1);
 }
 
 /*
@@ -660,15 +764,8 @@ static int LogL16Encode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     {
         for (i = 0; i < npixels; i += rc)
         {
-            if (occ < 4)
-            {
-                tif->tif_rawcp = op;
-                tif->tif_rawcc = tif->tif_rawdatasize - occ;
-                if (!TIFFFlushData1(tif))
-                    return (0);
-                op = tif->tif_rawcp;
-                occ = tif->tif_rawdatasize - tif->tif_rawcc;
-            }
+            if (!LogLuvReserve(tif, &op, &occ, 4))
+                return (0);
             mask = 0xff << shft; /* find next run */
             for (beg = i; beg < npixels; beg += rc)
             {
@@ -687,6 +784,8 @@ static int LogL16Encode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
                 while ((tp[j++] & mask) == b)
                     if (j == beg)
                     {
+                        if (!LogLuvFits(tif, module, op, 2))
+                            return (0);
                         *op++ = (uint8_t)(128 - 2 + j - i);
                         *op++ = (uint8_t)(b >> shft);
                         occ -= 2;
@@ -698,15 +797,10 @@ static int LogL16Encode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
             { /* write out non-run */
                 if ((j = beg - i) > 127)
                     j = 127;
-                if (occ < j + 3)
-                {
-                    tif->tif_rawcp = op;
-                    tif->tif_rawcc = tif->tif_rawdatasize - occ;
-                    if (!TIFFFlushData1(tif))
-                        return (0);
-                    op = tif->tif_rawcp;
-                    occ = tif->tif_rawdatasize - tif->tif_rawcc;
-                }
+                if (!LogLuvReserve(tif, &op, &occ, j + 3))
+                    return (0);
+                if (!LogLuvFits(tif, module, op, j + 1))
+                    return (0);
                 *op++ = (uint8_t)j;
                 occ--;
                 while (j--)
@@ -717,6 +811,8 @@ static int LogL16Encode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
             }
             if (rc >= MINRUN)
             { /* write out run */
+                if (!LogLuvFits(tif, module, op, 2))
+                    return (0);
                 *op++ = (uint8_t)(128 - 2 + rc);
                 *op++ = (uint8_t)(tp[beg] >> shft & 0xff);
                 occ -= 2;
@@ -787,15 +883,10 @@ static int LogLuvEncode24(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     occ = tif->tif_rawdatasize - tif->tif_rawcc;
     for (i = npixels; i--;)
     {
-        if (occ < 3)
-        {
-            tif->tif_rawcp = op;
-            tif->tif_rawcc = tif->tif_rawdatasize - occ;
-            if (!TIFFFlushData1(tif))
-                return (0);
-            op = tif->tif_rawcp;
-            occ = tif->tif_rawdatasize - tif->tif_rawcc;
-        }
+        if (!LogLuvReserve(tif, &op, &occ, 3))
+            return (0);
+        if (!LogLuvFits(tif, module, op, 3))
+            return (0);
         *op++ = (uint8_t)(*tp >> 16);
         *op++ = (uint8_t)(*tp >> 8 & 0xff);
         *op++ = (uint8_t)(*tp++ & 0xff);
@@ -872,15 +963,8 @@ static int LogLuvEncode32(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
         const uint32_t mask = 0xffU << shft; /* find next run */
         for (i = 0; i < npixels; i += rc)
         {
-            if (occ < 4)
-            {
-                tif->tif_rawcp = op;
-                tif->tif_rawcc = tif->tif_rawdatasize - occ;
-                if (!TIFFFlushData1(tif))
-                    return (0);
-                op = tif->tif_rawcp;
-                occ = tif->tif_rawdatasize - tif->tif_rawcc;
-            }
+            if (!LogLuvReserve(tif, &op, &occ, 4))
+                return (0);
             for (beg = i; beg < npixels; beg += rc)
             {
                 b = tp[beg] & mask;
@@ -898,6 +982,8 @@ static int LogLuvEncode32(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
                 while ((tp[j++] & mask) == b)
                     if (j == beg)
                     {
+                        if (!LogLuvFits(tif, module, op, 2))
+                            return (0);
                         *op++ = (uint8_t)(128 - 2 + j - i);
                         *op++ = (uint8_t)(b >> shft);
                         occ -= 2;
@@ -909,15 +995,10 @@ static int LogLuvEncode32(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
             { /* write out non-run */
                 if ((j = beg - i) > 127)
                     j = 127;
-                if (occ < j + 3)
-                {
-                    tif->tif_rawcp = op;
-                    tif->tif_rawcc = tif->tif_rawdatasize - occ;
-                    if (!TIFFFlushData1(tif))
-                        return (0);
-                    op = tif->tif_rawcp;
-                    occ = tif->tif_rawdatasize - tif->tif_rawcc;
-                }
+                if (!LogLuvReserve(tif, &op, &occ, j + 3))
+                    return (0);
+                if (!LogLuvFits(tif, module, op, j + 1))
+                    return (0);
                 *op++ = (uint8_t)j;
                 occ--;
                 while (j--)
@@ -928,6 +1009,8 @@ static int LogLuvEncode32(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
             }
             if (rc >= MINRUN)
             { /* write out run */
+                if (!LogLuvFits(tif, module, op, 2))
+                    return (0);
                 *op++ = (uint8_t)(128 - 2 + rc);
                 *op++ = (uint8_t)(tp[beg] >> shft & 0xff);
                 occ -= 2;
@@ -2624,11 +2707,39 @@ static void LogLuvClose(TIFF *tif)
      */
     if (sp->encoder_state)
     {
-        /* See PixarLogClose. Might avoid issues with tags whose size depends
-         * on those below, but not completely sure this is enough. */
-        td->td_samplesperpixel =
-            (td->td_photometric == PHOTOMETRIC_LOGL) ? 1 : 3;
-        td->td_bitspersample = 16;
+        uint16_t new_spp =
+            (uint16_t)((td->td_photometric == PHOTOMETRIC_LOGL) ? 1 : 3);
+        uint16_t new_bps = 16;
+
+        /* Invalidate tags whose allocation size depends on BitsPerSample
+         * or SamplesPerPixel before we change those values.  We must use
+         * direct assignment here (not TIFFSetField) because
+         * OkToChangeTag() rightfully blocks BPS/SPP changes after
+         * TIFF_BEENWRITING is set.  See PixarLogClose / bugzilla 2604 for
+         * the same class of issue. */
+        if (new_bps != td->td_bitspersample ||
+            new_spp != td->td_samplesperpixel)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                _TIFFfreeExt(tif, td->td_colormap[i]);
+                td->td_colormap[i] = NULL;
+                _TIFFfreeExt(tif, td->td_transferfunction[i]);
+                td->td_transferfunction[i] = NULL;
+            }
+            td->td_colormap_count = 0;
+            td->td_transferfunction_count = 0;
+            TIFFClrFieldBit(tif, FIELD_COLORMAP);
+            TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
+            _TIFFfreeExt(tif, td->td_sminsamplevalue);
+            td->td_sminsamplevalue = NULL;
+            TIFFClrFieldBit(tif, FIELD_SMINSAMPLEVALUE);
+            _TIFFfreeExt(tif, td->td_smaxsamplevalue);
+            td->td_smaxsamplevalue = NULL;
+            TIFFClrFieldBit(tif, FIELD_SMAXSAMPLEVALUE);
+        }
+        td->td_samplesperpixel = new_spp;
+        td->td_bitspersample = new_bps;
         td->td_sampleformat = SAMPLEFORMAT_INT;
     }
 }
@@ -2712,7 +2823,8 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 case SGILOGDATAFMT_RAW:
                     bps = 32;
                     fmt = SAMPLEFORMAT_UINT;
-                    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+                    if (!TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1))
+                        return (0);
                     break;
                 case SGILOGDATAFMT_8BIT:
                     bps = 8;
@@ -2725,8 +2837,10 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                         sp->user_datafmt);
                     return (0);
             }
-            TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
-            TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, fmt);
+            if (!TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps))
+                return (0);
+            if (!TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, fmt))
+                return (0);
             /*
              * Must recalculate sizes should bits/sample change.
              */

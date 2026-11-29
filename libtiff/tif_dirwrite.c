@@ -1320,8 +1320,14 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
                     break;
                 case TIFF_NOTYPE:
                 default:
-                    assert(0); /* we should never get here */
-                    break;
+                    TIFFErrorExtR(tif, module,
+                                  "Cannot write custom field with tag %" PRIu32
+                                  ": unhandled field type %u",
+                                  (uint32_t)tif->tif_dir.td_customValues[m]
+                                      .info->field_tag,
+                                  (unsigned)tif->tif_dir.td_customValues[m]
+                                      .info->field_type);
+                    goto bad;
             }
         }
         /* "break" if IFD has been written above in second pass.*/
@@ -3068,12 +3074,13 @@ static int TIFFWriteDirectoryTagColormap(TIFF *tif, uint32_t *ndir,
     tmsize_t plane_bytes;
     uint16_t *n;
     int o;
-    if (tif->tif_dir.td_bitspersample >= 32)
+    m = tif->tif_dir.td_colormap_count;
+    if (m == 0)
     {
-        TIFFErrorExtR(tif, module, "BitsPerSample too large for Colormap");
-        return (0);
+        TIFFWarningExtR(tif, module,
+                        "No ColorMap entries stored. Tag not written to file");
+        return (1); /* Not an error; only tag is not written. */
     }
-    m = 1U << tif->tif_dir.td_bitspersample;
     count64 = _TIFFMultiply64(tif, 3U, m, module);
     if (count64 == 0)
         return (0);
@@ -3142,16 +3149,18 @@ static int TIFFWriteDirectoryTagTransferfunction(TIFF *tif, uint32_t *ndir,
     uint16_t n;
     uint16_t *o;
     int p;
-    /* TIFFTAG_TRANSFERFUNCTION expects (1 or 3) pointer to arrays with
-     * 2**BitsPerSample uint16_t values.
+    /* TIFFTAG_TRANSFERFUNCTION is (1 or 3) arrays of
+     * td_transferfunction_count uint16_t values, that count being the
+     * length they were allocated with.
      */
-    if (tif->tif_dir.td_bitspersample >= 32)
+    m = tif->tif_dir.td_transferfunction_count;
+    if (m == 0)
     {
-        TIFFErrorExtR(tif, module,
-                      "BitsPerSample too large for TransferFunction");
-        return (0);
+        TIFFWarningExtR(
+            tif, module,
+            "No TransferFunction entries stored. Tag not written to file");
+        return (1); /* Not an error; only tag is not written. */
     }
-    m = 1U << tif->tif_dir.td_bitspersample;
     plane_bytes = _TIFFCastUInt64ToSSize(
         tif, _TIFFMultiply64(tif, m, sizeof(uint16_t), module), module);
     if (plane_bytes == 0)
@@ -4371,7 +4380,9 @@ static void DoubleToRational(double value, uint32_t *num, uint32_t *denom)
                      ", denom=%12" PRIu64 " | num2=%12" PRIu64
                      ", denom2=%12" PRIu64 "",
                      value, ullNum, ullDenom, ullNum2, ullDenom2);
-        assert(0);
+        *num = 0xFFFFFFFFU;
+        *denom = 0;
+        return;
     }
 
     /* Check, which one has higher accuracy and take that. */
@@ -4467,7 +4478,9 @@ static void DoubleToSrational(double value, int32_t *num, int32_t *denom)
                      ", denom=%12" PRIu64 " | num2=%12" PRIu64
                      ", denom2=%12" PRIu64 "",
                      neg * value, ullNum, ullDenom, ullNum2, ullDenom2);
-        assert(0);
+        *num = (int32_t)(neg * 0x7FFFFFFFL);
+        *denom = 0;
+        return;
     }
 
     /* Check, which one has higher accuracy and take that. */

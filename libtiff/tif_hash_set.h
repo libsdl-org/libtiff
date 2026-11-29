@@ -43,6 +43,8 @@
 
 #include <stdbool.h>
 
+struct tiff;
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -101,10 +103,12 @@ extern "C"
      * mutate or destroy the invoking set. The set adds no status/error
      * handling around disposal.
      *
+     * @param[in] tif Handle given to TIFFHashSetNew(), possibly NULL, for
+     * releasing the element through the matching allocator.
      * @param[in,out] elt Element being consumed; may become invalid after
      * disposal.
      */
-    typedef void (*TIFFHashSetFreeEltFunc)(void *elt);
+    typedef void (*TIFFHashSetFreeEltFunc)(struct tiff *tif, void *elt);
 
     /* Functions */
 
@@ -112,14 +116,20 @@ extern "C"
      * @brief Allocate an empty hash set with optional ownership callbacks.
      * @ingroup libtiff_private_hash
      *
-     * Uses libc malloc/calloc, independently of TIFF handles and open-option
-     * allocation limits. Failure releases partial container allocations and
-     * emits no library diagnostic. Hash/equality callbacks must agree and
-     * remain valid until destruction; elements' hash/equality keys must
-     * remain stable while stored. A configured disposer consumes elements on
-     * removal/replacement/destruction and also on failed insertion. No
-     * external element is owned by creation itself.
+     * The set, its bucket array and its list nodes are allocated and freed
+     * through the TIFF allocators with @p tif, so they count against that
+     * handle's single and cumulative memory limits; with a NULL @p tif they
+     * are not counted against any handle. A non-NULL @p tif must outlive the
+     * set, and its cumulative memory limit must be neither enabled nor
+     * disabled until the set is destroyed. Failure releases partial container
+     * allocations and emits no library diagnostic. Hash/equality callbacks
+     * must agree and remain valid until destruction; elements' hash/equality
+     * keys must remain stable while stored. A configured disposer consumes
+     * elements on removal/replacement/destruction and also on failed
+     * insertion. No external element is owned by creation itself.
      *
+     * @param[in] tif Borrowed handle used for allocation and passed to
+     * @p fnFreeEltFunc, or NULL.
      * @param[in] fnHashFunc Borrowed hash callback, or NULL for pointer
      * hashing.
      * @param[in] fnEqualFunc Borrowed equality callback, or NULL for pointer
@@ -127,9 +137,10 @@ extern "C"
      * @param[in] fnFreeEltFunc Optional element disposer; NULL leaves
      * elements caller-owned.
      * @return An owned empty set for TIFFHashSetDestroy(), or NULL if
-     * set/bucket allocation fails.
+     * set/bucket allocation fails or a memory limit is exceeded.
      */
-    TIFFHashSet *TIFFHashSetNew(TIFFHashSetHashFunc fnHashFunc,
+    TIFFHashSet *TIFFHashSetNew(struct tiff *tif,
+                                TIFFHashSetHashFunc fnHashFunc,
                                 TIFFHashSetEqualFunc fnEqualFunc,
                                 TIFFHashSetFreeEltFunc fnFreeEltFunc);
 

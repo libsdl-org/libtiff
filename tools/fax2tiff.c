@@ -394,23 +394,29 @@ int copyFaxFile(TIFF *tifin, TIFF *tifout)
     uint32_t linesize = TIFFhowmany8(xsize);
     uint16_t badrun;
     int ok;
+    tmsize_t rawdatasize;
+    uint8_t *rawdata;
 
-    tifin->tif_rawdatasize = (tmsize_t)TIFFGetFileSize(tifin);
-    if (tifin->tif_rawdatasize == 0)
+    rawdatasize = (tmsize_t)TIFFGetFileSize(tifin);
+    if (rawdatasize == 0)
     {
         TIFFError(tifin->tif_name, "Empty input file");
         return (0);
     }
-    tifin->tif_rawdata = (uint8_t *)_TIFFmalloc(tifin->tif_rawdatasize);
-    if (tifin->tif_rawdata == NULL)
+    rawdata = (uint8_t *)_TIFFmalloc(rawdatasize);
+    if (rawdata == NULL)
     {
         TIFFError(tifin->tif_name, "Not enough memory");
         return (0);
     }
+    tifin->tif_rawdatasize = rawdatasize;
+    tifin->tif_rawdata = rawdata;
     if (!ReadOK(tifin, tifin->tif_rawdata, tifin->tif_rawdatasize))
     {
         TIFFError(tifin->tif_name, "Read error at scanline 0");
         _TIFFfree(tifin->tif_rawdata);
+        tifin->tif_rawdatasize = 0;
+        tifin->tif_rawdata = NULL;
         return (0);
     }
     tifin->tif_rawcp = tifin->tif_rawdata;
@@ -474,6 +480,8 @@ int copyFaxFile(TIFF *tifin, TIFF *tifout)
     if (badrun > badfaxrun)
         badfaxrun = badrun;
     _TIFFfree(tifin->tif_rawdata);
+    tifin->tif_rawdatasize = 0;
+    tifin->tif_rawdata = NULL;
     return ((int)row);
 }
 

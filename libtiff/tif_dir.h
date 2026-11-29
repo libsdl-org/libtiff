@@ -205,10 +205,15 @@ typedef struct
     /** @brief Page index and total-page count as two uint16_t values. */
     uint16_t td_pagenumber[2];
     /**
-     * @brief Three owned palette arrays with 2^BitsPerSample entries each, or
-     * NULL slots.
+     * @brief Three owned palette planes of td_colormap_count entries each, or
+     * NULL slots; presence is FIELD_COLORMAP, not the count.
      */
     uint16_t *td_colormap[3];
+    /**
+     * @brief Number of entries in each installed ColorMap plane, zero when
+     * none is installed; the only record of the plane length.
+     */
+    uint32_t td_colormap_count;
     /** @brief Highlight and shadow grayscale breakpoints. */
     uint16_t td_halftonehints[2];
     /** @brief Number of extra samples described by td_sampleinfo. */
@@ -297,9 +302,15 @@ typedef struct
     uint16_t td_ycbcrpositioning;
     /* Colorimetry parameters */
     /**
-     * @brief Up to three owned gamma arrays with 2^BitsPerSample entries each.
+     * @brief Up to three owned gamma curves of td_transferfunction_count
+     * entries each.
      */
     uint16_t *td_transferfunction[3];
+    /**
+     * @brief Number of entries in each installed TransferFunction curve, zero
+     * when none is installed; the only record of the curve length.
+     */
+    uint32_t td_transferfunction_count;
     /** @brief Owned six-float reference black/white array, or NULL. */
     float *td_refblackwhite;
     /* CMYK parameters */

@@ -68,6 +68,8 @@
 
 #include "tif_dir.h"
 
+#include "tiff_bounds_safety.h"
+
 #include <limits.h>
 
 #ifndef STRIP_SIZE_DEFAULT
@@ -676,8 +678,11 @@ struct tiff
      * @brief Raw buffer; ownership/mapping follow TIFF_MYBUFFER and
      * TIFF_BUFFERMMAP.
      */
-    uint8_t *tif_rawdata;
-    /** @brief Raw-buffer capacity in bytes. */
+    uint8_t *tif_rawdata TIFF_COUNTED_BY_OR_NULL(tif_rawdatasize);
+    /**
+     * @brief Raw-buffer capacity in bytes; kept in step with tif_rawdata,
+     * including zero whenever tif_rawdata is NULL.
+     */
     tmsize_t tif_rawdatasize;
     /** @brief Byte offset of the raw-buffer window within the strip. */
     tmsize_t tif_rawdataoff;

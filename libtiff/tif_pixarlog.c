@@ -1538,7 +1538,6 @@ static int PixarLogSetupEncode(TIFF *tif)
     static const char module[] = "PixarLogSetupEncode";
     TIFFDirectory *td = &tif->tif_dir;
     PixarLogState *sp = PixarLogEncoderState(tif);
-    tmsize_t tbuf_size;
 
     assert(sp != NULL);
 
@@ -1547,16 +1546,9 @@ static int PixarLogSetupEncode(TIFF *tif)
     sp->stride =
         (td->td_planarconfig == PLANARCONFIG_CONTIG ? td->td_samplesperpixel
                                                     : 1);
-    tbuf_size =
-        multiply_ms(multiply_ms(multiply_ms(sp->stride, td->td_imagewidth),
-                                td->td_rowsperstrip),
-                    sizeof(uint16_t));
-    if (tbuf_size == 0)
-        return (0); /* TODO: this is an error return without error report
-                       through TIFFErrorExt */
-    sp->tbuf = (uint16_t *)_TIFFmallocExt(tif, tbuf_size);
-    if (sp->tbuf == NULL)
-        return (0);
+    /* sp->tbuf is sized in PixarLogEncode() from the amount of data to
+     * encode: td_rowsperstrip is (uint32_t)-1 for tiled images and when
+     * RowsPerStrip is not set, and the image may still grow. */
     if (sp->user_datafmt == PIXARLOGDATAFMT_UNKNOWN)
         sp->user_datafmt = PixarLogGuessDataFmt(td);
     if (sp->user_datafmt == PIXARLOGDATAFMT_UNKNOWN)
@@ -2017,15 +2009,29 @@ static int PixarLogEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
             return 0;
     }
 
-    /* stride (≤ td_samplesperpixel, max 65535) × imagewidth: fits tmsize_t */
-    llen = (tmsize_t)sp->stride * td->td_imagewidth;
-    /* Check against the number of elements (of size uint16_t) of sp->tbuf */
-    tmsize_t max_n =
-        _TIFFMultiplySSize(tif, (tmsize_t)td->td_rowsperstrip, llen, module);
-    if (max_n == 0 || n > max_n)
+    /* stride (≤ td_samplesperpixel, max 65535) × width: fits tmsize_t */
+    llen = (tmsize_t)sp->stride *
+           (isTiled(tif) ? td->td_tilewidth : td->td_imagewidth);
+    /* The loop below converts whole rows of llen samples from bp. */
+    if (llen == 0 || n % llen != 0)
+    {
+        TIFFErrorExtR(tif, module, "Fractional scanline cannot be written");
+        return 0;
+    }
+    if ((uint64_t)(n / llen) >
+        (isTiled(tif) ? td->td_tilelength : td->td_rowsperstrip))
     {
         TIFFErrorExtR(tif, module, "Too many input bytes provided");
         return 0;
+    }
+    if (n > sp->tbuf_size / (tmsize_t)sizeof(uint16_t))
+    {
+        uint16_t *new_tbuf = (uint16_t *)_TIFFCheckRealloc(
+            tif, sp->tbuf, n, sizeof(uint16_t), "PixarLog encoding");
+        if (new_tbuf == NULL)
+            return 0;
+        sp->tbuf = new_tbuf;
+        sp->tbuf_size = n * (tmsize_t)sizeof(uint16_t);
     }
 
     for (i = 0, up = sp->tbuf; i < n; i += llen, up += llen)
