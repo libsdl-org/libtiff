@@ -220,7 +220,7 @@ bad:
 }
 
 /*
- * Remove the custom value at index i, whose value could not be allocated.
+ * Remove the custom value at index i, whose value could not be set.
  * Keeping it would leave an entry with a non-zero count and a NULL value,
  * which the getters and the directory writer use as a valid field.
  */
@@ -780,6 +780,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 status = 0;
                 TIFFErrorExtR(tif, module, "%s: Bad field type %u for \"%s\"",
                               tif->tif_name, fip->field_type, fip->field_name);
+                removeCustomValue(td, iCustom);
                 goto end;
             }
 
@@ -804,6 +805,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                       "%s: Too long string value for \"%s\". "
                                       "Maximum supported is 2147483647 bytes",
                                       tif->tif_name, fip->field_name);
+                        removeCustomValue(td, iCustom);
                         goto end;
                     }
                     ma = (uint32_t)len;
