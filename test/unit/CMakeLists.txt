@@ -62,6 +62,7 @@ tiff_public_test(public_sanity)
 tiff_public_test(api_signatures)
 tiff_public_test(open)
 tiff_public_test(open_options)
+tiff_public_test(error)
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.
 add_test(NAME unit_api_pin_completeness
