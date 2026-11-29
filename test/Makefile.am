@@ -83,6 +83,8 @@ endif
 
 if HAVE_JPEGTURBO_DUAL_MODE_8_12
 JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12_write
+
+JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12_raw_read
 else
 JPEG12_DEPENDENT_CHECK_PROG=
 endif
@@ -290,6 +292,9 @@ test_codec_change_write_SOURCES = test_codec_change_write.c
 test_codec_change_write_LDADD = $(LIBTIFF)
 test_jpeg12_write_SOURCES = test_jpeg12_write.c
 test_jpeg12_write_LDADD = $(LIBTIFF)
+
+test_jpeg12_raw_read_SOURCES = test_jpeg12_raw_read.c
+test_jpeg12_raw_read_LDADD = $(LIBTIFF)
 custom_dir_SOURCES = custom_dir.c
 custom_dir_LDADD = $(LIBTIFF)
 thunder_decode_SOURCES = thunder_decode.c

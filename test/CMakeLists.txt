@@ -162,6 +162,12 @@ if(JPEG_SUPPORT)
     set_target_properties(test_jpeg12_write PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(test_jpeg12_write PRIVATE tiff tiff_port)
     list(APPEND simple_tests test_jpeg12_write)
+
+    add_executable(test_jpeg12_raw_read ../placeholder.h)
+    target_sources(test_jpeg12_raw_read PRIVATE test_jpeg12_raw_read.c)
+    set_target_properties(test_jpeg12_raw_read PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(test_jpeg12_raw_read PRIVATE tiff tiff_port)
+    list(APPEND simple_tests test_jpeg12_raw_read)
   endif()
 endif()
 
