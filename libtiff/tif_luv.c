@@ -200,8 +200,10 @@ struct logLuvState
  * @param[in,out] occ Borrowed pointer to the local remaining byte
  * count; updated on successful flush.
  * @param[in] need Minimum bytes the caller requires before writing.
- * @return One if @p need bytes are available (or were already);
- * zero if TIFFFlushData1() failed.
+ * @return One if *occ already provided @p need bytes or the flush
+ * succeeded (a successful flush still does not guarantee @p need
+ * bytes; the caller must re-check, e.g. via LogLuvFits()); zero if
+ * TIFFFlushData1() failed.
  */
 static int LogLuvReserve(TIFF *tif, uint8_t **opp, tmsize_t *occ, tmsize_t need)
 {
