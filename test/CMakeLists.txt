@@ -215,6 +215,12 @@ list(APPEND simple_tests custom_dir)
 
 # Uses private functions from static library
 if(NOT BUILD_SHARED_LIBS)
+  add_executable(test_hash_set ../placeholder.h)
+  target_sources(test_hash_set PRIVATE test_hash_set.c)
+  set_target_properties(test_hash_set PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_hash_set PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_hash_set)
+
   add_executable(rational_precision2double ../placeholder.h)
   target_sources(rational_precision2double PRIVATE rational_precision2double.c)
   set_target_properties(rational_precision2double PROPERTIES LINKER_LANGUAGE CXX)
