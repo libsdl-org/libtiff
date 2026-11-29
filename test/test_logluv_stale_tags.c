@@ -265,8 +265,9 @@ int main(void)
 
     if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG))
     {
-        printf("SGILog codec not configured; skipping test\n");
-        return 0;
+        fprintf(stderr,
+                "SGILog compression support is not configured: skipped\n");
+        return 77;
     }
 
     for (int i = 0; i < 6; i++)

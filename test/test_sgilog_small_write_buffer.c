@@ -210,9 +210,14 @@ end:
 
 int main(void)
 {
+#ifndef LOGLUV_SUPPORT
+    /* Built without SGILog: skip with status 77 (Autotools; CMake matches
+     * the message with SKIP_REGULAR_EXPRESSION). */
+    fprintf(stderr, "SGILog compression support is not configured: skipped\n");
+    return 77;
+#else
     int ret = 0;
 
-#ifdef LOGLUV_SUPPORT
     /* The overflow cases are expected to fail writing: keep stderr clean. */
     TIFFSetErrorHandler(quiet_handler);
     TIFFSetWarningHandler(quiet_handler);
@@ -233,6 +238,6 @@ int main(void)
                     PHOTOMETRIC_LOGLUV, 200, 256, 1);
     ret |= test_one("LogLuvEncode24/control", COMPRESSION_SGILOG24,
                     PHOTOMETRIC_LOGLUV, 50, 256, 1);
-#endif
     return ret;
+#endif
 }

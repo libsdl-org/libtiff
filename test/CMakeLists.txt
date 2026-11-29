@@ -672,6 +672,13 @@ if(PIXARLOG_SUPPORT)
   set_tests_properties(test_pixarlog_stale_tags PROPERTIES
     SKIP_REGULAR_EXPRESSION "PixarLog compression support is not configured: skipped")
 endif()
+set_tests_properties(test_sgilog_small_write_buffer test_logluv_stale_tags
+  PROPERTIES
+  SKIP_REGULAR_EXPRESSION "SGILog compression support is not configured: skipped")
+if(LZW_SUPPORT)
+  set_tests_properties(test_mixed_read_write PROPERTIES
+    SKIP_REGULAR_EXPRESSION "LZW compression support is not configured, skipping")
+endif()
 
 if(tiff-tools)
   # PPM
