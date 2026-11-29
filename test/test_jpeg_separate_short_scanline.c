@@ -338,25 +338,22 @@ int main(void)
         return 1;
     for (plane = 1; plane < spp && ret == 0; plane++)
     {
-        for (row = 0; row < 10 && ret == 0; row++)
+        /* The chroma components of this 10x10 image are stored at half
+         * height (2x2 subsampling), so only rows 0..4 exist.  Reading past
+         * them makes libjpeg take its error exit, which is not what this test
+         * is about. */
+        for (row = 0; row < 5 && ret == 0; row++)
         {
             memset(buf1, 0xAA, (size_t)sl);
             memset(buf2, 0x55, (size_t)sl);
             if (TIFFReadScanline(t1, buf1, row, plane) < 0 ||
                 TIFFReadScanline(t2, buf2, row, plane) < 0)
             {
-                /* The chroma components of this 10x10 image are stored at
-                 * half height (2x2 subsampling), so rows 5..9 are past the
-                 * end of the component.  A failure there is expected; a
-                 * failure in rows 0..4 is not. */
-                if (row < 5)
-                {
-                    fprintf(stderr,
-                            "test_jpeg_separate_short_scanline: plane %u row "
-                            "%u read failed\n",
-                            plane, row);
-                    ret = 1;
-                }
+                fprintf(stderr,
+                        "test_jpeg_separate_short_scanline: plane %u row "
+                        "%u read failed\n",
+                        plane, row);
+                ret = 1;
                 break;
             }
             for (i = 0; i < sl; i++)
