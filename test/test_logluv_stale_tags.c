@@ -199,6 +199,12 @@ int main(void)
     const char *names[] = {"smin-raw", "cmap-float", "xfer-float",
                            "smin-16bit", "setter"};
 
+    if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG))
+    {
+        printf("SGILog codec not configured; skipping test\n");
+        return 0;
+    }
+
     for (int i = 0; i < 5; i++)
     {
         int rc;
