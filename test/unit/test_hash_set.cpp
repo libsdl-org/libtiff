@@ -34,8 +34,9 @@ bool EqualInt(const void *a, const void *b)
     return *static_cast<const int *>(a) == *static_cast<const int *>(b);
 }
 
-void FreeInt(void *elt)
+void FreeInt(struct tiff *tif, void *elt)
 {
+    (void)tif;
     g_freeCount++;
     g_lastFreed = elt;
     free(elt);
@@ -49,8 +50,9 @@ int *NewInt(int v)
 }
 
 // Disposer that only counts, for stack-allocated or static payloads.
-void CountOnly(void *elt)
+void CountOnly(struct tiff *tif, void *elt)
 {
+    (void)tif;
     g_freeCount++;
     g_lastFreed = elt;
 }
@@ -61,7 +63,7 @@ void CountOnly(void *elt)
 
 TEST(HashSet, NewWithNullHooksIsEmpty)
 {
-    TIFFHashSet *set = TIFFHashSetNew(nullptr, nullptr, nullptr);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, nullptr, nullptr, nullptr);
     ASSERT_NE(set, nullptr);
     EXPECT_EQ(TIFFHashSetSize(set), 0);
     TIFFHashSetDestroy(set);
@@ -71,7 +73,7 @@ TEST(HashSet, DestroyNullIsAccepted) { TIFFHashSetDestroy(nullptr); }
 
 TEST(HashSet, PointerIdentitySemantics)
 {
-    TIFFHashSet *set = TIFFHashSetNew(nullptr, nullptr, nullptr);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, nullptr, nullptr, nullptr);
     ASSERT_NE(set, nullptr);
 
     // Two distinct objects with equal contents are distinct elements.
@@ -103,7 +105,7 @@ TEST(HashSet, PointerIdentitySemantics)
 
 TEST(HashSet, LookupOnEmptySetReturnsNull)
 {
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, nullptr);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, nullptr);
     ASSERT_NE(set, nullptr);
     int key = 1;
     EXPECT_EQ(TIFFHashSetLookup(set, &key), nullptr);
@@ -112,7 +114,7 @@ TEST(HashSet, LookupOnEmptySetReturnsNull)
 
 TEST(HashSet, RemoveAbsentReturnsFalse)
 {
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, nullptr);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, nullptr);
     ASSERT_NE(set, nullptr);
     int key = 1;
     EXPECT_FALSE(TIFFHashSetRemove(set, &key));
@@ -127,7 +129,7 @@ TEST(HashSet, RemoveAbsentReturnsFalse)
 
 TEST(HashSet, LookupFindsByKeyAndReturnsStoredPointer)
 {
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, nullptr);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, nullptr);
     ASSERT_NE(set, nullptr);
 
     int stored = 42;
@@ -143,7 +145,7 @@ TEST(HashSet, LookupFindsByKeyAndReturnsStoredPointer)
 
 TEST(HashSet, InsertEqualElementReplacesWithoutDisposer)
 {
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, nullptr);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, nullptr);
     ASSERT_NE(set, nullptr);
 
     int first = 5;
@@ -163,7 +165,7 @@ TEST(HashSet, InsertEqualElementReplacesWithoutDisposer)
 TEST(HashSet, InsertEqualElementDisposesPreviousWithDisposer)
 {
     ResetFreeTracking();
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, FreeInt);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, FreeInt);
     ASSERT_NE(set, nullptr);
 
     int *first = NewInt(5);
@@ -185,7 +187,7 @@ TEST(HashSet, InsertEqualElementDisposesPreviousWithDisposer)
 TEST(HashSet, RemoveDisposesMatchingElement)
 {
     ResetFreeTracking();
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, FreeInt);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, FreeInt);
     ASSERT_NE(set, nullptr);
 
     int *elt = NewInt(9);
@@ -209,7 +211,7 @@ TEST(HashSet, RemoveDisposesMatchingElement)
 TEST(HashSet, DestroyWithoutDisposerLeavesElementsCallerOwned)
 {
     ResetFreeTracking();
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, nullptr);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, nullptr);
     ASSERT_NE(set, nullptr);
     int a = 1;
     int b = 2;
@@ -222,7 +224,7 @@ TEST(HashSet, DestroyWithoutDisposerLeavesElementsCallerOwned)
 TEST(HashSet, DestroyDisposesEveryLiveElementOnce)
 {
     ResetFreeTracking();
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, CountOnly);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, CountOnly);
     ASSERT_NE(set, nullptr);
     int vals[10];
     for (int i = 0; i < 10; i++)
@@ -237,7 +239,7 @@ TEST(HashSet, DestroyDisposesEveryLiveElementOnce)
 
 TEST(HashSet, SizeTracksInsertsAndRemoves)
 {
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, nullptr);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, nullptr);
     ASSERT_NE(set, nullptr);
     int vals[5] = {10, 20, 30, 40, 50};
     for (int i = 0; i < 5; i++)
@@ -260,7 +262,7 @@ TEST(HashSet, GrowthInsertRemoveHalfAndDestroy)
 {
     ResetFreeTracking();
     const int N = 1000;
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, FreeInt);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, FreeInt);
     ASSERT_NE(set, nullptr);
 
     // Far beyond the initial bucket count, forcing several rehashes.
@@ -311,7 +313,7 @@ TEST(HashSet, GrowthInsertRemoveHalfAndDestroy)
 
 TEST(HashSet, ReinsertAfterRemovalReusesRecycledNodes)
 {
-    TIFFHashSet *set = TIFFHashSetNew(HashInt, EqualInt, nullptr);
+    TIFFHashSet *set = TIFFHashSetNew(nullptr, HashInt, EqualInt, nullptr);
     ASSERT_NE(set, nullptr);
     int vals[20];
     for (int round = 0; round < 3; round++)
