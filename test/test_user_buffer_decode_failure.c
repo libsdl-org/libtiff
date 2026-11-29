@@ -36,6 +36,12 @@
  * that it rejects has to fail in both. The fax decoders report a hard
  * failure with -1 and not with 0.
  *
+ * The cut bytes are also written as the only tile of a tiled file, which is
+ * read back with TIFFReadEncodedTile() and with TIFFReadRGBATileExt(). The
+ * latter allocates its tile buffer through
+ * _TIFFReadEncodedTileAndAllocBuffer(). Both have to fail for exactly the
+ * cuts that the reference rejects.
+ *
  * Every read uses a newly opened file: for cut data the result of the 2D
  * decoder can depend on an earlier decode with the same handle.
  */
@@ -150,9 +156,44 @@ static int read_cut_as_strip(const TestCase *tc, unsigned char *raw,
     return ret < 0 ? 0 : 1;
 }
 
+/* Writes the first keep bytes of raw as the only tile of a file and reads it
+ * back, once with TIFFReadEncodedTile() and once with TIFFReadRGBATileExt().
+ * Sets *encoded and *rgba to 1 if the respective read succeeded and to 0 if
+ * it failed. Returns 0, or -1 if the file could not be set up. */
+static int read_cut_as_tile(const TestCase *tc, unsigned char *raw,
+                            tmsize_t keep, int *encoded, int *rgba)
+{
+    unsigned char decoded[DECODED_SIZE];
+    uint32_t raster[WIDTH * HEIGHT];
+    tmsize_t written;
+    TIFF *tif = create_file(TRUNC_NAME, tc, 1);
+    if (!tif)
+        return -1;
+    written = TIFFWriteRawTile(tif, 0, raw, keep);
+    TIFFClose(tif);
+    if (written != keep)
+        return -1;
+
+    tif = TIFFOpen(TRUNC_NAME, "r");
+    if (!tif)
+        return -1;
+    *encoded = TIFFReadEncodedTile(tif, 0, decoded, DECODED_SIZE) < 0 ? 0 : 1;
+    TIFFClose(tif);
+
+    tif = TIFFOpen(TRUNC_NAME, "r");
+    if (!tif)
+        return -1;
+    /* Without stop_on_error a failed decode into the newly allocated tile
+     * buffer is not reported, and the zeroed buffer is converted. */
+    *rgba = TIFFReadRGBATileExt(tif, 0, 0, raster, 1) ? 1 : 0;
+    TIFFClose(tif);
+    return 0;
+}
+
 /* Returns the number of cuts that the reference rejected, or -1 if the test
- * failed. */
-static int test_layout(const TestCase *tc, int tiled)
+ * failed. Adds the number of cuts that TIFFReadEncodedTile() rejected to
+ * *tile_rejected. */
+static int test_layout(const TestCase *tc, int tiled, int *tile_rejected)
 {
     const char *layout = tiled ? "tile" : "strip";
     unsigned char image[DECODED_SIZE];
@@ -219,8 +260,11 @@ static int test_layout(const TestCase *tc, int tiled)
     {
         int reference = read_cut_as_strip(tc, raw, keep);
         int from_buffer;
+        int encoded_tile;
+        int rgba_tile;
 
-        if (reference < 0)
+        if (reference < 0 ||
+            read_cut_as_tile(tc, raw, keep, &encoded_tile, &rgba_tile) < 0)
         {
             fprintf(stderr, "%s, %s: cannot set up %s\n", tc->name, layout,
                     TRUNC_NAME);
@@ -252,6 +296,21 @@ static int test_layout(const TestCase *tc, int tiled)
                         reference ? "succeeded" : "failed", from_buffer);
             mismatches++;
         }
+        if (!encoded_tile)
+            (*tile_rejected)++;
+        if (encoded_tile != reference || rgba_tile != reference)
+        {
+            if (mismatches < 3)
+                fprintf(stderr,
+                        "%s, %s data cut to %d of %d bytes: "
+                        "TIFFReadEncodedStrip() %s, TIFFReadEncodedTile() "
+                        "%s, TIFFReadRGBATileExt() %s\n",
+                        tc->name, layout, (int)keep, (int)rawsize,
+                        reference ? "succeeded" : "failed",
+                        encoded_tile ? "succeeded" : "failed",
+                        rgba_tile ? "succeeded" : "failed");
+            mismatches++;
+        }
     }
     _TIFFfree(raw);
     if (mismatches)
@@ -276,6 +335,7 @@ int main(void)
     size_t i;
     int tiled;
     int total_rejected = 0;
+    int tile_rejected = 0;
     int tested = 0;
     int ret = 0;
 
@@ -289,7 +349,7 @@ int main(void)
         tested = 1;
         for (tiled = 0; tiled <= 1; tiled++)
         {
-            int rejected = test_layout(&cases[i], tiled);
+            int rejected = test_layout(&cases[i], tiled, &tile_rejected);
             if (rejected < 0)
                 ret = 1;
             else
@@ -300,6 +360,11 @@ int main(void)
     if (ret == 0 && tested && total_rejected == 0)
     {
         fprintf(stderr, "No cut made a decoder fail\n");
+        ret = 1;
+    }
+    if (ret == 0 && tested && tile_rejected == 0)
+    {
+        fprintf(stderr, "No cut made TIFFReadEncodedTile() fail\n");
         ret = 1;
     }
 
