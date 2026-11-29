@@ -1,4 +1,27 @@
 /*
+ * Copyright (c) 2026, Anthony Hurtado <amhurtado@protonmail.com>
+ *
+ * Permission to use, copy, modify, distribute, and sell this software and
+ * its documentation for any purpose is hereby granted without fee, provided
+ * that (i) the above copyright notices and this permission notice appear in
+ * all copies of the software and related documentation, and (ii) the names of
+ * the authors may not be used in any advertising or
+ * publicity relating to the software without the specific, prior written
+ * permission of the authors.
+ *
+ * THE SOFTWARE IS PROVIDED "AS-IS" AND WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS, IMPLIED OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY
+ * WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR
+ * ANY SPECIAL, INCIDENTAL, INDIRECT OR CONSEQUENTIAL DAMAGES OF ANY KIND,
+ * OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ * WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF
+ * LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+ * OF THIS SOFTWARE.
+ */
+
+/*
  * test_ycbcr_tile_crop.c -- regression test for heap OOB read in
  * gtTileContig for YCbCr subsampled tiles.
  *
@@ -25,7 +48,7 @@ typedef struct
 } SubsampPair;
 
 static const SubsampPair pairs[] = {
-    {1, 1}, {1, 2}, {2, 1}, {2, 2}, {4, 1}, {4, 2},
+    {1, 1}, {1, 2}, {2, 1}, {2, 2}, {4, 1}, {4, 2}, {4, 4},
 };
 static const int npairs = sizeof(pairs) / sizeof(pairs[0]);
 
@@ -142,9 +165,9 @@ static int test_subsamp(uint16_t ss_h, uint16_t ss_v)
 
     if (create_ycbcr_tiled(w, h, tw, th, ss_h, ss_v) != 0)
     {
-        fprintf(stderr, "  SKIP: could not create %ux%u tiled image\n", ss_h,
+        fprintf(stderr, "  FAIL: could not create %ux%u tiled image\n", ss_h,
                 ss_v);
-        return 0;
+        return 1;
     }
 
     /* Read full image as reference */
