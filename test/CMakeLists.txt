@@ -169,6 +169,11 @@ set_target_properties(test_read_buffer_setup PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_read_buffer_setup PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_read_buffer_setup)
 
+add_executable(read_from_user_buffer ../placeholder.h)
+target_sources(read_from_user_buffer PRIVATE read_from_user_buffer.c)
+target_link_libraries(read_from_user_buffer PRIVATE tiff tiff_port)
+list(APPEND simple_tests read_from_user_buffer)
+
 add_executable(custom_dir ../placeholder.h)
 target_sources(custom_dir PRIVATE custom_dir.c)
 set_target_properties(custom_dir PROPERTIES LINKER_LANGUAGE CXX)
