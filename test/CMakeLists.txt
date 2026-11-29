@@ -278,6 +278,12 @@ set_target_properties(test_packbits_small_write_buffer PROPERTIES LINKER_LANGUAG
 target_link_libraries(test_packbits_small_write_buffer PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_packbits_small_write_buffer)
 
+add_executable(test_user_buffer_decode_failure ../placeholder.h)
+target_sources(test_user_buffer_decode_failure PRIVATE test_user_buffer_decode_failure.c)
+set_target_properties(test_user_buffer_decode_failure PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_user_buffer_decode_failure PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_user_buffer_decode_failure)
+
 add_executable(test_ifd_loop_detection ../placeholder.h)
 target_sources(test_ifd_loop_detection PRIVATE test_ifd_loop_detection.c)
 set_target_properties(test_ifd_loop_detection PROPERTIES LINKER_LANGUAGE CXX)
