@@ -225,6 +225,9 @@ windows-mingw-debug:
 
 coverity:
   stage: static-analysis
+  # Do not cancel a running Coverity submission or Pages deployment when
+  # the default branch is updated.
+  interruptible: false
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && $CI_COMMIT_BRANCH == "master"'
   image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04-coverity:latest
@@ -233,6 +236,7 @@ coverity:
 
 pages:
   stage: pages
+  interruptible: false
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && $CI_COMMIT_BRANCH == "master"'
   script:
