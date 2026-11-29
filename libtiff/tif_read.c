@@ -1705,6 +1705,25 @@ static int TIFFCheckRead(TIFF *tif, int tiles)
                             : "Can not read scanlines from a tiled image");
         return (0);
     }
+
+    /*
+     * A scanline write can leave the encoder holding pointers into the raw
+     * data buffer until TIFFFlushData() calls its postencode routine.  A
+     * subsequent read may resize that buffer while loading a strile.  Finish
+     * the pending write before the read can invalidate those pointers.
+     *
+     * Also invalidate the current strile.  In particular, a read of the next
+     * row in the same strip must reload the strip and run predecode instead of
+     * continuing from the encoder's row/strile state.
+     */
+    if (tif->tif_flags & TIFF_BUF4WRITE)
+    {
+        if (!TIFFFlushData(tif))
+            return (0);
+        tif->tif_flags &= ~TIFF_BUF4WRITE;
+        tif->tif_dir.td_curstrip = NOSTRIP;
+        tif->tif_dir.td_curtile = NOSTRIP;
+    }
     return (1);
 }
 
