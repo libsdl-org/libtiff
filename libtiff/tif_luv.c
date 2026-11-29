@@ -1903,11 +1903,37 @@ static void LogLuvClose(TIFF *tif)
      */
     if (sp->encoder_state)
     {
-        /* See PixarLogClose. Might avoid issues with tags whose size depends
-         * on those below, but not completely sure this is enough. */
-        td->td_samplesperpixel =
-            (td->td_photometric == PHOTOMETRIC_LOGL) ? 1 : 3;
-        td->td_bitspersample = 16;
+        uint16_t new_spp =
+            (uint16_t)((td->td_photometric == PHOTOMETRIC_LOGL) ? 1 : 3);
+        uint16_t new_bps = 16;
+
+        /* Invalidate tags whose allocation size depends on BitsPerSample
+         * or SamplesPerPixel before we change those values.  We must use
+         * direct assignment here (not TIFFSetField) because
+         * OkToChangeTag() rightfully blocks BPS/SPP changes after
+         * TIFF_BEENWRITING is set.  See PixarLogClose / bugzilla 2604 for
+         * the same class of issue. */
+        if (new_bps != td->td_bitspersample ||
+            new_spp != td->td_samplesperpixel)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                _TIFFfreeExt(tif, td->td_colormap[i]);
+                td->td_colormap[i] = NULL;
+                _TIFFfreeExt(tif, td->td_transferfunction[i]);
+                td->td_transferfunction[i] = NULL;
+            }
+            TIFFClrFieldBit(tif, FIELD_COLORMAP);
+            TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
+            _TIFFfreeExt(tif, td->td_sminsamplevalue);
+            td->td_sminsamplevalue = NULL;
+            TIFFClrFieldBit(tif, FIELD_SMINSAMPLEVALUE);
+            _TIFFfreeExt(tif, td->td_smaxsamplevalue);
+            td->td_smaxsamplevalue = NULL;
+            TIFFClrFieldBit(tif, FIELD_SMAXSAMPLEVALUE);
+        }
+        td->td_samplesperpixel = new_spp;
+        td->td_bitspersample = new_bps;
         td->td_sampleformat = SAMPLEFORMAT_INT;
     }
 }
@@ -1958,7 +1984,8 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 case SGILOGDATAFMT_RAW:
                     bps = 32;
                     fmt = SAMPLEFORMAT_UINT;
-                    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+                    if (!TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1))
+                        return (0);
                     break;
                 case SGILOGDATAFMT_8BIT:
                     bps = 8;
@@ -1971,8 +1998,10 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                         sp->user_datafmt);
                     return (0);
             }
-            TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
-            TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, fmt);
+            if (!TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps))
+                return (0);
+            if (!TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, fmt))
+                return (0);
             /*
              * Must recalculate sizes should bits/sample change.
              */
