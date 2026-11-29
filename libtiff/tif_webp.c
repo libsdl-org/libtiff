@@ -149,7 +149,7 @@ static int TWebPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 
 static int TWebPDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 {
-    static const char module[] = "WebPDecode";
+    static const char module[] = "TWebPDecode";
     VP8StatusCode status = VP8_STATUS_OK;
     WebPState *sp = DecoderState(tif);
     uint32_t segment_width, segment_height;
@@ -407,7 +407,7 @@ static int TWebPFixupTags(TIFF *tif)
 
 static int TWebPSetupDecode(TIFF *tif)
 {
-    static const char module[] = "WebPSetupDecode";
+    static const char module[] = "TWebPSetupDecode";
     uint16_t nBitsPerSample = tif->tif_dir.td_bitspersample;
     uint16_t sampleFormat = tif->tif_dir.td_sampleformat;
 
@@ -495,7 +495,7 @@ static int TWebPPreDecode(TIFF *tif, uint16_t s)
 
 static int TWebPSetupEncode(TIFF *tif)
 {
-    static const char module[] = "WebPSetupEncode";
+    static const char module[] = "TWebPSetupEncode";
     uint16_t nBitsPerSample = tif->tif_dir.td_bitspersample;
     uint16_t sampleFormat = tif->tif_dir.td_sampleformat;
 
@@ -642,7 +642,7 @@ static int TWebPPreEncode(TIFF *tif, uint16_t s)
  */
 static int TWebPPostEncode(TIFF *tif)
 {
-    static const char module[] = "WebPPostEncode";
+    static const char module[] = "TWebPPostEncode";
     int64_t stride;
     WebPState *sp = EncoderState(tif);
     assert(sp != NULL);
@@ -783,7 +783,7 @@ static void TWebPCleanup(TIFF *tif)
 
 static int TWebPVSetField(TIFF *tif, uint32_t tag, va_list ap)
 {
-    static const char module[] = "WebPVSetField";
+    static const char module[] = "TWebPVSetField";
     WebPState *sp = LState(tif);
 
     switch (tag)
