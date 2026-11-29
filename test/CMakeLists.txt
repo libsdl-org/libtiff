@@ -494,15 +494,14 @@ endfunction()
 
 # Plain executables with no arguments
 foreach(target IN LISTS simple_tests)
-  if(target STREQUAL "test_packbits_small_write_buffer")
-    # Run directly, not through the stdout wrapper (which turns any non-zero status into an error),
-    # so that exit status 77 (skipped, PackBits not built) is honoured by CTest.
-    add_test(NAME ${target} COMMAND ${target})
-    set_tests_properties(${target} PROPERTIES SKIP_RETURN_CODE 77)
-  else()
-    tiff_test_stdout_noargs("${target}" "${target}")
-  endif()
+  tiff_test_stdout_noargs("${target}" "${target}")
 endforeach()
+
+# The stdout wrapper puts the built libtiff on PATH (needed on Windows and
+# Cygwin), but turns exit status 77 into a failure, so detect the skip from
+# the test's message instead.
+set_tests_properties(test_packbits_small_write_buffer PROPERTIES
+  SKIP_REGULAR_EXPRESSION "PackBits compression support is not configured: skipped")
 
 if(tiff-tools)
   # PPM
