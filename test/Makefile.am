@@ -93,7 +93,7 @@ JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN=
 endif
 
 if BUILD_STATIC
-STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read
+STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_overflow_ext
 endif
 
 # Executable programs which need to be built in order to support tests
@@ -101,7 +101,7 @@ if TIFF_TESTS
 check_PROGRAMS = \
 	ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_read_buffer_setup \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
-	test_append_to_strip test_deflate_extra_data test_ifd_loop_detection test_RGBAImage testtypes test_signed_tags thunder_decode $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_append_to_strip test_deflate_extra_data test_ifd_loop_detection test_tile_index_overflow test_RGBAImage testtypes test_signed_tags thunder_decode $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # Test scripts to execute
@@ -299,6 +299,9 @@ test_write_read_tags_LDFLAGS = -static
 test_transferfunction_write_read_SOURCES = test_transferfunction_write_read.c
 test_transferfunction_write_read_LDADD = $(LIBTIFF)
 test_transferfunction_write_read_LDFLAGS = -static
+test_overflow_ext_SOURCES = test_overflow_ext.c
+test_overflow_ext_LDADD = $(LIBTIFF)
+test_overflow_ext_LDFLAGS = -static
 endif
 
 custom_dir_EXIF_231_SOURCES = custom_dir_EXIF_231.c
@@ -320,6 +323,8 @@ test_deflate_extra_data_LDADD = $(LIBTIFF)
 test_ifd_loop_detection_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
 test_ifd_loop_detection_SOURCES = test_ifd_loop_detection.c
 test_ifd_loop_detection_LDADD = $(LIBTIFF)
+test_tile_index_overflow_SOURCES = test_tile_index_overflow.c
+test_tile_index_overflow_LDADD = $(LIBTIFF)
 test_RGBAImage_SOURCES = test_RGBAImage.c
 test_RGBAImage_LDADD = $(LIBTIFF)
 
