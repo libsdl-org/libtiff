@@ -59,3 +59,11 @@ tiff_unit_test(dirread_internals)
 tiff_unit_test(dirread)
 
 tiff_public_test(public_sanity)
+tiff_public_test(api_signatures)
+
+# Check that every symbol in the linker map has a pin in test_api_signatures.cpp.
+add_test(NAME unit_api_pin_completeness
+         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/check_api_pins.sh
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../../libtiff/libtiff.map
+                 ${CMAKE_CURRENT_SOURCE_DIR}/test_api_signatures.cpp)
+set_tests_properties(unit_api_pin_completeness PROPERTIES LABELS unit)

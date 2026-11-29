@@ -11,6 +11,7 @@ AUTOMAKE_OPTIONS = 1.11 color-tests parallel-tests foreign
 
 EXTRA_DIST = \
 	CMakeLists.txt \
+	check_api_pins.sh \
 	tiff_test_support.h
 
 if TIFF_UNITTESTS
@@ -24,7 +25,7 @@ check_LTLIBRARIES = libtifftestsupport.la
 libtifftestsupport_la_SOURCES = tiff_test_support.cpp tiff_test_support.h
 
 check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals unit_dirread \
-	unit_public_sanity
+	unit_public_sanity unit_api_signatures
 
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
@@ -66,6 +67,21 @@ unit_public_sanity_SOURCES = test_public_sanity.cpp
 unit_public_sanity_LDADD = $(top_builddir)/libtiff/libtiff.la \
 	libtifftestsupport.la $(GTEST_LIBS)
 
-TESTS = $(check_PROGRAMS)
+unit_api_signatures_SOURCES = test_api_signatures.cpp
+unit_api_signatures_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+# Check that every symbol in the linker map has a pin in
+# test_api_signatures.cpp.  The wrapper is generated so that the test runs
+# from the build directory with paths into the source directory.
+check_SCRIPTS = unit_api_pin_completeness
+CLEANFILES = unit_api_pin_completeness
+
+unit_api_pin_completeness: Makefile
+	$(AM_V_GEN)echo '#!/bin/sh' > $@-t && \
+	echo 'exec $(SHELL) "$(abs_srcdir)/check_api_pins.sh" "$(abs_top_srcdir)/libtiff/libtiff.map" "$(abs_srcdir)/test_api_signatures.cpp"' >> $@-t && \
+	chmod +x $@-t && mv $@-t $@
+
+TESTS = $(check_PROGRAMS) unit_api_pin_completeness
 
 endif
