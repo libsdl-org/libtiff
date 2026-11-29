@@ -100,6 +100,12 @@ else
 JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN=
 endif
 
+if HAVE_WEBP
+WEBP_DEPENDENT_CHECK_PROG=test_webp_write
+else
+WEBP_DEPENDENT_CHECK_PROG=
+endif
+
 if BUILD_STATIC
 STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_overflow_ext
 endif
@@ -109,7 +115,7 @@ if TIFF_TESTS
 check_PROGRAMS = \
 	read_from_user_buffer ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_user_buffer_decode_failure test_read_buffer_setup \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
-	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_tile_index_overflow test_RGBAImage testtypes test_signed_tags thunder_decode test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_tile_index_overflow test_RGBAImage testtypes test_signed_tags thunder_decode test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # Test scripts to execute
@@ -361,6 +367,9 @@ test_RGBAImage_LDADD = $(LIBTIFF)
 test_user_buffer_input_size_SOURCES = test_user_buffer_input_size.c
 test_user_buffer_input_size_LDADD = $(LIBTIFF)
 test_user_buffer_input_size_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
+
+test_webp_write_SOURCES = test_webp_write.c
+test_webp_write_LDADD = $(LIBTIFF)
 
 AM_CPPFLAGS = -I$(top_srcdir)/libtiff
 
