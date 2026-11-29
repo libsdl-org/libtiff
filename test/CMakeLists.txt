@@ -269,6 +269,13 @@ set_target_properties(test_open_options PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_open_options PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_open_options)
 
+if(LZW_SUPPORT)
+  add_executable(test_predictor_encode_tile_failure ../placeholder.h)
+  target_sources(test_predictor_encode_tile_failure PRIVATE test_predictor_encode_tile_failure.c)
+  target_link_libraries(test_predictor_encode_tile_failure PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_predictor_encode_tile_failure)
+endif()
+
 add_executable(test_append_to_strip ../placeholder.h)
 target_sources(test_append_to_strip PRIVATE test_append_to_strip.c)
 set_target_properties(test_append_to_strip PROPERTIES LINKER_LANGUAGE CXX)
