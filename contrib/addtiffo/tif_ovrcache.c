@@ -213,101 +213,11 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
     toff_t nBaseDirOffset;
     uint32_t RowsInStrip;
 
-    /* -------------------------------------------------------------------- */
-    /*      If the output cache is multi-byte per sample, and the file      */
-    /*      being written to is of a different byte order than the current  */
-    /*      platform, we will need to byte swap the data.                   */
-    /* -------------------------------------------------------------------- */
-    if (TIFFIsByteSwapped(psCache->hTIFF))
-    {
-        uint64_t n;
-        if (psCache->nBitsPerPixel == 16)
-        {
-            n = _TIFFMultiply64(psCache->hTIFF, psCache->nBytesPerBlock,
-                                psCache->nSamples, "overview swab");
-            if (n == 0 && psCache->nBytesPerBlock != 0 &&
-                psCache->nSamples != 0)
-                return;
-            n /= 2;
-#ifdef SIZEOF_SIZE_T
-#if SIZEOF_SIZE_T <= 4
-            if (n > INT32_MAX)
-#else
-            if (n > INT64_MAX)
-#endif
-#else
-#pragma message(                                                               \
-    "---- Error: SIZEOF_SIZE_T not defined. Generate a compile error. ----")
-            SIZEOF_SIZE_T
-#endif
-            {
-                TIFFErrorExt(TIFFClientdata(psCache->hTIFF),
-                             "TIFFWriteOvrRow()",
-                             "Integer overflow of number of 'short' to swap");
-                n = 0;
-            }
-            TIFFSwabArrayOfShort((uint16_t *)psCache->pabyRow1Blocks,
-                                 (tmsize_t)n);
-        }
-
-        else if (psCache->nBitsPerPixel == 32)
-        {
-            n = _TIFFMultiply64(psCache->hTIFF, psCache->nBytesPerBlock,
-                                psCache->nSamples, "overview swab");
-            if (n == 0 && psCache->nBytesPerBlock != 0 &&
-                psCache->nSamples != 0)
-                return;
-            n /= 4;
-#ifdef SIZEOF_SIZE_T
-#if SIZEOF_SIZE_T <= 4
-            if (n > INT32_MAX)
-#else
-            if (n > INT64_MAX)
-#endif
-#else
-#pragma message(                                                               \
-    "---- Error: SIZEOF_SIZE_T not defined. Generate a compile error. ----")
-            SIZEOF_SIZE_T
-#endif
-            {
-                TIFFErrorExt(TIFFClientdata(psCache->hTIFF),
-                             "TIFFWriteOvrRow()",
-                             "Integer overflow of number of 'long' to swap");
-                n = 0;
-            }
-            TIFFSwabArrayOfLong((uint32_t *)psCache->pabyRow1Blocks,
-                                (tmsize_t)n);
-        }
-
-        else if (psCache->nBitsPerPixel == 64)
-        {
-            n = _TIFFMultiply64(psCache->hTIFF, psCache->nBytesPerBlock,
-                                psCache->nSamples, "overview swab");
-            if (n == 0 && psCache->nBytesPerBlock != 0 &&
-                psCache->nSamples != 0)
-                return;
-            n /= 8;
-#ifdef SIZEOF_SIZE_T
-#if SIZEOF_SIZE_T <= 4
-            if (n > INT32_MAX)
-#else
-            if (n > INT64_MAX)
-#endif
-#else
-#pragma message(                                                               \
-    "---- Error: SIZEOF_SIZE_T not defined. Generate a compile error. ----")
-            SIZEOF_SIZE_T
-#endif
-            {
-                TIFFErrorExt(TIFFClientdata(psCache->hTIFF),
-                             "TIFFWriteOvrRow()",
-                             "Integer overflow of number of 'double' to swap");
-                n = 0;
-            }
-            TIFFSwabArrayOfDouble((double *)psCache->pabyRow1Blocks,
-                                  (tmsize_t)n);
-        }
-    }
+    /* The write path (TIFFWriteEncodedStrip/Tile) already byte-swaps the
+     * caller buffer when the file byte order differs from the host. Swapping
+     * here as well would swap twice, and swapping with a length of
+     * nBytesPerBlock * nSamples overruns pabyRow1Blocks, which holds
+     * nBytesPerBlock * nBlocksPerRow bytes for CONTIG layouts. See #978. */
 
     /* -------------------------------------------------------------------- */
     /*      Record original directory position, so we can restore it at     */
