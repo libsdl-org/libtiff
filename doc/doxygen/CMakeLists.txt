@@ -162,10 +162,10 @@ if(tiff-install)
   # to it as api/index.html both when installed and when published together.
   install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/api"
           DESTINATION "${CMAKE_INSTALL_DOCDIR}/manual/html"
-          COMPONENT documentation)
+          COMPONENT "runtime")
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/libtiff.tag"
           DESTINATION "${CMAKE_INSTALL_DOCDIR}"
-          COMPONENT documentation)
+          COMPONENT "runtime")
 endif()
 
 message(STATUS "Doxygen library reference: enabled (target tiff-doc-doxygen)")
