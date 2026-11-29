@@ -76,6 +76,25 @@ typedef struct
 static int TWebPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s);
 static int TWebPDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s);
 
+static void TWebPGetStrileDimensions(const TIFF *tif, uint32_t *width,
+                                     uint32_t *height)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+
+    if (isTiled(tif))
+    {
+        *width = td->td_tilewidth;
+        *height = td->td_tilelength;
+    }
+    else
+    {
+        *width = td->td_imagewidth;
+        *height = td->td_imagelength - td->td_row;
+        if (*height > td->td_rowsperstrip)
+            *height = td->td_rowsperstrip;
+    }
+}
+
 static int TWebPDatasetWriter(const uint8_t *data, size_t data_size,
                               const WebPPicture *const picture)
 {
@@ -153,21 +172,9 @@ static int TWebPDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 
     if (sp->psDecoder == NULL)
     {
-        TIFFDirectory *td = &tif->tif_dir;
         uint32_t buffer_size;
 
-        if (isTiled(tif))
-        {
-            segment_width = td->td_tilewidth;
-            segment_height = td->td_tilelength;
-        }
-        else
-        {
-            segment_width = td->td_imagewidth;
-            segment_height = td->td_imagelength - tif->tif_dir.td_row;
-            if (segment_height > td->td_rowsperstrip)
-                segment_height = td->td_rowsperstrip;
-        }
+        TWebPGetStrileDimensions(tif, &segment_width, &segment_height);
 
         int webp_width, webp_height;
         if (!WebPGetInfo(tif->tif_rawcp,
@@ -459,22 +466,10 @@ static int TWebPPreDecode(TIFF *tif, uint16_t s)
     static const char module[] = "TWebPPreDecode";
     uint32_t segment_width, segment_height;
     WebPState *sp = DecoderState(tif);
-    TIFFDirectory *td = &tif->tif_dir;
     (void)s;
     assert(sp != NULL);
 
-    if (isTiled(tif))
-    {
-        segment_width = td->td_tilewidth;
-        segment_height = td->td_tilelength;
-    }
-    else
-    {
-        segment_width = td->td_imagewidth;
-        segment_height = td->td_imagelength - tif->tif_dir.td_row;
-        if (segment_height > td->td_rowsperstrip)
-            segment_height = td->td_rowsperstrip;
-    }
+    TWebPGetStrileDimensions(tif, &segment_width, &segment_height);
 
     if (segment_width > 16383 || segment_height > 16383)
     {
@@ -588,7 +583,6 @@ static int TWebPPreEncode(TIFF *tif, uint16_t s)
     static const char module[] = "TWebPPreEncode";
     uint32_t segment_width, segment_height;
     WebPState *sp = EncoderState(tif);
-    TIFFDirectory *td = &tif->tif_dir;
 
     (void)s;
 
@@ -596,21 +590,7 @@ static int TWebPPreEncode(TIFF *tif, uint16_t s)
     if (sp->state != LSTATE_INIT_ENCODE)
         tif->tif_setupencode(tif);
 
-    /*
-     * Set encoding parameters for this strip/tile.
-     */
-    if (isTiled(tif))
-    {
-        segment_width = td->td_tilewidth;
-        segment_height = td->td_tilelength;
-    }
-    else
-    {
-        segment_width = td->td_imagewidth;
-        segment_height = td->td_imagelength - tif->tif_dir.td_row;
-        if (segment_height > td->td_rowsperstrip)
-            segment_height = td->td_rowsperstrip;
-    }
+    TWebPGetStrileDimensions(tif, &segment_width, &segment_height);
 
     if (segment_width > 16383 || segment_height > 16383)
     {
