@@ -1727,7 +1727,7 @@ static int TIFFCheckRead(TIFF *tif, int tiles)
             return (0);
         tif->tif_flags &= ~TIFF_BUF4WRITE;
         tif->tif_dir.td_curstrip = NOSTRIP;
-        tif->tif_dir.td_curtile = NOSTRIP;
+        tif->tif_dir.td_curtile = NOTILE;
     }
     return (1);
 }
