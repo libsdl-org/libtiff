@@ -120,6 +120,19 @@ typedef struct
 static int TWebPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s);
 static int TWebPDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s);
 
+/**
+ * @brief Compute the pixel extent of the current strip or tile.
+ * @ingroup libtiff_private_webp
+ *
+ * A tile always has the full TileWidth by TileLength extent. A strip is
+ * ImageWidth wide and RowsPerStrip high, truncated to the rows left from
+ * td_row for the final strip. Reads directory state only.
+ *
+ * @param[in] tif Non-NULL live handle with established geometry and current
+ * row.
+ * @param[out] width Non-NULL slot receiving the strile width in pixels.
+ * @param[out] height Non-NULL slot receiving the strile height in rows.
+ */
 static void TWebPGetStrileDimensions(const TIFF *tif, uint32_t *width,
                                      uint32_t *height)
 {
@@ -653,7 +666,9 @@ static int TWebPPreDecode(TIFF *tif, uint16_t s)
  * @brief Validate WebP input and initialise picture and encoder configuration.
  * @ingroup libtiff_private_webp
  *
- * Requires contiguous unsigned eight-bit RGB or ABI-supported RGBA. Ends
+ * Requires unsigned eight-bit RGB or ABI-supported RGBA; separate
+ * PlanarConfig is diagnosed and rejected, since the dependency encodes
+ * interleaved pixels only. Ends
  * decoder mode, initialises dependency picture/config at cached quality,
  * applies supported lossless/exact settings and validates config. Errors
  * diagnose after some mode/config state can change. Dependency picture
@@ -767,9 +782,10 @@ static int TWebPSetupEncode(TIFF *tif)
  * @brief Allocate full-strile WebP input staging and attach the output writer.
  * @ingroup libtiff_private_webp
  *
- * Attempts setup without checking status directly, computes
- * tile/truncated-strip extent, rejects dimensions above 16383 and replaces
- * the old staging allocation. Requires valid positive geometry and a
+ * Runs encoder setup when the state is not yet initialised for encoding and
+ * fails if it fails, computes the tile/truncated-strip extent with
+ * TWebPGetStrileDimensions(), rejects dimensions above 16383 and replaces the
+ * old staging allocation. Requires valid positive geometry and a
  * successful encoder configuration. Size is bounded below one GiB for at
  * most four samples. Sets picture width/height, writer and borrowed handle
  * context. Failure can discard the old staging buffer; no payload I/O or
@@ -779,7 +795,7 @@ static int TWebPSetupEncode(TIFF *tif)
  * and established contiguous eight-bit RGB/RGBA geometry; serialise
  * operations.
  * @param[in] s Unused sample-plane argument.
- * @return One after allocation/attachment, zero on dimension/allocation
+ * @return One after allocation/attachment, zero on setup/dimension/allocation
  * failure.
  */
 static int TWebPPreEncode(TIFF *tif, uint16_t s)

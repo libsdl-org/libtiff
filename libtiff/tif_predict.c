@@ -1532,8 +1532,9 @@ static int PredictorEncodeRow(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * @ingroup libtiff_private_predictor
  *
  * Allocates/copies input and validates divisibility by positive rowsize.
- * Transforms each row but currently ignores encodepfunc return values, then
- * calls saved encodetile for both strip and tile wrappers. Frees temporary
+ * Transforms each row, failing without calling the parent if any
+ * encodepfunc transform fails, then calls saved encodetile for both strip
+ * and tile wrappers. Frees temporary
  * storage on every ordinary exit. Caller bytes are preserved by this layer;
  * parent state/output can change on failure. No ownership transfer.
  *
@@ -1543,8 +1544,8 @@ static int PredictorEncodeRow(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * prediction.
  * @param[in] cc0 Positive complete-row input byte extent.
  * @param[in] s Sample plane passed unchanged to the parent codec.
- * @return Parent encoder status, or zero on allocation/extent rejection;
- * not an independent guarantee that each row transform succeeded.
+ * @return Parent encoder status, or zero on allocation/extent rejection or
+ * a failed row transform.
  */
 static int PredictorEncodeTile(TIFF *tif, uint8_t *bp0, tmsize_t cc0,
                                uint16_t s)

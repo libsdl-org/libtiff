@@ -16,8 +16,8 @@ samples; per-band NaN masks depend on LERC version. Encoding stages all input,
 checks the exact count at postencode, builds masks and optionally wraps the
 LERC blob in Deflate or ZSTD. Staging can be compacted or overwritten.
 
-Flush temporarily substitutes codec storage for tif_rawdata and restores that
-pointer, but rawcp can still refer into staging. Failure is not transactional.
+Flush temporarily substitutes codec storage and its size for tif_rawdata and
+tif_rawdatasize and restores both, but rawcp can still refer into staging. Failure is not transactional.
 Scalar controls and custom LERC_PARAMETERS have different variadic contracts,
 with some attempted values retained after rejection and some default setter
 statuses ignored. Cleanup frees staging/dependency objects without encoding

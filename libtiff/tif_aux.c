@@ -258,10 +258,11 @@ void *_TIFFCheckMalloc(TIFF *tif, tmsize_t nmemb, tmsize_t elem_size,
  * without freeing old allocations. Builds 2^BitsPerSample entries using
  * gamma 2.2 and allocates one or three identical arrays according to
  * colour-channel count. Rejects more than 24 bits. On partial allocation
- * failure frees all new arrays and leaves slots NULL. The directory owns
- * successful arrays and releases them in TIFFFreeDirectory(). Does not mark
- * tag presence. Caller adds the ordinary no-space diagnostic; allocation
- * policy may report separately.
+ * failure frees all new arrays and leaves slots NULL. Clears
+ * td_transferfunction_count on entry and records the curve length only once
+ * every curve is in place. The directory owns successful arrays and releases
+ * them in TIFFFreeDirectory(). Does not mark tag presence. Caller adds the
+ * ordinary no-space diagnostic; allocation policy may report separately.
  *
  * @param[in,out] tif Non-NULL live TIFF handle; accessed without internal
  * locking.

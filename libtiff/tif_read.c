@@ -1993,14 +1993,19 @@ static int TIFFStartTile(TIFF *tif, uint32_t tile)
  * @brief Check readable mode and expected image organisation.
  * @ingroup libtiff_private_image_transfers
  *
- * Only checks O_WRONLY rejection and whether tiles matches isTiled(). No
- * allocation, pixel/codec validation, file I/O, or ownership transfer;
- * errors dispatch diagnostics.
+ * Checks O_WRONLY rejection and whether tiles matches isTiled(). If a
+ * scanline write is pending (TIFF_BUF4WRITE), finishes it with
+ * TIFFFlushData() before a read can resize the raw buffer the encoder still
+ * points into, then clears TIFF_BUF4WRITE and forgets the current strip and
+ * tile so the next read reloads its strile and runs predecode. Flushing can
+ * encode and write data; otherwise no allocation, pixel/codec validation,
+ * file I/O, or ownership transfer. Errors dispatch diagnostics.
  *
- * @param[in] tif Non-NULL live handle whose mode and organisation are read;
- * serialise access externally.
+ * @param[in,out] tif Non-NULL live handle whose mode and organisation are
+ * read; serialise access externally.
  * @param[in] tiles Exactly zero for strips or one for tiles.
- * @return One for compatible mode/organisation, zero otherwise.
+ * @return One for compatible mode/organisation after any pending write is
+ * flushed; zero for incompatible mode/organisation or a failed flush.
  */
 
 static int TIFFCheckRead(TIFF *tif, int tiles)

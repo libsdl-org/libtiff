@@ -12,7 +12,7 @@ sets. These services are used across directory, codec, and image-I/O modules.
 | _TIFFmalloc(), _TIFFcalloc(), _TIFFrealloc() | Platform allocator; no TIFFOpenOptions limits | _TIFFfree() | Positive-size realloc failure preserves the old block; zero-size realloc follows the platform |
 | _TIFFmallocExt(), _TIFFcallocExt(), _TIFFreallocExt() | Matching handle's positive single/cumulative limits; private prefix when cumulatively tracked | _TIFFfreeExt() with the same handle/accounting configuration | Positive-size realloc failure preserves the old block and charge; nonpositive size frees it and returns NULL |
 | _TIFFCheckMalloc(), _TIFFCheckRealloc() | Positive checked element product, then handle-aware allocation | _TIFFfreeExt() with the matching handle | Invalid/overflowing product or allocation failure reports a diagnostic; even a rejected zero-count realloc preserves the old block |
-| Hash-set storage | Direct libc malloc/calloc, independent of handles and their limits | Container operations free buckets/nodes; optional disposer handles elements | A failed insertion calls the element disposer when configured |
+| Hash-set storage | Handle-aware allocation through the handle given to TIFFHashSetNew(), or uncounted when that handle is NULL | Container operations free buckets/nodes; optional disposer handles elements | A failed insertion calls the element disposer when configured |
 
 Allocation transfers ownership only on success, except for the explicit
 nonpositive-size release operation in _TIFFreallocExt() and the hash insertion
@@ -123,9 +123,9 @@ disposer:
 
 Do not reinsert the same owned pointer as its own replacement when the disposer
 frees it: disposal runs before the pointer is stored again. Lookup cannot
-distinguish a stored NULL pointer from absence. Immediate removal can fail before
-searching for a key if a shrink-table allocation fails; false therefore does not
-prove absence. A failed insertion can follow a successful rehash, so membership
+distinguish a stored NULL pointer from absence. Immediate removal tolerates a
+failed shrink-table allocation and still removes the element, so false means
+the key was absent. A failed insertion can follow a successful rehash, so membership
 is preserved while bucket layout/order can already have changed. Payload objects
 and existing nodes are not moved by rehash.
 

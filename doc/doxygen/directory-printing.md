@@ -12,16 +12,17 @@ Browse @ref libtiff_public_directory_printing and
 | Flag | Core effect | Qualification |
 | --- | --- | --- |
 | TIFFPRINT_NONE | Ordinary detail without optional core table expansion | Custom arrays, raw XML, and callback output can still be large |
-| TIFFPRINT_COLORMAP | Print all present palette rows | Three planes, 2^BitsPerSample entries each; requires valid pointers/extents |
-| TIFFPRINT_CURVES | Print present transfer-function rows | Up to three colour columns, 2^BitsPerSample entries; requires consistent channel counts/arrays |
+| TIFFPRINT_COLORMAP | Print all present palette rows | Three planes of the recorded ColorMap length each; requires valid pointers |
+| TIFFPRINT_CURVES | Print present transfer-function rows | Up to three colour columns of the recorded TransferFunction length; requires consistent channel counts/arrays |
 | TIFFPRINT_STRIPS | Print all logical strip/tile offsets and byte counts | Can allocate/load deferred metadata and change client I/O/cache state |
 | TIFFPRINT_JPEGQTABLES | No interpretation by the core formatter | Original bit mask is passed to the installed print callback |
 | TIFFPRINT_JPEGACTABLES, TIFFPRINT_JPEGDCTABLES | No interpretation by the core formatter | Both have value 0x200; they cannot independently select AC versus DC tables |
 
 Flags are combined with bitwise OR. They do not impose a total output-size
-limit. For expanded colour tables, a BitsPerSample value of 64 or more prints
-a safety message instead of shifting by that width. Smaller bit depths can
-still imply enormous output; this guard does not establish valid array capacity.
+limit. Expanded colour tables print the number of entries recorded when the
+table was set, not a length derived from the current BitsPerSample, so a later
+BitsPerSample change cannot make the formatter read past the arrays. Large
+tables can still produce enormous output.
 
 The output sequence is core fields, custom values in stored-list order, the
 optional TIFFPrintMethod callback, then optional strile rows. The callback

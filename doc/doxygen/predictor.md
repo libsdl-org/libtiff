@@ -21,8 +21,8 @@ alignment. Accumulation accepts unaligned wide samples through memcpy/byte
 helpers; wide differencing retains typed alignment requirements.
 
 The shared strip/tile wrappers currently call the saved tile method. The encode
-wrapper ignores each row transform's status before calling the parent encoder;
-its result therefore does not independently prove that every transform worked.
+wrapper checks each row transform's status and fails without calling the parent
+encoder if one fails.
 Swapping accumulation wrappers can change sample byte order before an inner
 extent rejection. No wrapper provides rollback of output, codec progress, or
 client I/O.

@@ -16,8 +16,10 @@ changes advertised metadata to unsigned eight-bit samples. Input and on-disk
 representation are therefore distinct.
 
 Decode supports several output conversions; encode implements only float,
-unsigned sixteen-bit and byte conversion. Encoder sizing/row traversal uses
-strip geometry and requires complete input rows. The current three-channel
+unsigned sixteen-bit and byte conversion. Encoder rows are tile-wide for a
+tiled image and image-wide otherwise; a partial row, or more rows than the
+tile or strip holds, is rejected before conversion. The encoder grows its code
+staging from the input actually supplied. The current three-channel
 ABGR comparison rejects ordinary positive expanded output requests despite
 the available packing helper. Decode can warn/truncate a partial final row
 and zero its remaining output while returning success.

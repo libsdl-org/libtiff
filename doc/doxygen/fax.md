@@ -10,8 +10,10 @@ are required, and signed decoder coordinate/count arithmetic must fit.
 
 Decoders return minus one on errors, which must not be interpreted as Boolean
 success. Recovery can warn about bad row lengths, missing EOL or exhausted
-input and mutate/fill partial rows. Group4 can accept early termination after
-at least one completed row. Recovery counters bound repeated corrupt-input
+input and mutate/fill partial rows. With a caller buffer, errors and accepted
+early termination zero the rows that are not decoded, so no stale memory is
+returned. Group4 can accept early termination after at least one completed
+row. Recovery counters bound repeated corrupt-input
 conditions. No general rollback or guarantee that every requested pixel is
 valid follows from a recovery status.
 

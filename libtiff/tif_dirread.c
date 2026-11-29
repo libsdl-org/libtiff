@@ -7506,15 +7506,21 @@ static bool equalFuncNumberToOffset(const void *elt1, const void *elt2)
     return offsetAndDirNumber1->dirNumber == offsetAndDirNumber2->dirNumber;
 }
 
-/*
- * Add a directory tracking entry to both directory maps.
- * tif_map_dir_offset_to_number owns the entry and frees it;
- * tif_map_dir_number_to_offset only borrows it. If the second insertion
- * fails, the entry is removed from the first map again, so that both maps
- * always hold the same entries.
- * Ownership of the entry passes to the maps in all cases: after a failure
- * the caller must neither use nor free it.
- * Returns true if the entry is in both maps, false otherwise.
+/**
+ * @brief Add a directory-tracking record to both directory maps.
+ * @ingroup libtiff_private_directory_navigation
+ *
+ * tif_map_dir_offset_to_number owns the record and releases it with
+ * _TIFFfreeExt(); tif_map_dir_number_to_offset only borrows it. If the second
+ * insertion fails, the record is removed from the first map again, so both
+ * maps always hold the same records. Each failure is reported through
+ * TIFFErrorExtR() under the _TIFFCheckDirNumberAndOffset module name.
+ *
+ * @param[in,out] tif Non-NULL handle whose two maps already exist.
+ * @param[in] entryPtr Record allocated with _TIFFmallocExt() for @p tif.
+ * Ownership passes to the maps in all cases: after a failure the record has
+ * been released and the caller must neither use nor free it.
+ * @return true if the record is in both maps, false otherwise.
  */
 static bool insertOffsetAndDirNumber(TIFF *tif,
                                      TIFFOffsetAndDirNumber *entryPtr)

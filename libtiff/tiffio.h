@@ -192,17 +192,18 @@ typedef void *thandle_t; /* client data handle */
  * @brief Include transfer-function curves in directory printing.
  * @ingroup libtiff_public_data
  *
- * Expands present transfer functions to 2^BitsPerSample rows with up to
- * three colour columns. Requires consistent array extents; it is not a
- * validation flag. See @ref directory_printing.
+ * Expands present transfer functions to as many rows as they were set
+ * with (2^BitsPerSample at that time), with up to three colour columns. It
+ * is not a validation flag. See @ref directory_printing.
  */
 #define TIFFPRINT_CURVES 0x2 /* color/gray response curves */
 /**
  * @brief Include palette entries in directory printing.
  * @ingroup libtiff_public_data
  *
- * Expands a present three-plane palette to 2^BitsPerSample rows. Requires
- * consistent plane extents; very large output remains possible. See @ref
+ * Expands a present three-plane palette to as many rows as it was set with
+ * (2^BitsPerSample at that time, or fewer after BitsPerSample is narrowed);
+ * very large output remains possible. See @ref
  * directory_printing.
  */
 #define TIFFPRINT_COLORMAP 0x4 /* colormap */
@@ -2715,8 +2716,10 @@ extern "C"
      * reloads its strile into the new buffer; with a codec that cannot seek
      * within a strile, scanline reading must then restart at the strile's
      * first row. Does not otherwise restart codec state. Allocation/policy
-     * failures dispatch diagnostics. No caller allocation ownership transfers
-     * merely by attaching bp.
+     * failures dispatch diagnostics. After a failed owned allocation the
+     * handle has no raw buffer and a zero capacity but keeps TIFF_MYBUFFER,
+     * so a later strip or tile read allocates its own buffer again. No caller
+     * allocation ownership transfers merely by attaching bp.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.
@@ -2739,7 +2742,9 @@ extern "C"
      * ownership. A non-NULL bp is borrowed: keep it live, writable, and large
      * enough until detached/handle cleanup; the library does not free it. NULL
      * requests matching Ext allocation owned/released by the handle. Never pass
-     * the old owned allocation back as bp: it is freed first. Replacement is
+     * the old owned allocation back as bp: it is freed first. A size other
+     * than minus one must be positive; any other value is diagnosed and
+     * rejected before the old buffer is touched. Replacement is otherwise
      * destructive, with no rollback on allocation failure. Minus one forces
      * owned allocation, ignoring bp, using a geometry estimate plus margin and
      * at least 8192 bytes. Initialises raw cursor/count and buffer-setup flag
@@ -2754,9 +2759,9 @@ extern "C"
      * allocation being released.
      * @param[in] size Buffer capacity in bytes, or minus one to allocate owned
      * storage sized from the current geometry (bp is then ignored).
-     * @return One when the buffer is attached or allocated; zero if allocating
-     * owned storage fails (including a nonpositive explicit size with bp
-     * NULL). Any previously owned buffer has already been freed.
+     * @return One when the buffer is attached or allocated; zero for an
+     * invalid size, with the old buffer kept, or if allocating owned storage
+     * fails, by which time any previously owned buffer has been freed.
      */
     extern int TIFFWriteBufferSetup(TIFF *tif, void *bp, tmsize_t size);
     /**

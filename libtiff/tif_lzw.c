@@ -1278,8 +1278,10 @@ static int LZWSetupEncode(TIFF *tif)
  * @brief Reset the LZW encoder dictionary bit cache and counters.
  * @ingroup libtiff_private_lzw
  *
- * Requires valid outer state, allocated hash table and raw output capacity
- * of at least five bytes plus usable payload room. If table is NULL it
+ * Requires valid outer state and an allocated hash table. A raw output
+ * buffer smaller than five bytes, the most LZWEncode() and LZWPostEncode()
+ * write after their room checks, is diagnosed and rejected. If table is
+ * NULL it
  * invokes setup but does not check its return before clearing the table;
  * caller must ensure setup succeeds. Resets code widths, checkpoint,
  * pending code and output limit. Does not emit payload directly; setup can
@@ -1289,8 +1291,8 @@ static int LZWSetupEncode(TIFF *tif)
  * cursors and matching geometry; serialise access.
  * @param[in] s Unused sample plane; predictor wrappers manage channel
  * stride.
- * @return One unconditionally after reset; not independent validation of
- * setup success.
+ * @return One after reset, zero for a raw buffer smaller than five bytes;
+ * not independent validation of setup success.
  */
 static int LZWPreEncode(TIFF *tif, uint16_t s)
 {

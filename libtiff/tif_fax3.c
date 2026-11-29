@@ -496,15 +496,20 @@ static int CheckReachedCounters(TIFF *tif, const char *module,
     return (0);
 }
 
-/*
- * Clear the part of the caller buffer that the decoder is not going to write,
- * so that a truncated or damaged strip does not make libtiff hand back
- * whatever that memory happened to contain.
+/**
+ * @brief Zero the part of the caller buffer the decoder will not write.
+ * @ingroup libtiff_private_fax
  *
- * has_buf is false when TIFFTAG_FAXFILLFUNC is used instead of an output
- * buffer, see the comment in TIFFReadEncodedStrip().  buf is then a bogus
- * pointer that the decode loop has advanced past NULL, so it cannot be
- * tested here.
+ * Keeps a truncated or damaged strip from handing back whatever the
+ * caller's memory happened to contain. Does nothing without a caller buffer:
+ * when a custom fill callback is used instead (see TIFFReadEncodedStrip()),
+ * buf is a bogus pointer that the decode loop has advanced past NULL, so
+ * the decoder records whether a buffer was supplied before it starts.
+ *
+ * @param[in] has_buf Nonzero if the caller supplied an output buffer.
+ * @param[out] buf Current output position; ignored when @p has_buf is zero.
+ * @param[in] occ Number of bytes remaining from @p buf to the end of the
+ * request.
  */
 static void Fax3ClearUnwritten(int has_buf, uint8_t *buf, tmsize_t occ)
 {
@@ -526,6 +531,12 @@ static void Fax3ClearUnwritten(int has_buf, uint8_t *buf, tmsize_t occ)
  * and earlier output. No direct allocation/client I/O or ownership
  * transfer; a custom filler has its own effects. Negative error status is
  * not a Boolean success result.
+ *
+ * With a caller buffer, a rejected request, counter limit or decoding error
+ * first zeroes the remaining output from the current row onwards, so rows
+ * that are not decoded never expose stale memory; a partial current row may
+ * then be filled on top. With a NULL buffer (custom fill callback) nothing
+ * is cleared.
  *
  * @param[in,out] tif Non-NULL live fax handle with matching geometry/state;
  * serialise operations.
@@ -610,6 +621,12 @@ RETRY_WITHOUT_EOL_1D:
  * filled current row and earlier output. No direct allocation/client I/O or
  * ownership transfer; a custom filler has its own effects. Negative error
  * status is not a Boolean success result.
+ *
+ * With a caller buffer, a rejected request, counter limit or decoding error
+ * first zeroes the remaining output from the current row onwards, so rows
+ * that are not decoded never expose stale memory; a partial current row may
+ * then be filled on top. With a NULL buffer (custom fill callback) nothing
+ * is cleared.
  *
  * @param[in,out] tif Non-NULL live fax handle with matching geometry/state;
  * serialise operations.
@@ -2285,6 +2302,13 @@ int TIFFInitCCITTFax3(TIFF *tif, int scheme)
  * allocation/client I/O or ownership transfer; a custom filler has its own
  * effects. Negative error status is not a Boolean success result.
  *
+ * With a caller buffer, a rejected request, counter limit or decoding error
+ * first zeroes the remaining output from the current row onwards, so rows
+ * that are not decoded never expose stale memory; a partial current row may
+ * then be filled on top. With a NULL buffer (custom fill callback) nothing
+ * is cleared. Accepted early termination clears the remaining rows the
+ * same way.
+ *
  * @param[in,out] tif Non-NULL live fax handle with matching geometry/state;
  * serialise operations.
  * @param[out] buf Borrowed decoded row storage of occ bytes, or NULL only
@@ -2520,6 +2544,12 @@ int TIFFInitCCITTFax4(TIFF *tif, int scheme)
  * can leave a partially filled current row and earlier output. No direct
  * allocation/client I/O or ownership transfer; a custom filler has its own
  * effects. Negative error status is not a Boolean success result.
+ *
+ * With a caller buffer, a rejected request, counter limit or decoding error
+ * first zeroes the remaining output from the current row onwards, so rows
+ * that are not decoded never expose stale memory; a partial current row may
+ * then be filled on top. With a NULL buffer (custom fill callback) nothing
+ * is cleared.
  *
  * @param[in,out] tif Non-NULL live fax handle with matching geometry/state;
  * serialise operations.

@@ -263,9 +263,10 @@ static int GetLercDataType(TIFF *tif)
  *
  * Computes tile/truncated-strip dimensions and row-interleaved sample
  * bytes, resets staging offset and reserves margin for secondary
- * compression. Requires all intermediate uint64_t products/sums, mask
- * uint32_t products and dependency size casts to be representable; the
- * final unsigned allocation check is not comprehensive overflow validation.
+ * compression. Rejects an uncompressed size above UINT_MAX before narrowing
+ * it. Requires all intermediate uint64_t products/sums, mask uint32_t
+ * products and dependency size casts to be representable; these checks are
+ * not comprehensive overflow validation.
  * Replaces owned uncompressed storage when growing and optionally grows
  * masks for alpha/NaN/per-band validity. Failure can release prior sample
  * storage and leave capacities/state changed, with the old mask allocation
@@ -1061,15 +1062,15 @@ static int LERCEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * detects floating NaNs; per-band NaN masks require supported LERC
  * versions. Can allocate multiband/compressed storage, mutate staging,
  * encode the selected version/error tolerance, then optionally compress
- * with Deflate/ZSTD. Temporarily replaces tif_rawdata during flush and
- * restores only that pointer afterward; rawcp can still refer into codec
- * staging until reset. Dependency/validation/I/O errors diagnose where
- * handled and can leave changed buffers, metadata or file bytes; no
- * rollback, IFD persistence or durability guarantee. Failure to allocate the
- * compressed or multiband staging buffer returns zero without a codec
- * diagnostic (only _TIFFmallocExt()'s memory-limit error, if a configured
- * limit was exceeded). Caller input had already been copied; no ownership
- * transfer.
+ * with Deflate/ZSTD. Temporarily replaces tif_rawdata and tif_rawdatasize
+ * with the codec buffer and its size during flush and restores both
+ * afterward; rawcp can still refer into codec staging until reset.
+ * Dependency/validation/I/O errors diagnose where handled and can leave changed
+ * buffers, metadata or file bytes; no rollback, IFD persistence or durability
+ * guarantee. Failure to allocate the compressed or multiband staging buffer
+ * returns zero without a codec diagnostic (only _TIFFmallocExt()'s memory-limit
+ * error, if a configured limit was exceeded). Caller input had already been
+ * copied; no ownership transfer.
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.

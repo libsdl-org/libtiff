@@ -415,8 +415,9 @@ static int setTransferFunction(TIFF *tif, va_list ap, uint32_t count)
  * Reads promoted count and a mutable uint16_t array. Converts Corel value
  * 999 to unassociated alpha in caller storage, even before a later element
  * might fail. If the change makes a previously single-channel
- * TransferFunction require three channels, warns, clears
- * FIELD_TRANSFERFUNCTION and frees td_transferfunction[0]. Replaces the owned
+ * TransferFunction require three channels, warns and cancels it: every
+ * curve is freed, the recorded length is cleared, and FIELD_TRANSFERFUNCTION
+ * is unset. Replaces the owned
  * sample-info copy destructively; copy allocation failure is not reflected in
  * the return value.
  *
@@ -564,7 +565,12 @@ static void removeCustomValue(TIFFDirectory *td, int i)
  * ownership, but ExtraSamples may repair a caller element in place.
  * Replacement copies the new value before releasing the old one, so input
  * may alias the stored value it replaces. Failure can discard old values or
- * alter codec/related tags; there is no rollback. A custom tag whose new
+ * alter codec/related tags; there is no rollback. A changed BitsPerSample
+ * shortens the recorded length of a set ColorMap when narrower, and
+ * otherwise cancels it with a warning; it always cancels a set
+ * TransferFunction with a warning. ColorMap and TransferFunction reject a
+ * NULL array before replacing anything, and report a copy failure after
+ * discarding the whole table. A custom tag whose new
  * value cannot be stored is removed from the directory, together with any
  * previous value, rather than left as an entry without a value. Some void
  * array-copy helpers lose data on allocation failure of a core tag without

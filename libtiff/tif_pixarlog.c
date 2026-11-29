@@ -829,8 +829,8 @@ typedef struct
     /** @brief Zlib stream whose internal allocation ends during cleanup. */
     z_stream stream;
     /**
-     * @brief Decode code-staging byte capacity; encoder does not populate this
-     * member.
+     * @brief Byte capacity of tbuf; set by decode setup and grown on demand by
+     * the encoder.
      */
     tmsize_t tbuf_size;
     /** @brief Owned Ext aligned uint16_t code staging, released by cleanup. */
@@ -1520,18 +1520,16 @@ static int PixarLogDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
  * @brief Allocate PixarLog code staging and initialise zlib deflation.
  * @ingroup libtiff_private_pixarlog
  *
- * Requires fresh encoder state, valid positive stride, ImageWidth and
- * RowsPerStrip; sizing uses strip geometry even for a tiled handle.
- * Allocates a full-strip uint16_t buffer, guesses user format and calls
- * deflateInit at cached quality. Failure can retain staging and modified
- * state for cleanup; repeated setup can replace an unreleased buffer. Some
- * size/allocation failures are silent. No pixel I/O or caller ownership
- * transfer.
+ * Requires fresh encoder state. Sets the stride, guesses user format and
+ * calls deflateInit at cached quality. Does not allocate code staging:
+ * PixarLogEncode() sizes it from the data actually supplied, since
+ * RowsPerStrip may be unset or (uint32_t)-1 and a tiled image is not sized
+ * by strips. Failure can leave modified state for cleanup. No pixel I/O or
+ * caller ownership transfer.
  *
  * @param[in,out] tif Non-NULL live PixarLog handle with valid
  * state/geometry; serialise handle operations.
- * @return One after setup, zero on extent/allocation/format/dependency
- * failure.
+ * @return One after setup, zero on format/dependency failure.
  */
 static int PixarLogSetupEncode(TIFF *tif)
 {
@@ -1950,18 +1948,20 @@ static void horizontalDifference8(unsigned char *ip, tmsize_t n, int stride,
  * @brief Compand and difference complete input rows then deflate their codes.
  * @ingroup libtiff_private_pixarlog
  *
- * Requires successful setup/preencode, nonnegative complete ImageWidth-based
- * row input, and representable sample counts. Explicitly bounds total samples
- * by RowsPerStrip*row length but does not independently reject a partial final
- * row before full-row conversion. Only float, sixteen-bit unsigned and
- * eight-bit conversion cases are implemented. An unknown format is rejected
- * immediately; PIXARLOGDATAFMT_8BITABGR, 11BITLOG and 12BITPICIO are diagnosed
- * and rejected when the input holds at least one sample, while shorter input
- * with them skips conversion and calls deflate with no new input. Writes owned
- * tbuf, feeds bounded zlib input and flushes full raw buffers. Caller input
- * remains unchanged; float samples must be finite for companding casts.
- * Dependency/I/O failure can leave partial cache/file state; no rollback or
- * ownership transfer.
+ * Requires successful setup/preencode and representable sample counts. Rows
+ * are TileWidth samples wide for a tiled image and ImageWidth otherwise,
+ * times the stride. A partial final row, or more rows than TileLength or
+ * RowsPerStrip, is diagnosed and rejected before any conversion, so the
+ * converters never read past the input. Grows the owned tbuf as needed with
+ * _TIFFCheckRealloc(); an allocation failure keeps the old buffer. Only float,
+ * sixteen-bit unsigned and eight-bit conversion cases are implemented. An
+ * unknown format is rejected immediately; PIXARLOGDATAFMT_8BITABGR, 11BITLOG
+ * and 12BITPICIO are diagnosed and rejected when the input holds at least one
+ * sample, while shorter input with them skips conversion and calls deflate with
+ * no new input. Writes owned tbuf, feeds bounded zlib input and flushes full
+ * raw buffers. Caller input remains unchanged; float samples must be finite for
+ * companding casts. Dependency/I/O failure can leave partial cache/file state;
+ * no rollback or ownership transfer.
  *
  * @param[in,out] tif Non-NULL live PixarLog handle with valid
  * state/geometry; serialise handle operations. The float path reads the
@@ -1972,7 +1972,7 @@ static void horizontalDifference8(unsigned char *ip, tmsize_t n, int stride,
  * format.
  * @param[in] s Unused sample-plane argument.
  * @return One after input accepted, zero on detected
- * format/count/dependency/flush failure.
+ * format/count/allocation/dependency/flush failure.
  */
 static int PixarLogEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 {

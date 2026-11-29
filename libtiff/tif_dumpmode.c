@@ -109,7 +109,8 @@ static int DumpModeEncode(TIFF *tif, uint8_t *pp, tmsize_t cc, uint16_t s)
  * Checks available rawcc before copying, skips exact-pointer self-copy,
  * then advances rawcp and reduces rawcc. Requires nonnegative cc and
  * sufficient destination; nonidentical overlap is unsupported. Diagnoses
- * insufficient data without copying. No allocation, file I/O or ownership
+ * insufficient data without copying, zeroing the cc destination bytes
+ * instead. No allocation, file I/O or ownership
  * transfer.
  *
  * @param[in,out] tif Non-NULL live handle whose raw cursor and count are

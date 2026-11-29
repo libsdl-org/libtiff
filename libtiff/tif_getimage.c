@@ -1038,9 +1038,14 @@ static int checkColOffsetByteAligned(TIFFRGBAImage *img, const char *module,
  *
  * Computes placement/skews, validates byte-aligned column offsets,
  * allocates temporary decoded storage, reads striles, dispatches the
- * installed put callback, then optionally flips horizontally. Temporary
- * storage is released on normal completion and read-error exits; early
- * arithmetic rejection paths need not undo prior state. Requires selected
+ * installed put callback, then optionally flips horizontally. For
+ * subsampled YCbCr data that the codec does not upsample, the read offset
+ * within a tile is computed in whole subsampling blocks
+ * (horizontal*vertical luma samples plus two chroma samples per block), so
+ * cropped or offset reads stay within the decoded tile; zero subsampling is
+ * diagnosed and rejected. Temporary storage is released on normal completion
+ * and read-error exits; early arithmetic rejection paths need not undo prior
+ * state. Requires selected
  * callbacks and valid positive raster geometry. stoponerr zero can continue
  * after failed reads when storage exists, using partial or retained bytes.
  * Reader/codec state, raster and file position can change before failure;
@@ -1496,7 +1501,11 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
  * Computes placement/skews, rejecting a source row skew above INT32_MAX,
  * validates byte-aligned column offsets, allocates temporary decoded
  * storage, reads striles, dispatches the installed put
- * callback, then optionally flips horizontally. Temporary storage is released
+ * callback, then optionally flips horizontally. Zero horizontal or vertical
+ * YCbCr subsampling is diagnosed and rejected. For subsampled YCbCr data that
+ * the codec does not upsample, the read offset within a strip is computed in
+ * whole subsampling blocks, so cropped or offset reads stay within the
+ * decoded strip. Temporary storage is released
  * on normal completion and read-error exits, but the per-strip integer-overflow
  * rejection returns without releasing a buffer allocated in an earlier
  * iteration (it leaks). Requires selected callbacks and valid positive raster
@@ -4656,9 +4665,9 @@ static int setupMap(TIFFRGBAImage *img)
  * @brief Infer whether copied palette entries use eight or sixteen bits.
  * @ingroup libtiff_private_rgba
  *
- * Scans all three copied arrays for entries >=256. Requires 2^bitspersample
- * entries per array. No mutation, allocation, I/O, diagnostics or ownership
- * transfer.
+ * Scans all three copied arrays for entries >=256, using the recorded
+ * ColorMap length (td_colormap_count) with which they were copied. No mutation,
+ * allocation, I/O, diagnostics or ownership transfer.
  *
  * @param[in] img Non-NULL caller-owned RGBA state; only its copied colormap
  * arrays and bit depth are read.
@@ -4683,9 +4692,9 @@ static int checkcmap(TIFFRGBAImage *img)
  * @brief Reduce all copied palette entries to their high byte.
  * @ingroup libtiff_private_rgba
  *
- * Mutates reader-owned copied arrays in place; requires 2^bitspersample
- * entries each. No allocation, I/O, diagnostics, ownership change or error
- * status.
+ * Mutates reader-owned copied arrays in place, covering the recorded
+ * ColorMap length (td_colormap_count) with which they were copied. No
+ * allocation, I/O, diagnostics, ownership change or error status.
  *
  * @param[in,out] img Non-NULL caller-owned RGBA state; its borrowed handle
  * must remain live.

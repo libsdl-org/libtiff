@@ -272,18 +272,18 @@ extern "C"
      * @ingroup libtiff_private_hash
      *
      * May allocate a smaller bucket table before looking for the key, even
-     * if the key is absent. Rehash failure returns false before removal and
-     * preserves membership. Successful removal unlinks the node, calls the
-     * disposer if installed, recycles/frees the node, and decrements the
-     * count. Without a disposer, payload storage stays caller-owned. No
-     * direct diagnostic or ownership of an unmatched key is taken.
+     * if the key is absent. A failed shrink allocation keeps the current
+     * table and the removal proceeds, so a set sharing ownership of the
+     * element with another set is never left holding a disposed element.
+     * Successful removal unlinks the node, calls the disposer if installed,
+     * recycles/frees the node, and decrements the count. Without a disposer,
+     * payload storage stays caller-owned. No direct diagnostic or ownership
+     * of an unmatched key is taken.
      *
      * @param[in,out] set Non-NULL live set.
      * @param[in] elt Borrowed removal key; may alias a stored object that
      * disposal invalidates.
-     * @return true when removed; false when absent or when a preliminary
-     * shrink rehash allocation fails. These failure cases are not
-     * distinguished.
+     * @return true when removed; false when no stored element matches.
      */
     bool TIFFHashSetRemove(TIFFHashSet *set, const void *elt);
 

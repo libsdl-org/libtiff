@@ -562,7 +562,8 @@ void *TIFFHashSetLookup(TIFFHashSet *set, const void *elt)
  * @ingroup libtiff_private_hash
  *
  * Selects shrink handling before looking up the key. Immediate rehash
- * failure restores the capacity index and returns before removing anything.
+ * failure restores the capacity index and the removal continues with the
+ * current table, since rehashing is only an optimisation.
  * Deferred handling can change index/rehash state even when the key is
  * absent. A found node is unlinked, its payload is disposed if configured,
  * its node is returned to the cache, and nSize decreases. No direct
@@ -573,8 +574,7 @@ void *TIFFHashSetLookup(TIFFHashSet *set, const void *elt)
  * disposed element.
  * @param[in] bDeferRehash true to mark a possible shrink for later rather
  * than allocating now.
- * @return true when removed; false if absent or immediate shrink allocation
- * fails.
+ * @return true when removed; false if absent.
  */
 static bool TIFFHashSetRemoveInternal(TIFFHashSet *set, const void *elt,
                                       bool bDeferRehash)

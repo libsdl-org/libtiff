@@ -1124,24 +1124,22 @@ extern "C"
      * succeeds. A known index can be rebound to a new offset, removing the old
      * shared record first. Enforces TIFF_MAX_DIR_COUNT when adding a new pair.
      * Borrows the handle; no values or entry pointers are transferred to the
-     * caller. The offset map owns shared malloc-allocated records and the
-     * number map borrows them. Allocations use libc/hash storage rather than
-     * per-handle allocation limits. Failures are not transactional: maps can be
-     * only partly created/updated. Hash removal results are ignored, so
-     * allocation failures during removal cannot be inferred from this result
-     * and map consistency is not guaranteed on those paths. Creating either
-     * hash map unsuccessfully reports an error but returns one, allowing
-     * traversal without complete loop tracking. Other allocation/insertion
-     * failures return zero, sometimes without a direct diagnostic. Callers
-     * requiring recovery must discard/rebuild maps rather than assuming
-     * unchanged state.
+     * caller. The offset map owns shared records and the number map borrows
+     * them. The maps, their nodes and the records are allocated with the
+     * handle's Ext allocators, so they count against its memory limits. A new
+     * record is inserted into both maps or into neither: if the second
+     * insertion fails, the record is removed from the first map again.
+     * Rebinding is not transactional, since the old record is removed before
+     * the replacement is allocated. Failure to create either hash map, or any
+     * other allocation/insertion failure, returns zero, sometimes without a
+     * direct diagnostic. Callers requiring recovery must discard/rebuild maps
+     * rather than assuming unchanged state.
      *
      * @param[in,out] tif Non-NULL live handle; caller must serialise access.
      * @param[in] dirn Chain-relative zero-based index.
      * @param[in] diroff Nonzero IFD offset in bytes; zero means chain end.
-     * @return One for an accepted pair or map-creation exhaustion; zero for
-     * offset zero, loop/limit detection, or other detected allocation/insertion
-     * failure.
+     * @return One for an accepted pair; zero for offset zero, loop/limit
+     * detection, or detected allocation/insertion failure.
      */
     extern int _TIFFCheckDirNumberAndOffset(TIFF *tif, tdir_t dirn,
                                             uint64_t diroff);
@@ -1185,18 +1183,16 @@ extern "C"
      * Treats absence as success. With both matching entries, attempts removal
      * from the borrowing number map before removing/freeing the owning
      * offset-map entry. A missing number map when the offset entry exists
-     * reports an error. Individual hash removal results are ignored; shrink
-     * allocation can therefore fail while this function still returns one, and
-     * failed first removal can leave a dangling borrowed entry if the owning
-     * removal succeeds. If the number map exists without the expected key, the
-     * offset entry is left untouched and one is returned. Do not use success as
-     * proof of removal; recovery may require disposing/rebuilding both maps.
+     * reports an error. Hash removal tolerates a failed shrink allocation, so
+     * a matching entry is always removed from both maps. If the number map
+     * exists without the expected key, the offset entry is left untouched and
+     * one is returned, so success does not prove removal.
      * Does not change directory values/file contents or transfer ownership.
      *
      * @param[in,out] tif Non-NULL live handle; caller must serialise access.
      * @param[in] diroff Byte-offset key to remove; need not already be present.
      * @return Zero only for an existing offset entry with a missing number map;
-     * one otherwise, including ignored removal failures/inconsistent keys.
+     * one otherwise, including inconsistent keys.
      */
     extern int _TIFFRemoveEntryFromDirectoryListByOffset(TIFF *tif,
                                                          uint64_t diroff);

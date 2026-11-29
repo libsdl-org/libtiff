@@ -313,9 +313,10 @@ static void LuvRawFromRaw(LogLuvState *sp, uint8_t *op, tmsize_t n);
  * nonnegative pixel extent; a translation buffer shorter than the row is
  * diagnosed and rejected. Reconstructs staging from two run-length coded
  * byte planes, then copies encoded values or invokes tfunc. Compressed runs
- * are clipped to the requested pixel count. Short input diagnoses and
- * commits consumed raw cursors without clearing caller output; output
- * conversion is deferred until staging succeeds. State/tbuf/raw progress can
+ * are clipped to the requested pixel count. Short input diagnoses, commits
+ * consumed raw cursors and zeroes the occ caller bytes, as does a
+ * too-short translation buffer; output conversion is deferred until staging
+ * succeeds. State/tbuf/raw progress can
  * change on failure. No allocation, direct client I/O, shared-state access
  * or caller ownership transfer.
  *
@@ -416,9 +417,10 @@ static int LogL16Decode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
  * nonnegative pixel extent; a translation buffer shorter than the row is
  * diagnosed and rejected. Unpacks fixed three-byte pixels into staging
  * (there is no run coding), then copies raw values or invokes tfunc. Short
- * input diagnoses and commits consumed raw cursors without touching caller
- * output. State/tbuf/raw progress can change on failure. No allocation,
- * direct client I/O, shared-state access or caller ownership transfer.
+ * input diagnoses, commits consumed raw cursors and zeroes the occ caller
+ * bytes, as does a too-short translation buffer. State/tbuf/raw progress can
+ * change on failure. No allocation, direct client I/O, shared-state access or
+ * caller ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -493,11 +495,11 @@ static int LogLuvDecode24(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
  * nonnegative pixel extent; a translation buffer shorter than the row is
  * diagnosed and rejected. Reconstructs staging from four run-length coded
  * byte planes, then copies raw values or invokes tfunc. Compressed runs are
- * clipped to the requested pixel count. Short input diagnoses and commits
- * consumed raw cursors without clearing caller output; output conversion is
- * deferred until staging succeeds. State/tbuf/raw progress can change on
- * failure. No allocation, direct client I/O, shared-state access or caller
- * ownership transfer.
+ * clipped to the requested pixel count. Short input diagnoses, commits
+ * consumed raw cursors and zeroes the occ caller bytes, as does a too-short
+ * translation buffer; output conversion is deferred until staging succeeds.
+ * State/tbuf/raw progress can change on failure. No allocation, direct client
+ * I/O, shared-state access or caller ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -597,8 +599,10 @@ static int LogLuvDecode32(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
  * Queries the positive decoded scanline byte size, rejects fractional
  * requests and dispatches one row at a time. Requires nonnegative
  * complete-row extent and a selected callback. Continues for nonzero row
- * status; installed SGILog row decoders use zero/one. Earlier rows, raw
- * state and codec/file progress remain on failure. No result allocation or
+ * status; installed SGILog row decoders use zero/one. A zero row size or
+ * fractional request zeroes all cc caller bytes; a row failure zeroes the
+ * failed row and every later one. Earlier rows, raw state and codec/file
+ * progress remain on failure. No result allocation or
  * ownership transfer; row decoder effects apply.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
@@ -655,8 +659,10 @@ static int LogLuvDecodeStrip(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * Queries the positive decoded tile-row byte size, rejects fractional
  * requests and dispatches one row at a time. Requires nonnegative
  * complete-row extent and a selected callback. Continues for nonzero row
- * status; installed SGILog row decoders use zero/one. Earlier rows, raw
- * state and codec/file progress remain on failure. No result allocation or
+ * status; installed SGILog row decoders use zero/one. A zero row size or
+ * fractional request zeroes all cc caller bytes; a row failure zeroes the
+ * failed row and every later one. Earlier rows, raw state and codec/file
+ * progress remain on failure. No result allocation or
  * ownership transfer; row decoder effects apply.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
@@ -711,12 +717,13 @@ static int LogLuvDecodeTile(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * Requires successful setup, sample zero, positive pixel_size and complete
  * nonnegative pixel input; a translation buffer shorter than the row is
  * diagnosed and rejected. Copies native encoded/raw input or invokes tfunc,
- * then writes cached output and flushes as needed. Raw capacity must
- * accommodate the largest literal packet and code headroom (at least 130
- * bytes). Input remains caller-owned and unchanged; translation may mutate
- * shared dithering state, requiring cross-thread serialisation. Flush errors
- * diagnose where detected and can leave partial stream/file progress. No
- * rollback or ownership transfer.
+ * then writes cached output and flushes as needed through LogLuvReserve().
+ * Before each write, LogLuvFits() checks the space left in the raw buffer, so
+ * a buffer too small for a literal packet (up to 128 bytes) or run is
+ * diagnosed and rejected instead of overrun. Input remains caller-owned and
+ * unchanged; translation may mutate shared dithering state, requiring
+ * cross-thread serialisation. Flush errors diagnose where detected and can
+ * leave partial stream/file progress. No rollback or ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle and shared dithering operations.
@@ -837,8 +844,9 @@ static int LogL16Encode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * Requires successful setup, sample zero, positive pixel_size and complete
  * nonnegative pixel input; a translation buffer shorter than the row is
  * diagnosed and rejected. Copies native encoded/raw input or invokes tfunc,
- * then writes cached output and flushes as needed. Raw capacity must hold at
- * least three bytes after a flush. Input remains caller-owned and unchanged;
+ * then writes cached output and flushes as needed. A raw buffer that cannot
+ * hold three bytes after a flush is diagnosed and rejected instead of
+ * overrun. Input remains caller-owned and unchanged;
  * translation may mutate the shared _TIFFRand dithering state and lazily fill
  * the shared oog_encode table, requiring cross-thread serialisation. Flush
  * errors diagnose where detected and can leave partial stream/file progress. No
@@ -908,12 +916,13 @@ static int LogLuvEncode24(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * Requires successful setup, sample zero, positive pixel_size and complete
  * nonnegative pixel input; a translation buffer shorter than the row is
  * diagnosed and rejected. Copies native encoded/raw input or invokes tfunc,
- * then writes cached output and flushes as needed. Raw capacity must
- * accommodate the largest literal packet and code headroom (at least 130
- * bytes). Input remains caller-owned and unchanged; translation may mutate
- * shared dithering state, requiring cross-thread serialisation. Flush errors
- * diagnose where detected and can leave partial stream/file progress. No
- * rollback or ownership transfer.
+ * then writes cached output and flushes as needed through LogLuvReserve().
+ * Before each write, LogLuvFits() checks the space left in the raw buffer, so
+ * a buffer too small for a literal packet (up to 128 bytes) or run is
+ * diagnosed and rejected instead of overrun. Input remains caller-owned and
+ * unchanged; translation may mutate shared dithering state, requiring
+ * cross-thread serialisation. Flush errors diagnose where detected and can
+ * leave partial stream/file progress. No rollback or ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle and shared dithering operations.
@@ -2685,8 +2694,13 @@ notsupported:
  * If encoder_state is set, directly changes SamplesPerPixel to one for LogL
  * or three for LogLuv, BitsPerSample to sixteen and SampleFormat to signed.
  * This affects advertised directory representation regardless of user
- * format. Does not free state, flush payload, close the handle or return
- * status; no ownership transfer.
+ * format. When SamplesPerPixel or BitsPerSample actually changes, first
+ * frees and unsets ColorMap, TransferFunction (clearing their recorded
+ * lengths), SMinSampleValue and SMaxSampleValue, whose sizes depend on those
+ * values, so the directory writer cannot read past them. Direct assignment
+ * bypasses the TIFFSetField() checks that would refuse these changes once
+ * writing has begun. Does not free state, flush payload, close the handle or
+ * return status; no ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -2779,8 +2793,9 @@ static void LogLuvCleanup(TIFF *tif)
  * @ingroup libtiff_private_sgilog
  *
  * SGILOGDATAFMT consumes int and stores before validation; supported values
- * change depth/sample format through nested TIFFSetField calls whose
- * statuses are ignored, with RAW additionally setting SamplesPerPixel one.
+ * change depth/sample format through nested TIFFSetField calls, with RAW
+ * additionally setting SamplesPerPixel one. The first nested failure returns
+ * zero, leaving earlier nested changes and the stored format in place.
  * Recalculates tile/scanline caches. SGILOGENCODE consumes int and stores
  * before rejecting values other than NODITHER/RANDITHER. Failed assignments
  * can retain changed values/metadata; other tags delegate. No ownership

@@ -122,24 +122,28 @@ work and how to recover from their I/O implementation's failures.
 ## Private map ownership and failure paths
 
 _TIFFCheckDirNumberAndOffset() tracks a chain-relative index/offset relation.
-The offset-keyed hash map owns malloc-allocated records through free(); the
-index-keyed map borrows those same records. These allocations bypass the
-handle's Ext-allocation quotas. Keys must not change while stored. Both maps
+The offset-keyed hash map owns its records and releases them through
+_TIFFfreeExt(); the index-keyed map borrows those same records. The maps, their
+nodes and the records are all allocated with the handle's Ext allocators, so
+they count against its memory limits. Keys must not change while stored. Both maps
 are disposed by the existing _TIFFCleanupIFDOffsetAndNumberMaps() lifecycle
 helper; entry pointers become invalid.
 
 A repeated offset at a different index indicates a loop; the same pair is
 accepted. An existing index may be rebound to a new offset when an IFD moves.
-TIFF_MAX_DIR_COUNT limits new pairs. Registration is not transactional:
+TIFF_MAX_DIR_COUNT limits new pairs. A new record is added to both maps or to
+neither: when insertion into the index map fails, the record is removed from the
+offset map again, which releases it. Registration is still not fully
+transactional:
 
-- Failure to create either hash map reports an error but returns one, so
-  success does not prove that loop tracking was installed.
-- Record/insertion failures generally return zero, with partial map updates
-  possible; the replacement-record malloc failure has no direct diagnostic.
-- Hash removal results are ignored during rebinding/removal. A shrink
-  allocation can fail before removing a borrowing entry; subsequent successful
-  removal of its owning entry can leave a dangling record in the other map.
-  Do not assume the maps remain safe/consistent on these failure paths.
+- Failure to create either hash map reports an error and returns zero, so
+  success implies that loop tracking is installed.
+- Record/insertion failures return zero; the replacement-record allocation
+  failure has no direct diagnostic.
+- Rebinding removes the old record from both maps before allocating its
+  replacement, so a later failure leaves the index without any record.
+  Removal no longer fails on a shrink-table allocation, so it cannot leave a
+  dangling record in the borrowing map.
 
 _TIFFGetOffsetFromDirNumber() only looks in the existing index map. It neither
 allocates nor scans, and preserves its output on absence.

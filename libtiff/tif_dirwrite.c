@@ -595,6 +595,7 @@ int TIFFRewriteDirectory(TIFF *tif)
  * space, writes raw IFD bytes, and updates index/count/maps. Codec-range
  * tags whose field bit is set but whose value TIFFGetField() cannot fetch,
  * as when an earlier codec on this directory shared that bit, are skipped.
+ * A custom value whose field type has no writer reports an error and fails.
  * Appending a custom IFD fails if the end-of-file seek fails. Some arrays
  * are swapped in place. Final map-check errors are diagnosed but do not
  * change success. Completion frees/resets directory/codec storage;
@@ -3045,23 +3046,27 @@ static void EvaluateIFDdatasizeWrite(TIFF *tif, uint32_t count,
  * @brief Account for or emit Colormap tag data.
  * @ingroup libtiff_private_ifd_writing
  *
- * Writes the directory's three td_colormap planes, each of 2^BitsPerSample
- * entries, as one SHORT array of 3 * 2^BitsPerSample values. BitsPerSample of
- * 32 or more is reported as an error, as are size products that overflow. The
- * emission pass concatenates the planes into a temporary buffer, so td_colormap
- * is not modified. Sizing pass (dir NULL): adds any payload too large for the
- * entry to td_dirdatasize_write and increments *ndir. Emission pass: inserts
- * the entry in tag order and writes any out-of-line payload at tif_dataoff
- * through TIFFWriteDirectoryTagData(). A failed emission can leave dir shifted
- * and payload bytes written without incrementing *ndir; nothing is rolled back.
+ * Writes the directory's three td_colormap planes, each of td_colormap_count
+ * entries (the length they were installed with, not one derived from the
+ * current BitsPerSample), as one SHORT array of 3 * td_colormap_count values.
+ * A zero count warns, skips the tag, and returns one without incrementing
+ * *ndir, in either pass. Size products that overflow are reported as errors.
+ * The emission pass concatenates the planes into a temporary buffer, so
+ * td_colormap is not modified. Sizing pass (dir NULL): adds any payload too
+ * large for the entry to td_dirdatasize_write and increments *ndir. Emission
+ * pass: inserts the entry in tag order and writes any out-of-line payload at
+ * tif_dataoff through TIFFWriteDirectoryTagData(). A failed emission can leave
+ * dir shifted and payload bytes written without incrementing *ndir; nothing is
+ * rolled back.
  *
  * @param[in,out] tif Handle whose directory is being written.
  * @param[in,out] ndir Running entry count; incremented by one when the entry is
- * counted or inserted.
+ * counted or inserted, but not when the tag is skipped.
  * @param[in,out] dir NULL for the sizing pass, or the tag-sorted entry array
  * with room for one more entry after the first *ndir entries.
- * @return One on success; zero for BitsPerSample >= 32, a size overflow,
- * allocation failure, or a size or I/O error during emission.
+ * @return One on success or when the tag is skipped for a zero count; zero
+ * for a size overflow, allocation failure, or a size or I/O error during
+ * emission.
  */
 static int TIFFWriteDirectoryTagColormap(TIFF *tif, uint32_t *ndir,
                                          TIFFDirEntry *dir)
@@ -3116,12 +3121,13 @@ static int TIFFWriteDirectoryTagColormap(TIFF *tif, uint32_t *ndir,
  * @brief Account for or emit Transferfunction tag data.
  * @ingroup libtiff_private_ifd_writing
  *
- * Writes TransferFunction as one SHORT array of n * 2^BitsPerSample values,
- * where n is 3 if SamplesPerPixel - ExtraSamples > 1 and 1 otherwise; three
- * identical curves are written as one. If any of the n required
- * td_transferfunction curves is NULL, warns, skips the tag, and returns one
- * without incrementing *ndir, in either pass. BitsPerSample of 32 or more is
- * reported as an error. The emission pass concatenates the curves into a
+ * Writes TransferFunction as one SHORT array of n * td_transferfunction_count
+ * values, where n is 3 if SamplesPerPixel - ExtraSamples > 1 and 1 otherwise;
+ * three identical curves are written as one. The count is the length the
+ * curves were installed with, not one derived from the current BitsPerSample.
+ * If the count is zero or any of the n required td_transferfunction curves is
+ * NULL, warns, skips the tag, and returns one without incrementing *ndir, in
+ * either pass. The emission pass concatenates the curves into a
  * temporary buffer. Sizing pass (dir NULL): adds any payload too large for the
  * entry to td_dirdatasize_write and increments *ndir. Emission pass: inserts
  * the entry in tag order and writes any out-of-line payload at tif_dataoff
@@ -3133,8 +3139,8 @@ static int TIFFWriteDirectoryTagColormap(TIFF *tif, uint32_t *ndir,
  * counted or inserted, but not when the tag is skipped.
  * @param[in,out] dir NULL for the sizing pass, or the tag-sorted entry array
  * with room for one more entry after the first *ndir entries.
- * @return One on success or when the tag is skipped for missing curves; zero
- * for BitsPerSample >= 32, a size overflow, allocation failure, or a size or
+ * @return One on success or when the tag is skipped for a zero count or
+ * missing curves; zero for a size overflow, allocation failure, or a size or
  * I/O error during emission.
  */
 static int TIFFWriteDirectoryTagTransferfunction(TIFF *tif, uint32_t *ndir,
@@ -4318,8 +4324,8 @@ static void ToRationalEuclideanGCD(double value, int blnUseSignedRange,
  * without a diagnostic. Exact integers use denominator one; tiny positive
  * values use zero/UINT32_MAX. Otherwise compares two bounded GCD
  * approximations. No allocation/ownership transfer or handle state.
- * Internal range-invariant violations report globally and assert in debug
- * builds; diagnostics are not a caller-visible status result.
+ * Internal range-invariant violations report globally and produce
+ * maximum/zero; diagnostics are not a caller-visible status result.
  *
  * @param[in] value Scalar to encode, including documented
  * negative/NaN/overflow cases.
@@ -4416,8 +4422,8 @@ static void DoubleToRational(double value, uint32_t *num, uint32_t *denom)
  * integers use denominator one; tiny magnitudes use zero/INT32_MAX.
  * Otherwise selects the more accurate of two bounded GCD approximations. No
  * allocation/ownership transfer or handle state. Internal invariant
- * violations use global diagnostics and debug assertions; there is no
- * status result.
+ * violations use global diagnostics and produce INT32_MAX/zero carrying the
+ * value's sign; there is no status result.
  *
  * @param[in] value Non-NaN scalar; finite supported magnitudes or
  * documented infinity/overflow cases.
