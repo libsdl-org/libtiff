@@ -1865,7 +1865,7 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                         /* fast path for at least Cb and Cr */
                         for (nclump = clumps_per_line; nclump-- > 0;)
                         {
-                            outptr[0] = (uint8_t)*inptr++;
+                            outptr[0] = (TIFF_JSAMPLE)*inptr++;
                             outptr += samples_per_clump;
                         }
                     }
@@ -1877,7 +1877,7 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                         for (nclump = clumps_per_line; nclump-- > 0;)
                         {
                             for (xpos = 0; xpos < hsamp; xpos++)
-                                outptr[xpos] = (uint8_t)*inptr++;
+                                outptr[xpos] = (TIFF_JSAMPLE)*inptr++;
                             outptr += samples_per_clump;
                         }
                     }
@@ -2668,8 +2668,8 @@ static int JPEGPostEncode(TIFF *tif)
              ci < sp->cinfo.c.num_components; ci++, compptr++)
         {
             int vsamp = compptr->v_samp_factor;
-            tmsize_t row_width =
-                compptr->width_in_blocks * DCTSIZE * sizeof(JSAMPLE);
+            tmsize_t row_width = (tmsize_t)compptr->width_in_blocks * DCTSIZE *
+                                 (tmsize_t)sizeof(TIFF_JSAMPLE);
             for (ypos = sp->scancount * vsamp; ypos < DCTSIZE * vsamp; ypos++)
             {
                 _TIFFmemcpy((void *)sp->ds_buffer[ci][ypos],

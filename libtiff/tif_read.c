@@ -503,7 +503,7 @@ int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
         /* we are now poised at the beginning of the next row */
         tif->tif_dir.td_row = row + 1;
 
-        if (e)
+        if (e > 0)
             (*tif->tif_postdecode)(tif, (uint8_t *)buf,
                                    tif->tif_dir.td_scanlinesize);
     }
@@ -575,6 +575,11 @@ tmsize_t TIFFReadEncodedStrip(TIFF *tif, uint32_t strip, void *buf,
     tmsize_t stripsize;
     uint16_t plane;
 
+    if ((size < 0) && (size != (tmsize_t)(-1)))
+    {
+        TIFFErrorExtR(tif, module, "Invalid size %" TIFF_SSIZE_FORMAT, size);
+        return ((tmsize_t)(-1));
+    }
     stripsize = TIFFReadEncodedStripGetStripSize(tif, strip, &plane);
     if (stripsize == ((tmsize_t)(-1)))
         return ((tmsize_t)(-1));
@@ -779,6 +784,11 @@ tmsize_t TIFFReadRawStrip(TIFF *tif, uint32_t strip, void *buf, tmsize_t size)
     uint64_t bytecount64;
     tmsize_t bytecountm;
 
+    if ((size < 0) && (size != (tmsize_t)(-1)))
+    {
+        TIFFErrorExtR(tif, module, "Invalid size %" TIFF_SSIZE_FORMAT, size);
+        return ((tmsize_t)(-1));
+    }
     if (!TIFFCheckRead(tif, 0))
         return ((tmsize_t)(-1));
     if (strip >= td->td_nstrips)
@@ -1048,6 +1058,11 @@ tmsize_t TIFFReadEncodedTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
     TIFFDirectory *td = &tif->tif_dir;
     tmsize_t tilesize = tif->tif_dir.td_tilesize;
 
+    if ((size < 0) && (size != (tmsize_t)(-1)))
+    {
+        TIFFErrorExtR(tif, module, "Invalid size %" TIFF_SSIZE_FORMAT, size);
+        return ((tmsize_t)(-1));
+    }
     if (!TIFFCheckRead(tif, 1))
         return ((tmsize_t)(-1));
     if (tile >= td->td_nstrips)
@@ -1085,14 +1100,11 @@ tmsize_t TIFFReadEncodedTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
             memset(buf, 0, (size_t)size);
         return ((tmsize_t)(-1));
     }
-    else if ((*tif->tif_decodetile)(tif, (uint8_t *)buf, size,
-                                    (uint16_t)(tile / td->td_stripsperimage)))
-    {
-        (*tif->tif_postdecode)(tif, (uint8_t *)buf, size);
-        return (size);
-    }
-    else
+    if ((*tif->tif_decodetile)(tif, (uint8_t *)buf, size,
+                               (uint16_t)(tile / td->td_stripsperimage)) <= 0)
         return ((tmsize_t)(-1));
+    (*tif->tif_postdecode)(tif, (uint8_t *)buf, size);
+    return (size);
 }
 
 /* Variant of TIFFReadTile() that does
@@ -1202,13 +1214,10 @@ tmsize_t _TIFFReadEncodedTileAndAllocBuffer(TIFF *tif, uint32_t tile,
     else if (size_to_read > tilesize)
         size_to_read = tilesize;
     if ((*tif->tif_decodetile)(tif, (uint8_t *)*buf, size_to_read,
-                               (uint16_t)(tile / td->td_stripsperimage)))
-    {
-        (*tif->tif_postdecode)(tif, (uint8_t *)*buf, size_to_read);
-        return (size_to_read);
-    }
-    else
+                               (uint16_t)(tile / td->td_stripsperimage)) <= 0)
         return ((tmsize_t)(-1));
+    (*tif->tif_postdecode)(tif, (uint8_t *)*buf, size_to_read);
+    return (size_to_read);
 }
 
 static tmsize_t TIFFReadRawTile1(TIFF *tif, uint32_t tile, void *buf,
@@ -1284,6 +1293,11 @@ tmsize_t TIFFReadRawTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
     uint64_t bytecount64;
     tmsize_t bytecountm;
 
+    if ((size < 0) && (size != (tmsize_t)(-1)))
+    {
+        TIFFErrorExtR(tif, module, "Invalid size %" TIFF_SSIZE_FORMAT, size);
+        return ((tmsize_t)(-1));
+    }
     if (!TIFFCheckRead(tif, 1))
         return ((tmsize_t)(-1));
     if (tile >= td->td_nstrips)
@@ -1713,6 +1727,12 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
     tmsize_t old_rawdatasize = tif->tif_rawdatasize;
     void *old_rawdata = tif->tif_rawdata;
 
+    if (outsize < 0)
+    {
+        TIFFErrorExtR(tif, module, "Invalid output size %" TIFF_SSIZE_FORMAT,
+                      outsize);
+        return 0;
+    }
     if (tif->tif_mode == O_WRONLY)
     {
         TIFFErrorExtR(tif, tif->tif_name, "File not open for reading");
@@ -1723,6 +1743,11 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
         TIFFErrorExtR(tif, module,
                       "Compression scheme does not support access to raw "
                       "uncompressed data");
+        return 0;
+    }
+    if (insize <= 0)
+    {
+        TIFFErrorExtR(tif, module, "Invalid input buffer size");
         return 0;
     }
 
@@ -1748,9 +1773,9 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
             if (outbuf)
                 memset(outbuf, 0, (size_t)outsize);
         }
-        else if (!(*tif->tif_decodetile)(
+        else if ((*tif->tif_decodetile)(
                      tif, (uint8_t *)outbuf, outsize,
-                     (uint16_t)(strile / td->td_stripsperimage)))
+                     (uint16_t)(strile / td->td_stripsperimage)) <= 0)
         {
             ret = 0;
         }
@@ -1777,9 +1802,9 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
                 if (outbuf)
                     memset(outbuf, 0, (size_t)outsize);
             }
-            else if (!(*tif->tif_decodestrip)(
+            else if ((*tif->tif_decodestrip)(
                          tif, (uint8_t *)outbuf, outsize,
-                         (uint16_t)(strile / stripsperplane)))
+                         (uint16_t)(strile / stripsperplane)) <= 0)
             {
                 ret = 0;
             }
@@ -1802,6 +1827,16 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
     tif->tif_rawdata = (uint8_t *)old_rawdata;
     tif->tif_rawdataoff = 0;
     tif->tif_rawdataloaded = 0;
+
+    /*
+     * The decoder has just operated on caller-owned temporary input data.
+     * Do not leave pointers or strile state referring to that buffer after
+     * TIFFReadFromUserBuffer() returns.
+     */
+    tif->tif_rawcp = tif->tif_rawdata;
+    tif->tif_rawcc = 0;
+    td->td_curstrip = NOSTRIP;
+    td->td_curtile = NOTILE;
 
     return ret;
 }

@@ -44,11 +44,8 @@
 static void setByteArray(TIFF *tif, void **vpp, const void *vp, size_t nmemb,
                          size_t elem_size)
 {
-    if (*vpp)
-    {
-        _TIFFfreeExt(tif, *vpp);
-        *vpp = 0;
-    }
+    void *old = *vpp;
+    *vpp = NULL;
     if (vp)
     {
         tmsize_t bytes = _TIFFMultiplySSize(NULL, (tmsize_t)nmemb,
@@ -58,6 +55,8 @@ static void setByteArray(TIFF *tif, void **vpp, const void *vp, size_t nmemb,
         if (*vpp)
             _TIFFmemcpy(*vpp, vp, bytes);
     }
+    if (old)
+        _TIFFfreeExt(tif, old);
 }
 void _TIFFsetByteArray(void **vpp, const void *vp, uint32_t n)
 {
@@ -220,6 +219,18 @@ bad:
     return (0);
 }
 
+/*
+ * Remove the custom value at index i, whose value could not be set.
+ * Keeping it would leave an entry with a non-zero count and a NULL value,
+ * which the getters and the directory writer use as a valid field.
+ */
+static void removeCustomValue(TIFFDirectory *td, int i)
+{
+    for (; i < td->td_customValueCount - 1; i++)
+        td->td_customValues[i] = td->td_customValues[i + 1];
+    td->td_customValueCount--;
+}
+
 static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
 {
     static const char module[] = "_TIFFVSetField";
@@ -229,6 +240,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
     uint32_t v32, v;
     double dblval;
     char *s;
+    void *old_custom_value = NULL;
     const TIFFField *fip = TIFFFindField(tif, tag, TIFF_ANY);
     uint32_t standard_tag = tag;
     if (fip == NULL) /* cannot happen since OkToChangeTag() already checks it */
@@ -721,11 +733,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 if (td->td_customValues[iCustom].info->field_tag == tag)
                 {
                     tv = td->td_customValues + iCustom;
-                    if (tv->value != NULL)
-                    {
-                        _TIFFfreeExt(tif, tv->value);
-                        tv->value = NULL;
-                    }
+                    old_custom_value = tv->value;
+                    tv->value = NULL;
                     break;
                 }
             }
@@ -771,6 +780,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 status = 0;
                 TIFFErrorExtR(tif, module, "%s: Bad field type %u for \"%s\"",
                               tif->tif_name, fip->field_type, fip->field_name);
+                removeCustomValue(td, iCustom);
                 goto end;
             }
 
@@ -795,12 +805,19 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                       "%s: Too long string value for \"%s\". "
                                       "Maximum supported is 2147483647 bytes",
                                       tif->tif_name, fip->field_name);
+                        removeCustomValue(td, iCustom);
                         goto end;
                     }
                     ma = (uint32_t)len;
                 }
                 tv->count = (int)ma;
                 setByteArray(tif, &tv->value, mb, ma, 1);
+                if (!tv->value && ma != 0)
+                {
+                    removeCustomValue(td, iCustom);
+                    status = 0;
+                    goto end;
+                }
             }
             else
             {
@@ -834,6 +851,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                              "custom tag binary object");
                 if (!tv->value)
                 {
+                    removeCustomValue(td, iCustom);
                     status = 0;
                     goto end;
                 }
@@ -1046,6 +1064,11 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                     }
                 }
             }
+            if (old_custom_value)
+            {
+                _TIFFfreeExt(tif, old_custom_value);
+                old_custom_value = NULL;
+            }
         }
     }
     if (status)
@@ -1057,6 +1080,8 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
     }
 
 end:
+    if (old_custom_value)
+        _TIFFfreeExt(tif, old_custom_value);
     va_end(ap);
     return (status);
 badvalue:
@@ -1117,6 +1142,8 @@ badvalueifd8long8:
     {
         assert(0);
     }
+    if (old_custom_value)
+        _TIFFfreeExt(tif, old_custom_value);
     va_end(ap);
 }
     return (0);
@@ -1474,6 +1501,11 @@ static int _TIFFVGetField(TIFF *tif, uint32_t tag, va_list ap)
 
                 if (tv->info->field_tag != tag)
                     continue;
+
+                /* Without a count, the caller cannot tell that there is no
+                 * value. */
+                if (tv->value == NULL && !fip->field_passcount)
+                    break;
 
                 if (fip->field_passcount)
                 {
