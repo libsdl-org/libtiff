@@ -385,6 +385,12 @@ if(PIXARLOG_SUPPORT)
   list(APPEND simple_tests test_pixarlog_write)
 endif()
 
+add_executable(test_colormap_bitspersample ../placeholder.h)
+target_sources(test_colormap_bitspersample PRIVATE test_colormap_bitspersample.c)
+set_target_properties(test_colormap_bitspersample PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_colormap_bitspersample PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_colormap_bitspersample)
+
 add_executable(test_RGBAImage ../placeholder.h)
 target_sources(test_RGBAImage PRIVATE test_RGBAImage.c)
 set_target_properties(test_RGBAImage PROPERTIES LINKER_LANGUAGE CXX)

@@ -442,7 +442,7 @@ int TIFFRGBAImageBegin(TIFFRGBAImage *img, TIFF *tif, int stop,
             }
 
             /* copy the colormaps so we can modify them */
-            n_color = (uint32_t)(1U << img->bitspersample);
+            n_color = tif->tif_dir.td_colormap_count;
             img->redcmap = (uint16_t *)_TIFFmallocExt(
                 tif, (tmsize_t)(sizeof(uint16_t) * (size_t)n_color));
             img->greencmap = (uint16_t *)_TIFFmallocExt(
@@ -3164,7 +3164,9 @@ static int checkcmap(TIFFRGBAImage *img)
     uint16_t *r = img->redcmap;
     uint16_t *g = img->greencmap;
     uint16_t *b = img->bluecmap;
-    long n = 1L << img->bitspersample;
+    /* The three copies were made with td_colormap_count entries each in
+     * TIFFRGBAImageBegin(); that is how many there are to look at. */
+    uint32_t n = img->tif->tif_dir.td_colormap_count;
 
     while (n-- > 0)
         if (*r++ >= 256 || *g++ >= 256 || *b++ >= 256)
@@ -3177,9 +3179,9 @@ static void cvtcmap(TIFFRGBAImage *img)
     uint16_t *r = img->redcmap;
     uint16_t *g = img->greencmap;
     uint16_t *b = img->bluecmap;
-    long i;
+    uint32_t i;
 
-    for (i = (1L << img->bitspersample) - 1; i >= 0; i--)
+    for (i = img->tif->tif_dir.td_colormap_count; i-- > 0;)
     {
 #define CVT(x) ((uint16_t)((x) >> 8))
         r[i] = CVT(r[i]);

@@ -251,6 +251,16 @@ static int TIFFDefaultTransferFunction(TIFF *tif, TIFFDirectory *td)
     tmsize_t i, n, nbytes;
 
     tf[0] = tf[1] = tf[2] = 0;
+    /*
+     * The curves below are computed in place rather than copied from a
+     * caller array, so this is the one place outside setTransferFunction()
+     * in tif_dir.c that writes td_transferfunction_count.  It is kept in
+     * step with the allocation here: cleared before anything is allocated,
+     * and set only once every curve is in place.  FIELD_TRANSFERFUNCTION is
+     * deliberately not set - this is a default value, not a tag the caller
+     * supplied.
+     */
+    td->td_transferfunction_count = 0;
     // Do not try to generate a default TransferFunction beyond 24 bits.
     // This otherwise leads to insane amounts, resulting in denial of service
     // See https://github.com/OSGeo/gdal/issues/10875
@@ -280,6 +290,7 @@ static int TIFFDefaultTransferFunction(TIFF *tif, TIFFDirectory *td)
             goto bad;
         _TIFFmemcpy(tf[2], tf[0], nbytes);
     }
+    td->td_transferfunction_count = (uint32_t)n;
     return 1;
 
 bad:
