@@ -111,7 +111,7 @@ WEBP_DEPENDENT_CHECK_PROG=
 endif
 
 if HAVE_PIXARLOG
-PIXARLOG_DEPENDENT_CHECK_PROG=test_pixarlog_write
+PIXARLOG_DEPENDENT_CHECK_PROG=test_pixarlog_write test_pixarlog_stale_tags
 else
 PIXARLOG_DEPENDENT_CHECK_PROG=
 endif
@@ -416,6 +416,9 @@ test_clear_unwritten_buffer_LDADD = $(LIBTIFF)
 
 test_pixarlog_write_SOURCES = test_pixarlog_write.c
 test_pixarlog_write_LDADD = $(LIBTIFF)
+
+test_pixarlog_stale_tags_SOURCES = test_pixarlog_stale_tags.c
+test_pixarlog_stale_tags_LDADD = $(LIBTIFF)
 
 test_logluv_stale_tags_SOURCES = test_logluv_stale_tags.c
 test_logluv_stale_tags_LDADD = $(LIBTIFF)

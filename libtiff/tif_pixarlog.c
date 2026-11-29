@@ -1670,12 +1670,31 @@ static void PixarLogClose(TIFF *tif)
     {
         /* We test the state to avoid an issue such as in
          * http://bugzilla.maptools.org/show_bug.cgi?id=2604
-         * What appends in that case is that the bitspersample is 1 and
-         * a TransferFunction is set. The size of the TransferFunction
-         * depends on 1<<bitspersample. So if we increase it, an access
-         * out of the buffer will happen at directory flushing.
-         * Another option would be to clear those targs.
+         * The directory writer emits ColorMap and TransferFunction with
+         * the counts recorded when they were set, which follow the
+         * application's BitsPerSample.  Once we force BitsPerSample to 8,
+         * those counts no longer match it and the tags would be written
+         * with the wrong size, so cancel them.  We must use direct
+         * assignment here (not TIFFSetField) because OkToChangeTag()
+         * blocks BitsPerSample changes after TIFF_BEENWRITING is set.
+         * See LogLuvClose for the same class of issue.
          */
+        if (td->td_bitspersample != 8 &&
+            (TIFFFieldSet(tif, FIELD_COLORMAP) ||
+             TIFFFieldSet(tif, FIELD_TRANSFERFUNCTION)))
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                _TIFFfreeExt(tif, td->td_colormap[i]);
+                td->td_colormap[i] = NULL;
+                _TIFFfreeExt(tif, td->td_transferfunction[i]);
+                td->td_transferfunction[i] = NULL;
+            }
+            td->td_colormap_count = 0;
+            td->td_transferfunction_count = 0;
+            TIFFClrFieldBit(tif, FIELD_COLORMAP);
+            TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
+        }
         td->td_bitspersample = 8;
         td->td_sampleformat = SAMPLEFORMAT_UINT;
     }

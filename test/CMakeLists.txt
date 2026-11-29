@@ -395,6 +395,12 @@ if(PIXARLOG_SUPPORT)
   set_target_properties(test_pixarlog_write PROPERTIES LINKER_LANGUAGE CXX)
   target_link_libraries(test_pixarlog_write PRIVATE tiff tiff_port)
   list(APPEND simple_tests test_pixarlog_write)
+
+  add_executable(test_pixarlog_stale_tags ../placeholder.h)
+  target_sources(test_pixarlog_stale_tags PRIVATE test_pixarlog_stale_tags.c)
+  set_target_properties(test_pixarlog_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_pixarlog_stale_tags PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_pixarlog_stale_tags)
 endif()
 
 add_executable(test_colormap_bitspersample ../placeholder.h)
@@ -662,6 +668,10 @@ endforeach()
 # the test's message instead.
 set_tests_properties(test_packbits_small_write_buffer PROPERTIES
   SKIP_REGULAR_EXPRESSION "PackBits compression support is not configured: skipped")
+if(PIXARLOG_SUPPORT)
+  set_tests_properties(test_pixarlog_stale_tags PROPERTIES
+    SKIP_REGULAR_EXPRESSION "PixarLog compression support is not configured: skipped")
+endif()
 
 if(tiff-tools)
   # PPM
