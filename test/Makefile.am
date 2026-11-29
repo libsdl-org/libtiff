@@ -87,6 +87,12 @@ else
 JPEG12_DEPENDENT_CHECK_PROG=
 endif
 
+if HAVE_LZW
+LZW_DEPENDENT_CHECK_PROG=test_predictor_encode_tile_failure
+else
+LZW_DEPENDENT_CHECK_PROG=
+endif
+
 JBIG_DEPENDENT_TESTSCRIPTS=\
 	tiffcp-lzw-single-strip-jbig.sh
 
@@ -99,13 +105,19 @@ JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN=
 endif
 
 if HAVE_WEBP
-WEBP_DEPENDENT_CHECK_PROG=test_webp_write
+WEBP_DEPENDENT_CHECK_PROG=test_webp_write test_webp_separate
 else
 WEBP_DEPENDENT_CHECK_PROG=
 endif
 
+if HAVE_PIXARLOG
+PIXARLOG_DEPENDENT_CHECK_PROG=test_pixarlog_write
+else
+PIXARLOG_DEPENDENT_CHECK_PROG=
+endif
+
 if BUILD_STATIC
-STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_overflow_ext
+STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_overflow_ext test_hash_set
 endif
 
 # Executable programs which need to be built in order to support tests
@@ -113,7 +125,7 @@ if TIFF_TESTS
 check_PROGRAMS = \
 	read_from_user_buffer ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_user_buffer_decode_failure test_read_buffer_setup \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
-	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_tile_index_overflow test_RGBAImage testtypes test_signed_tags test_setbytearray_uaf thunder_decode test_allocfail_set_field test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_tile_index_overflow test_logluv_stale_tags test_RGBAImage test_clear_unwritten_buffer testtypes test_signed_tags test_setbytearray_uaf test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_colormap_bitspersample test_write_buffer_size test_dirwrite_asserts test_mixed_read_write $(LZW_DEPENDENT_CHECK_PROG) test_allocfail_set_field test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # Test scripts to execute
@@ -298,6 +310,9 @@ test_jpeg12_write_SOURCES = test_jpeg12_write.c
 test_jpeg12_write_LDADD = $(LIBTIFF)
 test_jpeg12_raw_read_SOURCES = test_jpeg12_raw_read.c
 test_jpeg12_raw_read_LDADD = $(LIBTIFF)
+
+test_webp_separate_SOURCES = test_webp_separate.c
+test_webp_separate_LDADD = $(LIBTIFF)
 custom_dir_SOURCES = custom_dir.c
 custom_dir_LDADD = $(LIBTIFF)
 thunder_decode_SOURCES = thunder_decode.c
@@ -307,7 +322,14 @@ test_read_buffer_setup_LDADD = $(LIBTIFF)
 test_negative_size_args_SOURCES = test_negative_size_args.c
 test_negative_size_args_LDADD = $(LIBTIFF)
 
+test_write_buffer_size_SOURCES = test_write_buffer_size.c
+test_write_buffer_size_LDADD = $(LIBTIFF)
+
 if BUILD_STATIC
+test_hash_set_SOURCES = test_hash_set.c
+test_hash_set_LDADD = $(LIBTIFF)
+test_hash_set_LDFLAGS = -static
+
 rational_precision2double_SOURCES = rational_precision2double.c
 rational_precision2double_LDADD = $(LIBTIFF)
 rational_precision2double_LDFLAGS = -static
@@ -326,6 +348,8 @@ endif
 
 custom_dir_EXIF_231_SOURCES = custom_dir_EXIF_231.c
 custom_dir_EXIF_231_LDADD = $(LIBTIFF)
+test_dirwrite_asserts_SOURCES = test_dirwrite_asserts.c
+test_dirwrite_asserts_LDADD = $(LIBTIFF)
 defer_strile_loading_SOURCES = defer_strile_loading.c
 defer_strile_loading_LDADD = $(LIBTIFF)
 defer_strile_writing_SOURCES = defer_strile_writing.c
@@ -334,8 +358,14 @@ test_directory_SOURCES = test_directory.c
 test_directory_LDADD = $(LIBTIFF)
 test_IFD_enlargement_SOURCES = test_IFD_enlargement.c
 test_IFD_enlargement_LDADD = $(LIBTIFF)
+test_colormap_bitspersample_SOURCES = test_colormap_bitspersample.c
+test_colormap_bitspersample_LDADD = $(LIBTIFF)
 test_open_options_SOURCES = test_open_options.c
 test_open_options_LDADD = $(LIBTIFF)
+if HAVE_LZW
+test_predictor_encode_tile_failure_SOURCES = test_predictor_encode_tile_failure.c
+test_predictor_encode_tile_failure_LDADD = $(LIBTIFF)
+endif
 test_append_to_strip_SOURCES = test_append_to_strip.c
 test_append_to_strip_LDADD = $(LIBTIFF)
 test_deflate_extra_data_SOURCES = test_deflate_extra_data.c
@@ -354,6 +384,12 @@ test_jpeg_upsampled_dir_switch_SOURCES = test_jpeg_upsampled_dir_switch.c
 test_jpeg_upsampled_dir_switch_LDADD = $(LIBTIFF)
 test_allocfail_set_field_SOURCES = test_allocfail_set_field.c
 test_allocfail_set_field_LDADD = $(LIBTIFF)
+
+test_mixed_read_write_SOURCES = test_mixed_read_write.c
+test_mixed_read_write_LDADD = $(LIBTIFF)
+
+test_sgilog_small_write_buffer_SOURCES = test_sgilog_small_write_buffer.c
+test_sgilog_small_write_buffer_LDADD = $(LIBTIFF)
 test_ifd_loop_detection_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
 test_ifd_loop_detection_SOURCES = test_ifd_loop_detection.c
 test_ifd_loop_detection_LDADD = $(LIBTIFF)
@@ -368,6 +404,21 @@ test_webp_write_SOURCES = test_webp_write.c
 test_webp_write_LDADD = $(LIBTIFF)
 test_setbytearray_uaf_SOURCES = test_setbytearray_uaf.c
 test_setbytearray_uaf_LDADD = $(LIBTIFF)
+test_ycbcr_tile_crop_SOURCES = test_ycbcr_tile_crop.c
+test_ycbcr_tile_crop_LDADD = $(LIBTIFF)
+
+test_ycbcr_strip_crop_SOURCES = test_ycbcr_strip_crop.c
+test_ycbcr_strip_crop_LDADD = $(LIBTIFF)
+
+test_clear_unwritten_buffer_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
+test_clear_unwritten_buffer_SOURCES = test_clear_unwritten_buffer.c
+test_clear_unwritten_buffer_LDADD = $(LIBTIFF)
+
+test_pixarlog_write_SOURCES = test_pixarlog_write.c
+test_pixarlog_write_LDADD = $(LIBTIFF)
+
+test_logluv_stale_tags_SOURCES = test_logluv_stale_tags.c
+test_logluv_stale_tags_LDADD = $(LIBTIFF)
 
 AM_CPPFLAGS = -I$(top_srcdir)/libtiff
 

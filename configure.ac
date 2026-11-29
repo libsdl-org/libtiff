@@ -217,6 +217,29 @@ if test "$enable_deprecated" = "yes"; then
 fi
 
 dnl ---------------------------------------------------------------------------
+dnl Optional counted_by annotations
+dnl ---------------------------------------------------------------------------
+
+AC_ARG_ENABLE([counted-by],
+  AS_HELP_STRING([--enable-counted-by],
+      [enable counted_by annotations; needs Clang support (default is disabled)]),
+      [enable_counted_by=$enableval], [enable_counted_by=no])
+
+if test "$enable_counted_by" = "yes"; then
+  CFLAGS="$CFLAGS -fexperimental-late-parse-attributes"
+  AC_MSG_CHECKING([for counted_by_or_null with -fexperimental-late-parse-attributes])
+  AC_COMPILE_IFELSE([AC_LANG_PROGRAM(
+      [[struct s { int *p __attribute__((counted_by_or_null(n))); int n; };]],
+      [[struct s v = {0, 0}; return v.n;]])],
+    [AC_MSG_RESULT([yes])],
+    [AC_MSG_RESULT([no])
+     AC_MSG_ERROR([--enable-counted-by requires a C compiler that supports -fexperimental-late-parse-attributes and the counted_by_or_null attribute (for example LLVM Clang 21 or AppleClang 17)])])
+  CPPFLAGS="-DTIFF_ENABLE_COUNTED_BY $CPPFLAGS"
+  # CFLAGS is restored from SAVED_CFLAGS at the end; keep the flag there too.
+  SAVED_CFLAGS="$SAVED_CFLAGS -fexperimental-late-parse-attributes"
+fi
+
+dnl ---------------------------------------------------------------------------
 dnl Compute sized types for current CPU and compiler options
 dnl ---------------------------------------------------------------------------
 
@@ -545,6 +568,8 @@ if test "$HAVE_ZLIB" = "yes" -a "$HAVE_PIXARLOG" = "yes" ; then
 else
   HAVE_PIXARLOG=no
 fi
+
+AM_CONDITIONAL(HAVE_PIXARLOG, test "$HAVE_PIXARLOG" = 'yes')
 
 dnl ---------------------------------------------------------------------------
 dnl Check for JPEG.
@@ -1239,6 +1264,7 @@ LOC_MSG([  Build tests:                        ${TIFF_TESTS}])
 LOC_MSG([  Build contrib:                      ${TIFF_CONTRIB}])
 LOC_MSG([  Build docs:                         ${TIFF_DOCS}])
 LOC_MSG([  Build deprecated features:          ${enable_deprecated}])
+LOC_MSG([  Enable counted_by annotations:      ${enable_counted_by}])
 LOC_MSG([  Enable runtime linker paths:        ${HAVE_RPATH}])
 LOC_MSG([  Enable linker symbol versioning:    ${have_ld_version_script}])
 LOC_MSG([  Support Microsoft Document Imaging: ${HAVE_MDI}])

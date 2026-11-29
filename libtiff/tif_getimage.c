@@ -442,7 +442,7 @@ int TIFFRGBAImageBegin(TIFFRGBAImage *img, TIFF *tif, int stop,
             }
 
             /* copy the colormaps so we can modify them */
-            n_color = (uint32_t)(1U << img->bitspersample);
+            n_color = tif->tif_dir.td_colormap_count;
             img->redcmap = (uint16_t *)_TIFFmallocExt(
                 tif, (tmsize_t)(sizeof(uint16_t) * (size_t)n_color));
             img->greencmap = (uint16_t *)_TIFFmallocExt(
@@ -974,6 +974,31 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                                        img->samplesperpixel *
                                        img->bitspersample))
         return 0;
+
+    /* Determine if YCbCr subsampling requires block-aware pos calculation. */
+    int ycbcr_subsampled = 0;
+    uint16_t ycbcr_ss_h = 1, ycbcr_ss_v = 1;
+    uint32_t ycbcr_bpr = 0; /* blocks per tile row */
+    uint32_t ycbcr_bsz = 0; /* bytes per block */
+    if (img->photometric == PHOTOMETRIC_YCBCR && !isUpSampled(tif))
+    {
+        TIFFGetFieldDefaulted(tif, TIFFTAG_YCBCRSUBSAMPLING, &ycbcr_ss_h,
+                              &ycbcr_ss_v);
+        if (ycbcr_ss_h == 0 || ycbcr_ss_v == 0)
+        {
+            TIFFErrorExtR(tif, TIFFFileName(tif),
+                          "Invalid YCbCr subsampling (%d, %d)", (int)ycbcr_ss_h,
+                          (int)ycbcr_ss_v);
+            return 0;
+        }
+        if (ycbcr_ss_h > 1 || ycbcr_ss_v > 1)
+        {
+            ycbcr_subsampled = 1;
+            ycbcr_bpr = TIFFhowmany_32(tw, ycbcr_ss_h);
+            ycbcr_bsz = (uint32_t)ycbcr_ss_h * ycbcr_ss_v + 2;
+        }
+    }
+
     for (row = 0; ret != 0 && row < hcpy; row += nrow)
     {
         rowstoread = th - ((uint32_t)row + (uint32_t)img->row_offset) % th;
@@ -995,11 +1020,22 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 ret = 0;
                 break;
             }
-            pos = (((uint32_t)row + (uint32_t)img->row_offset) % th) *
-                      TIFFTileRowSize(tif) +
-                  (((tmsize_t)fromskew * img->samplesperpixel *
-                    img->bitspersample) /
-                   8);
+            if (ycbcr_subsampled)
+            {
+                uint32_t rit =
+                    ((uint32_t)row + (uint32_t)img->row_offset) % th;
+                pos = (tmsize_t)(rit / ycbcr_ss_v) * ycbcr_bpr * ycbcr_bsz +
+                      (tmsize_t)(fromskew / ycbcr_ss_h) * ycbcr_bsz;
+            }
+            else
+            {
+                pos =
+                    (((uint32_t)row + (uint32_t)img->row_offset) % th) *
+                        TIFFTileRowSize(tif) +
+                    (((tmsize_t)fromskew * img->samplesperpixel *
+                      img->bitspersample) /
+                     8);
+            }
             if (tocol + this_tw > wcpy)
             {
                 /*
@@ -1124,12 +1160,6 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         default:
             colorchannels = 3;
             break;
-    }
-
-    if (tw == 0 || th == 0)
-    {
-        TIFFErrorExtR(tif, TIFFFileName(tif), "tile width or height is zero");
-        return 0;
     }
 
     /*
@@ -1302,6 +1332,9 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
     int32_t fromskew, toskew;
     int ret = 1, flip;
     tmsize_t maxstripsize;
+    int ycbcr_subsampled = 0;
+    uint32_t ycbcr_bpr = 0; /* blocks per strip row */
+    uint32_t ycbcr_bsz = 0; /* bytes per block */
 
     uint32_t wcpy;            /* samples to copy in raster width direction */
     uint32_t hcpy;            /* lines to copy in raster height direction */
@@ -1323,11 +1356,18 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
 
     TIFFGetFieldDefaulted(tif, TIFFTAG_YCBCRSUBSAMPLING, &subsamplinghor,
                           &subsamplingver);
-    if (subsamplingver == 0)
+    if (subsamplinghor == 0 || subsamplingver == 0)
     {
         TIFFErrorExtR(tif, TIFFFileName(tif),
-                      "Invalid vertical YCbCr subsampling");
+                      "Invalid YCbCr subsampling");
         return 0;
+    }
+    if (img->photometric == PHOTOMETRIC_YCBCR && !isUpSampled(tif) &&
+        (subsamplinghor > 1 || subsamplingver > 1))
+    {
+        ycbcr_subsampled = 1;
+        ycbcr_bpr = TIFFhowmany_32(img->width, subsamplinghor);
+        ycbcr_bsz = (uint32_t)subsamplinghor * subsamplingver + 2;
     }
 
     maxstripsize = TIFFStripSize(tif);
@@ -1387,12 +1427,30 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             break;
         }
         /* pos = read offset into strip-buffer where to start reading. */
-        pos = (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) %
-                         rowsperstrip) *
-                  scanline +
-              (((tmsize_t)img->col_offset * img->samplesperpixel *
-                img->bitspersample) /
-               8);
+        if (ycbcr_subsampled)
+        {
+            uint32_t row_in_strip =
+                (uint32_t)((int32_t)row + img->row_offset) % rowsperstrip;
+            tmsize_t row_byte_offset =
+                (tmsize_t)(row_in_strip / subsamplingver) * ycbcr_bpr *
+                ycbcr_bsz;
+            tmsize_t col_byte_offset =
+                (img->col_offset != 0)
+                    ? (tmsize_t)((uint32_t)img->col_offset / subsamplinghor) *
+                          ycbcr_bsz
+                    : 0;
+            pos = row_byte_offset + col_byte_offset;
+        }
+        else
+        {
+            pos =
+                (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) %
+                           rowsperstrip) *
+                    scanline +
+                (((tmsize_t)img->col_offset * img->samplesperpixel *
+                  img->bitspersample) /
+                 8);
+        }
         /* roffset = offset into raster, where to write. */
         tmsize_t roffset = (tmsize_t)y * rwidth;
         (*put)(img, p_raster_start + roffset, 0, y, wcpy, nrow, fromskew,
@@ -3106,7 +3164,9 @@ static int checkcmap(TIFFRGBAImage *img)
     uint16_t *r = img->redcmap;
     uint16_t *g = img->greencmap;
     uint16_t *b = img->bluecmap;
-    long n = 1L << img->bitspersample;
+    /* The three copies were made with td_colormap_count entries each in
+     * TIFFRGBAImageBegin(); that is how many there are to look at. */
+    uint32_t n = img->tif->tif_dir.td_colormap_count;
 
     while (n-- > 0)
         if (*r++ >= 256 || *g++ >= 256 || *b++ >= 256)
@@ -3119,9 +3179,9 @@ static void cvtcmap(TIFFRGBAImage *img)
     uint16_t *r = img->redcmap;
     uint16_t *g = img->greencmap;
     uint16_t *b = img->bluecmap;
-    long i;
+    uint32_t i;
 
-    for (i = (1L << img->bitspersample) - 1; i >= 0; i--)
+    for (i = img->tif->tif_dir.td_colormap_count; i-- > 0;)
     {
 #define CVT(x) ((uint16_t)((x) >> 8))
         r[i] = CVT(r[i]);

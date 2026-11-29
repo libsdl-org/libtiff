@@ -5761,6 +5761,39 @@ static bool equalFuncNumberToOffset(const void *elt1, const void *elt2)
 }
 
 /*
+ * Add a directory tracking entry to both directory maps.
+ * tif_map_dir_offset_to_number owns the entry and frees it;
+ * tif_map_dir_number_to_offset only borrows it. If the second insertion
+ * fails, the entry is removed from the first map again, so that both maps
+ * always hold the same entries.
+ * Ownership of the entry passes to the maps in all cases: after a failure
+ * the caller must neither use nor free it.
+ * Returns true if the entry is in both maps, false otherwise.
+ */
+static bool insertOffsetAndDirNumber(TIFF *tif,
+                                     TIFFOffsetAndDirNumber *entryPtr)
+{
+    if (!TIFFHashSetInsert(tif->tif_map_dir_offset_to_number, entryPtr))
+    {
+        TIFFErrorExtR(tif, "_TIFFCheckDirNumberAndOffset",
+                      "Insertion in tif_map_dir_offset_to_number failed");
+        return false;
+    }
+    if (!TIFFHashSetInsert(tif->tif_map_dir_number_to_offset, entryPtr))
+    {
+        TIFFErrorExtR(tif, "_TIFFCheckDirNumberAndOffset",
+                      "Insertion in tif_map_dir_number_to_offset failed");
+        if (!TIFFHashSetRemove(tif->tif_map_dir_offset_to_number, entryPtr))
+        {
+            TIFFErrorExtR(tif, "_TIFFCheckDirNumberAndOffset",
+                          "Rollback of directory tracking entry failed");
+        }
+        return false;
+    }
+    return true;
+}
+
+/*
  * Check the directory number and offset against the list of already seen
  * directory numbers and offsets. This is a trick to prevent IFD looping.
  * The one can create TIFF file with looped directory pointers. We will
@@ -5778,12 +5811,12 @@ int _TIFFCheckDirNumberAndOffset(TIFF *tif, tdir_t dirn, uint64_t diroff)
     if (tif->tif_map_dir_offset_to_number == NULL)
     {
         tif->tif_map_dir_offset_to_number = TIFFHashSetNew(
-            hashFuncOffsetToNumber, equalFuncOffsetToNumber, free);
+            tif, hashFuncOffsetToNumber, equalFuncOffsetToNumber, _TIFFfreeExt);
         if (tif->tif_map_dir_offset_to_number == NULL)
         {
             TIFFErrorExtR(tif, "_TIFFCheckDirNumberAndOffset",
                           "Not enough memory");
-            return 1;
+            return 0;
         }
     }
 
@@ -5792,12 +5825,12 @@ int _TIFFCheckDirNumberAndOffset(TIFF *tif, tdir_t dirn, uint64_t diroff)
         /* No free callback for this map, as it shares the same items as
          * tif->tif_map_dir_offset_to_number. */
         tif->tif_map_dir_number_to_offset = TIFFHashSetNew(
-            hashFuncNumberToOffset, equalFuncNumberToOffset, NULL);
+            tif, hashFuncNumberToOffset, equalFuncNumberToOffset, NULL);
         if (tif->tif_map_dir_number_to_offset == NULL)
         {
             TIFFErrorExtR(tif, "_TIFFCheckDirNumberAndOffset",
                           "Not enough memory");
-            return 1;
+            return 0;
         }
     }
 
@@ -5860,8 +5893,9 @@ int _TIFFCheckDirNumberAndOffset(TIFF *tif, tdir_t dirn, uint64_t diroff)
                                   foundEntryOld);
             }
 
-            TIFFOffsetAndDirNumber *entryPtr = (TIFFOffsetAndDirNumber *)malloc(
-                sizeof(TIFFOffsetAndDirNumber));
+            TIFFOffsetAndDirNumber *entryPtr =
+                (TIFFOffsetAndDirNumber *)_TIFFmallocExt(
+                    tif, sizeof(TIFFOffsetAndDirNumber));
             if (entryPtr == NULL)
             {
                 return 0;
@@ -5870,18 +5904,8 @@ int _TIFFCheckDirNumberAndOffset(TIFF *tif, tdir_t dirn, uint64_t diroff)
             /* Add IFD offset and dirn to IFD directory list */
             *entryPtr = entry;
 
-            if (!TIFFHashSetInsert(tif->tif_map_dir_offset_to_number, entryPtr))
+            if (!insertOffsetAndDirNumber(tif, entryPtr))
             {
-                TIFFErrorExtR(
-                    tif, "_TIFFCheckDirNumberAndOffset",
-                    "Insertion in tif_map_dir_offset_to_number failed");
-                return 0;
-            }
-            if (!TIFFHashSetInsert(tif->tif_map_dir_number_to_offset, entryPtr))
-            {
-                TIFFErrorExtR(
-                    tif, "_TIFFCheckDirNumberAndOffset",
-                    "Insertion in tif_map_dir_number_to_offset failed");
                 return 0;
             }
         }
@@ -5898,28 +5922,20 @@ int _TIFFCheckDirNumberAndOffset(TIFF *tif, tdir_t dirn, uint64_t diroff)
         return 0;
     }
 
-    TIFFOffsetAndDirNumber *entryPtr =
-        (TIFFOffsetAndDirNumber *)malloc(sizeof(TIFFOffsetAndDirNumber));
+    TIFFOffsetAndDirNumber *entryPtr = (TIFFOffsetAndDirNumber *)_TIFFmallocExt(
+        tif, sizeof(TIFFOffsetAndDirNumber));
     if (entryPtr == NULL)
     {
         TIFFErrorExtR(tif, "_TIFFCheckDirNumberAndOffset",
-                      "malloc(sizeof(TIFFOffsetAndDirNumber)) failed");
+                      "Cannot allocate directory tracking entry");
         return 0;
     }
 
     /* Add IFD offset and dirn to IFD directory list */
     *entryPtr = entry;
 
-    if (!TIFFHashSetInsert(tif->tif_map_dir_offset_to_number, entryPtr))
+    if (!insertOffsetAndDirNumber(tif, entryPtr))
     {
-        TIFFErrorExtR(tif, "_TIFFCheckDirNumberAndOffset",
-                      "Insertion in tif_map_dir_offset_to_number failed");
-        return 0;
-    }
-    if (!TIFFHashSetInsert(tif->tif_map_dir_number_to_offset, entryPtr))
-    {
-        TIFFErrorExtR(tif, "_TIFFCheckDirNumberAndOffset",
-                      "Insertion in tif_map_dir_number_to_offset failed");
         return 0;
     }
 

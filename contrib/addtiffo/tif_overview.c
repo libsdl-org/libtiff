@@ -337,7 +337,7 @@ static void TIFF_GetSourceSamples(double *padfSamples, unsigned char *pabySrc,
             {
                 padfSamples[iSample++] = ((int16_t *)pabyData)[0];
             }
-            else if (nSampleFormat == SAMPLEFORMAT_INT && nPixelBytes == 32)
+            else if (nSampleFormat == SAMPLEFORMAT_INT && nPixelBytes == 4)
             {
                 padfSamples[iSample++] = ((int32_t *)pabyData)[0];
             }
@@ -377,7 +377,7 @@ static void TIFF_SetSample(unsigned char *pabyData, int nPixelBytes,
     {
         *((int16_t *)pabyData) = (int16_t)MAX(-32768, MIN(32767, dfValue));
     }
-    else if (nSampleFormat == SAMPLEFORMAT_INT && nPixelBytes == 32)
+    else if (nSampleFormat == SAMPLEFORMAT_INT && nPixelBytes == 4)
     {
         *((int32_t *)pabyData) = (int32_t)dfValue;
     }
