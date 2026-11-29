@@ -322,6 +322,22 @@ static int CheckReachedCounters(TIFF *tif, const char *module,
     return (0);
 }
 
+/*
+ * Clear the part of the caller buffer that the decoder is not going to write,
+ * so that a truncated or damaged strip does not make libtiff hand back
+ * whatever that memory happened to contain.
+ *
+ * has_buf is false when TIFFTAG_FAXFILLFUNC is used instead of an output
+ * buffer, see the comment in TIFFReadEncodedStrip().  buf is then a bogus
+ * pointer that the decode loop has advanced past NULL, so it cannot be
+ * tested here.
+ */
+static void Fax3ClearUnwritten(int has_buf, uint8_t *buf, tmsize_t occ)
+{
+    if (has_buf)
+        memset(buf, 0, (size_t)occ);
+}
+
 /**
  * Decode the requested amount of G3 1D-encoded data.
  * @param buf destination buffer
@@ -333,13 +349,20 @@ static int Fax3Decode1D(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
 {
     DECLARE_STATE(tif, sp, "Fax3Decode1D");
     (void)s;
+    /* buf is advanced as rows are decoded, so whether the caller supplied a
+     * buffer at all has to be remembered here. */
+    const int has_buf = (buf != NULL);
     if (occ % sp->b.rowbytes)
     {
+        Fax3ClearUnwritten(has_buf, buf, occ);
         TIFFErrorExtR(tif, module, "Fractional scanlines cannot be read");
         return (-1);
     }
     if (CheckReachedCounters(tif, module, sp))
+    {
+        Fax3ClearUnwritten(has_buf, buf, occ);
         return (-1);
+    }
 RETRY_WITHOUT_EOL_1D:
     CACHE_STATE(tif, sp);
     thisrun = sp->curruns;
@@ -363,6 +386,7 @@ RETRY_WITHOUT_EOL_1D:
     EOF1D: /* premature EOF */
         CLEANUP_RUNS();
     EOF1Da: /* premature EOF */
+        Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);
         return (-1);
@@ -386,13 +410,20 @@ static int Fax3Decode2D(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
     DECLARE_STATE_2D(tif, sp, "Fax3Decode2D");
     int is1D; /* current line is 1d/2d-encoded */
     (void)s;
+    /* buf is advanced as rows are decoded, so whether the caller supplied a
+     * buffer at all has to be remembered here. */
+    const int has_buf = (buf != NULL);
     if (occ % sp->b.rowbytes)
     {
+        Fax3ClearUnwritten(has_buf, buf, occ);
         TIFFErrorExtR(tif, module, "Fractional scanlines cannot be read");
         return (-1);
     }
     if (CheckReachedCounters(tif, module, sp))
+    {
+        Fax3ClearUnwritten(has_buf, buf, occ);
         return (-1);
+    }
 RETRY_WITHOUT_EOL_2D:
     CACHE_STATE(tif, sp);
     while (occ > 0)
@@ -432,6 +463,7 @@ RETRY_WITHOUT_EOL_2D:
     EOF2D: /* premature EOF */
         CLEANUP_RUNS();
     EOF2Da: /* premature EOF */
+        Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);
         return (-1);
@@ -1647,13 +1679,20 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
 {
     DECLARE_STATE_2D(tif, sp, "Fax4Decode");
     (void)s;
+    /* buf is advanced as rows are decoded, so whether the caller supplied a
+     * buffer at all has to be remembered here. */
+    const int has_buf = (buf != NULL);
     if (occ % sp->b.rowbytes)
     {
+        Fax3ClearUnwritten(has_buf, buf, occ);
         TIFFErrorExtR(tif, module, "Fractional scanlines cannot be read");
         return (-1);
     }
     if (CheckReachedCounters(tif, module, sp))
+    {
+        Fax3ClearUnwritten(has_buf, buf, occ);
         return (-1);
+    }
     CACHE_STATE(tif, sp);
     int start = sp->line;
     while (occ > 0)
@@ -1673,6 +1712,7 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
             goto EOFG4;
         if (((lastx + 7) >> 3) > (int)occ) /* check for buffer overrun */
         {
+            Fax3ClearUnwritten(has_buf, buf, occ);
             TIFFErrorExtR(tif, module,
                           "Buffer overrun detected : %" TIFF_SSIZE_FORMAT
                           " bytes available, %d bits needed",
@@ -1696,12 +1736,16 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         ClrBits(13);
         if (((lastx + 7) >> 3) > (int)occ) /* check for buffer overrun */
         {
+            Fax3ClearUnwritten(has_buf, buf, occ);
             TIFFErrorExtR(tif, module,
                           "Buffer overrun detected : %" TIFF_SSIZE_FORMAT
                           " bytes available, %d bits needed",
                           occ, lastx);
             return -1;
         }
+        /* This path may return 1, so the caller is not told that the
+         * remaining rows were never decoded. */
+        Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);
         return (sp->line != start
@@ -1804,13 +1848,20 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
     DECLARE_STATE(tif, sp, "Fax3DecodeRLE");
     int mode = sp->b.mode;
     (void)s;
+    /* buf is advanced as rows are decoded, so whether the caller supplied a
+     * buffer at all has to be remembered here. */
+    const int has_buf = (buf != NULL);
     if (occ % sp->b.rowbytes)
     {
+        Fax3ClearUnwritten(has_buf, buf, occ);
         TIFFErrorExtR(tif, module, "Fractional scanlines cannot be read");
         return (-1);
     }
     if (CheckReachedCounters(tif, module, sp))
+    {
+        Fax3ClearUnwritten(has_buf, buf, occ);
         return (-1);
+    }
     CACHE_STATE(tif, sp);
     thisrun = sp->curruns;
     while (occ > 0)
@@ -1845,6 +1896,7 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         sp->line++;
         continue;
     EOFRLE: /* premature EOF */
+        Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);
         return (-1);
