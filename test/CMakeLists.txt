@@ -262,6 +262,12 @@ set_target_properties(test_write_seek_failure PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_write_seek_failure PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_write_seek_failure)
 
+add_executable(test_packbits_small_write_buffer ../placeholder.h)
+target_sources(test_packbits_small_write_buffer PRIVATE test_packbits_small_write_buffer.c)
+set_target_properties(test_packbits_small_write_buffer PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_packbits_small_write_buffer PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_packbits_small_write_buffer)
+
 add_executable(test_ifd_loop_detection ../placeholder.h)
 target_sources(test_ifd_loop_detection PRIVATE test_ifd_loop_detection.c)
 set_target_properties(test_ifd_loop_detection PROPERTIES LINKER_LANGUAGE CXX)
@@ -488,7 +494,14 @@ endfunction()
 
 # Plain executables with no arguments
 foreach(target IN LISTS simple_tests)
-  tiff_test_stdout_noargs("${target}" "${target}")
+  if(target STREQUAL "test_packbits_small_write_buffer")
+    # Run directly, not through the stdout wrapper (which turns any non-zero status into an error),
+    # so that exit status 77 (skipped, PackBits not built) is honoured by CTest.
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES SKIP_RETURN_CODE 77)
+  else()
+    tiff_test_stdout_noargs("${target}" "${target}")
+  endif()
 endforeach()
 
 if(tiff-tools)
