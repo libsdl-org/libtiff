@@ -1,14 +1,18 @@
 # CMake build for the libtiff unit tests (Google Test)
 #
 # Each test_<name>.cpp is built into the unit_<name> executable, linked
-# against tiff_unit (a static archive exposing the library internals).
+# against tiff_unit (a static archive exposing the library internals), or,
+# for black-box tests of the public API, against the regular tiff library.
 
 # tiff_test_support provides the shared helpers (in-memory TIFF, diagnostic
-# capture) used by all the unit tests.
+# capture) used by all the unit tests.  It uses only the public API and takes
+# just the libtiff headers: each test executable links either tiff_unit or
+# tiff to provide the library, so that black-box tests do not pull in the
+# internals archive.
 add_library(tiff_test_support STATIC tiff_test_support.cpp)
-target_link_libraries(tiff_test_support PUBLIC tiff_unit)
 target_include_directories(tiff_test_support PUBLIC
-                           ${CMAKE_CURRENT_SOURCE_DIR})
+                           ${CMAKE_CURRENT_SOURCE_DIR}
+                           $<TARGET_PROPERTY:tiff,INTERFACE_INCLUDE_DIRECTORIES>)
 target_compile_features(tiff_test_support PUBLIC cxx_std_17)
 set_target_properties(tiff_test_support PROPERTIES
                       CXX_STANDARD 17
@@ -30,6 +34,22 @@ function(tiff_unit_test name)
   set_tests_properties(unit_${name} PROPERTIES LABELS unit)
 endfunction()
 
+# tiff_public_test(<name>) builds unit_<name> from test_<name>.cpp as a
+# black-box test: it links the regular tiff library rather than tiff_unit,
+# so only the public API is available.  Registered under the "unit" label.
+function(tiff_public_test name)
+  add_executable(unit_${name} test_${name}.cpp)
+  target_link_libraries(unit_${name} PRIVATE
+                        tiff_test_support tiff GTest::gtest GTest::gtest_main)
+  target_compile_features(unit_${name} PRIVATE cxx_std_17)
+  set_target_properties(unit_${name} PROPERTIES
+                        CXX_STANDARD 17
+                        CXX_STANDARD_REQUIRED ON
+                        UNITY_BUILD OFF)
+  add_test(NAME unit_${name} COMMAND unit_${name})
+  set_tests_properties(unit_${name} PROPERTIES LABELS unit)
+endfunction()
+
 tiff_unit_test(sanity)
 tiff_unit_test(support)
 tiff_unit_test(swab)
@@ -37,3 +57,5 @@ tiff_unit_test(hash_set)
 tiff_unit_test(aux)
 tiff_unit_test(dirread_internals)
 tiff_unit_test(dirread)
+
+tiff_public_test(public_sanity)

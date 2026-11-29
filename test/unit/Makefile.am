@@ -4,7 +4,8 @@
 #
 # Google Test unit tests.  Each test_<name>.cpp is built into the
 # unit_<name> program and linked statically against libtiff so that the
-# library internals are visible.
+# library internals are visible.  Black-box tests of the public API
+# (unit_public_*) link the regular library instead.
 
 AUTOMAKE_OPTIONS = 1.11 color-tests parallel-tests foreign
 
@@ -22,7 +23,8 @@ AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_builddir)/libtiff $(GTEST_CFLAGS)
 check_LTLIBRARIES = libtifftestsupport.la
 libtifftestsupport_la_SOURCES = tiff_test_support.cpp tiff_test_support.h
 
-check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals unit_dirread
+check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals unit_dirread \
+	unit_public_sanity
 
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
@@ -58,6 +60,11 @@ unit_dirread_SOURCES = test_dirread.cpp
 unit_dirread_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 unit_dirread_LDFLAGS = -static
+
+# Black-box tests of the public API link the regular (shared) library.
+unit_public_sanity_SOURCES = test_public_sanity.cpp
+unit_public_sanity_LDADD = $(top_builddir)/libtiff/libtiff.la \
+	libtifftestsupport.la $(GTEST_LIBS)
 
 TESTS = $(check_PROGRAMS)
 
