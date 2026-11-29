@@ -10,12 +10,13 @@ method skips buffered scanlines without seeking the client stream. Encoding
 flushes full raw output buffers and can leave partially written file state.
 
 PackBits bounds individual packets to 128 bytes and divides strile encoding
-at row boundaries. Its row encoder returns zero on flush failure, while its
-chunk wrapper checks only for negative status and can therefore report success
-after that failure. The preencode row-size allocation is released by postencode
-without clearing tif_data; that pairing must not be repeated against a dangling
-pointer. Decoder short input clears the unfilled output tail and returns zero;
-clipped overlong packets emit warnings.
+at row boundaries. Its row encoder fails on flush failure, and also when a
+small caller-supplied raw buffer cannot hold the next packet even after a
+flush; the chunk wrapper propagates that failure and releases the preencode
+row-size allocation, which postencode otherwise frees, clearing tif_data. The
+decoder reads through bounds-checked byte cursors (`tif_bytecursor.h`). Short
+input clears the unfilled output tail and returns zero; clipped overlong
+packets emit warnings.
 
 ThunderScan accepts four-bit single-plane rows (or separate samples). It
 installs row/strip decoding, with no tile decoder or encoder. A failed row

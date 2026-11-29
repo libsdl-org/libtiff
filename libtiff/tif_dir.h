@@ -861,10 +861,7 @@ extern "C"
      * @ingroup libtiff_private_fields
      *
      * Disposes old anonymous descriptors/names and the old pointer array when
-     * the table is non-empty, then merges the supplied borrowed descriptors. A
-     * table left with tif_nfields zero by an earlier _TIFFMergeFields()
-     * allocation failure is not released, and the next merge allocates a new
-     * array over it, so the old array and its anonymous descriptors leak.
+     * the table is non-empty, then merges the supplied borrowed descriptors.
      * Ordinary field descriptors and names remain externally owned. Allocation
      * failure is diagnosed without restoring the old table; this void interface
      * cannot report status. Caller must dispose any directory values that still
@@ -1030,11 +1027,9 @@ extern "C"
      * Clears the lookup cache and grows/sorts the owned pointer table. Stores
      * descriptor pointers, not copies; names and records must remain live and
      * stable while registered. Existing tag numbers win regardless of type.
-     * Allocation failure is diagnosed and sets tif_nfields to zero even when
-     * old pointer storage survives; that storage and the anonymous descriptors
-     * it lists are then never freed (see _TIFFSetupFields()). No rollback is
-     * promised. No directory
-     * values are created.
+     * Allocation failure is diagnosed and leaves the existing table and
+     * tif_nfields unchanged, so no fields are added. No directory values are
+     * created.
      *
      * @param[in,out] tif Non-NULL live TIFF handle; accessed without internal
      * locking.

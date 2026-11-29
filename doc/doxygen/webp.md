@@ -9,8 +9,9 @@ setup predicate is weaker than a full bit-depth/format validation, so those
 preconditions remain explicit. Frame dimensions are limited to 16383 each.
 
 Encoding stages a complete strile and compresses only at postencode. Supply
-all frame bytes; postencode does not verify that the staging buffer was fully
-filled. The dependency writer requires enough raw capacity for the complete
+all frame bytes; postencode clears any unwritten staging tail to zero rather
+than reject it. Encode callbacks diagnose and fail when the state was not
+initialised for encoding. The dependency writer requires enough raw capacity for the complete
 encoded frame and does not stream-flush fragments.
 
 Whole-strile decoding can borrow caller output as dependency external memory.

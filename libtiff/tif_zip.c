@@ -274,13 +274,14 @@ static int ZIPPreDecode(TIFF *tif, uint16_t s)
  *
  * Requires successful predecode and nonnegative output extent. Eligible
  * complete striles can lazily allocate libdeflate state (allocation failure
- * falls back to zlib silently); it consumes all raw bytes and accepts
- * insufficient-output-space status for oversized final-strip recovery. A
- * repeated same-strile call after the libdeflate path returns zero
- * silently, leaving output untouched and not latching read_error. Other
- * requests use bounded zlib chunks. Decode errors clear unfilled output
- * (whole output for libdeflate error), latch same-strile failure and
- * diagnose. Zlib can decrement rawcc before an error without
+ * falls back to zlib silently); on success it consumes all raw bytes. An
+ * insufficient-output-space status, seen with oversized final strips, leaves
+ * the raw cursor unchanged and decodes the strile again with zlib, which
+ * stops at occ and ignores the extra data. A repeated same-strile call after
+ * the libdeflate path returns zero silently, leaving output untouched and not
+ * latching read_error. Other requests use bounded zlib chunks. Decode errors
+ * clear unfilled output (whole output for libdeflate error), latch same-strile
+ * failure and diagnose. Zlib can decrement rawcc before an error without
  * committing rawcp, so retry state is not transactional. Latched errors
  * clear requested output until predecode. No caller ownership transfer or
  * direct client I/O.

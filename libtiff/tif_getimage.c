@@ -1463,8 +1463,9 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
  * @brief Read contiguous strips into a clipped RGBA raster.
  * @ingroup libtiff_private_rgba
  *
- * Computes placement/skews, validates byte-aligned column offsets, allocates
- * temporary decoded storage, reads striles, dispatches the installed put
+ * Computes placement/skews, rejecting a source row skew above INT32_MAX,
+ * validates byte-aligned column offsets, allocates temporary decoded
+ * storage, reads striles, dispatches the installed put
  * callback, then optionally flips horizontally. Temporary storage is released
  * on normal completion and read-error exits, but the per-strip integer-overflow
  * rejection returns without releasing a buffer allocated in an earlier
@@ -1638,8 +1639,9 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
  * @brief Read separate-plane strips into a clipped RGBA raster.
  * @ingroup libtiff_private_rgba
  *
- * Computes placement/skews, validates byte-aligned column offsets, allocates
- * temporary decoded storage, reads striles, dispatches the installed put
+ * Computes placement/skews, rejecting a source row skew above INT32_MAX,
+ * validates byte-aligned column offsets, allocates temporary decoded
+ * storage, reads striles, dispatches the installed put
  * callback, then optionally flips horizontally. Temporary storage is released
  * on normal completion and read-error exits, but the per-strip integer-overflow
  * rejection returns without releasing a buffer allocated in an earlier

@@ -375,12 +375,14 @@ int TIFFWriteCustomDirectory(TIFF *tif, uint64_t *pdiroff)
  *
  * Requires an existing main-chain-reachable IFD on a writable seekable
  * resource. Clears its header/preceding link and map entry before calling
- * TIFFWriteDirectorySec(); old bytes remain unused. Partial link/file/cache
- * changes survive failure, and some seek/map-removal results are unchecked.
- * Does not independently reject read-only mode before detachment. If
- * current offset is zero, delegates to TIFFWriteDirectory() and ignores the
- * requested mode/output arguments. Allocations, callback/encoder work,
- * ownership invalidation, and diagnostics otherwise follow the shared
+ * TIFFWriteDirectorySec(); old bytes remain unused. The walk to the
+ * preceding link checks each IFD through _TIFFCheckDirNumberAndOffset() and
+ * fails on a detected IFD loop before patching anything. Partial
+ * link/file/cache changes survive failure, and some seek/map-removal results
+ * are unchecked. Does not independently reject read-only mode before
+ * detachment. If current offset is zero, delegates to TIFFWriteDirectory() and
+ * ignores the requested mode/output arguments. Allocations, callback/encoder
+ * work, ownership invalidation, and diagnostics otherwise follow the shared
  * writer.
  *
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
@@ -392,7 +394,7 @@ int TIFFWriteCustomDirectory(TIFF *tif, uint64_t *pdiroff)
  * @param[out] pdiroff Optional custom-offset slot as required by the
  * downstream mode; not assigned on the zero-offset fallback.
  * @return One on downstream write completion, zero on detected
- * traversal/write failure; not transactional.
+ * traversal/IFD-loop/write failure; not transactional.
  */
 static int TIFFRewriteDirectorySec(TIFF *tif, int isimage, int imagedone,
                                    uint64_t *pdiroff)
@@ -590,7 +592,10 @@ int TIFFRewriteDirectory(TIFF *tif)
  * finalising state. Otherwise attempts strile fill (unchecked), optionally
  * finishes encoding/raw data, and performs count/size and emission passes.
  * Builds sorted entries, writes external data, links/relocates/reuses IFD
- * space, writes raw IFD bytes, and updates index/count/maps. Some arrays
+ * space, writes raw IFD bytes, and updates index/count/maps. Codec-range
+ * tags whose field bit is set but whose value TIFFGetField() cannot fetch,
+ * as when an earlier codec on this directory shared that bit, are skipped.
+ * Appending a custom IFD fails if the end-of-file seek fails. Some arrays
  * are swapped in place. Final map-check errors are diagnosed but do not
  * change success. Completion frees/resets directory/codec storage;
  * retaining mode keeps values and records written size. Any failure can
@@ -4780,16 +4785,17 @@ static int TIFFWriteDirectoryTagData(TIFF *tif, uint32_t *ndir,
  * available. Requires writable, seekable, consistent chain/SubIFD state.
  * Updates current/last offsets, child-slot counters and cached main count;
  * allocates no owned return. Traversal can seek/read and dispatch
- * diagnostics, and is not general malformed-chain validation. Some seeks
- * and narrowing on SubIFD paths are unchecked. Link writes precede
+ * diagnostics, and is not general malformed-chain validation. Fails before
+ * any link write if the initial end-of-file seek fails. Some seeks and
+ * narrowing on SubIFD paths are unchecked. Link writes precede
  * directory content emission; failure does not restore file/cache state.
  *
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
  * serialise access externally.
- * @return One after a link patch, zero on detected header/count/link I/O,
- * BigTIFF count rejection, or IFD-loop/directory-count rejection by
- * _TIFFCheckDirNumberAndOffset() during traversal; file may already be
- * modified.
+ * @return One after a link patch, zero on detected end-of-file seek,
+ * header/count/link I/O, BigTIFF count rejection, or IFD-loop/directory-count
+ * rejection by _TIFFCheckDirNumberAndOffset() during traversal; file may
+ * already be modified.
  */
 static int TIFFLinkDirectory(TIFF *tif)
 {

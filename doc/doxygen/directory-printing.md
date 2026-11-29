@@ -54,9 +54,9 @@ dispatch LibTIFF diagnostics, despite the existing man page saying "None".
 This is not a safe validator for arbitrary partial/corrupt handle state.
 Presence bits, pointer extents, descriptors, and getter signatures must be
 consistent. Some colour-array NULL cases are skipped, but other present arrays
-are dereferenced directly. Scalar custom output uses _TIFFCheckMalloc() and
-passes its result to TIFFGetField() without first checking allocation success;
-exhaustion is therefore not uniformly recovered safely. Printing must not be
+are dereferenced directly. Scalar custom output uses _TIFFCheckMalloc(), and a
+tag whose value buffer cannot be allocated is skipped without being printed.
+Printing must not be
 used as proof that a failed load/set operation left a valid directory.
 
 ## Custom value representation

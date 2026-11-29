@@ -25,9 +25,11 @@ but its field additions do not survive replacement by the custom schema.
 Custom schema descriptors and names remain borrowed while registered; the
 TIFFFieldArray wrapper itself need only be live for setup.
 
-**All four creation functions return zero unconditionally.** Their return
-value is not a Boolean success result. Internal setup can report diagnostics
-without changing that result. The private TIFFDefaultDirectory() likewise
+**The creation functions return zero except in one case:**
+TIFFCreateCustomDirectory() returns one when given a NULL schema, which it
+diagnoses while leaving the image schema installed. Their return value is
+otherwise not a Boolean success result: internal setup can report diagnostics
+without changing it. The private TIFFDefaultDirectory() likewise
 returns one unconditionally despite ignored nested setup failures.
 
 TIFFFreeDirectory() frees owned values and invokes codec cleanup. Borrowed

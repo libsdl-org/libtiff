@@ -348,8 +348,9 @@ static int ZSTDPreEncode(TIFF *tif, uint16_t s)
  * @brief Compress input through the active ZSTD stream.
  * @ingroup libtiff_private_zstd
  *
- * Requires successful preencode and live positive-capacity raw storage.
- * Consumes borrowed input synchronously, flushing full output buffers via
+ * Requires successful preencode and live positive-capacity raw storage;
+ * a state not initialised for encoding is diagnosed and rejected. Consumes
+ * borrowed input synchronously, flushing full output buffers via
  * TIFFFlushData1. Dependency/flush failures diagnose where applicable and
  * leave partial stream, cache and file progress. Input bytes are not
  * changed; no ownership transfer or rollback.
@@ -359,8 +360,8 @@ static int ZSTDPreEncode(TIFF *tif, uint16_t s)
  * @param[in] bp Borrowed readable cc-byte input, not retained or modified.
  * @param[in] cc Nonnegative input byte extent representable by size_t.
  * @param[in] s Unused sample-plane argument.
- * @return One when input has been consumed, zero on dependency/flush
- * failure.
+ * @return One when input has been consumed, zero on wrong codec state or
+ * dependency/flush failure.
  */
 static int ZSTDEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 {
@@ -415,13 +416,14 @@ static int ZSTDEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  *
  * Repeatedly ends the active stream and flushes produced bytes. Dependency
  * or I/O failure can leave an incomplete frame and changed state/file
- * bytes. Requires successful preencode and valid raw capacity. Does not
+ * bytes. Requires successful preencode and valid raw capacity; a state not
+ * initialised for encoding is diagnosed and rejected. Does not
  * write the IFD or promise durability; no ownership transfer.
  *
  * @param[in,out] tif Non-NULL live ZSTD handle with valid
  * predictor-prefixed state; serialise operations.
- * @return One after frame completion and buffer flushes, zero on
- * dependency/I/O failure.
+ * @return One after frame completion and buffer flushes, zero on wrong
+ * codec state or dependency/I/O failure.
  */
 static int ZSTDPostEncode(TIFF *tif)
 {

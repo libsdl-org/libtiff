@@ -57,11 +57,12 @@ _TIFFClampDoubleToFloat() clamps infinities to finite bounds but converts NaN;
 _TIFFClampDoubleToUInt32() maps NaN to UINT32_MAX.
 
 The @ref libtiff_private_memory array-copy helpers are destructive replacement
-operations. They free the old destination before checking or allocating the
-replacement. A NULL source, zero/rejected byte count, or allocation failure
-leaves the output slot NULL and loses the old contents. They return no status.
-The source must not alias the old allocation. The repeated-double helper also
-requires its unchecked byte product to be representable. These are different
+operations. They detach the old destination, copy into a new allocation and
+then free the old one, so the source may point into the old allocation. A NULL
+source, zero/rejected byte count, or allocation failure leaves the output slot
+NULL and loses the old contents. They return no status. The repeated-double
+helper instead frees first, and requires its unchecked byte product to be
+representable. These are different
 contracts from failure-preserving positive-size realloc.
 
 ## Diagnostic routing

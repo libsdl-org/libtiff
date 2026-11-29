@@ -66,17 +66,19 @@
  * @brief Discard an old allocation and copy a replacement byte product.
  * @ingroup libtiff_private_memory
  *
- * Frees and clears *vpp before checking/copying. With a non-NULL source,
- * checks the product silently through _TIFFMultiplySSize(NULL, ..., NULL)
- * and allocates only a positive valid result. Failure leaves *vpp NULL and
- * does not preserve old contents. An allocator limit may report a
- * diagnostic, but other size/allocation failures have no direct diagnostic.
- * The replacement uses the matching _TIFFfreeExt() context.
+ * Detaches and clears *vpp before checking/copying, and frees the old
+ * allocation only after the copy, so the source may alias it. With a
+ * non-NULL source, checks the product silently through
+ * _TIFFMultiplySSize(NULL, ..., NULL) and allocates only a positive valid
+ * result. Failure leaves *vpp NULL and does not preserve old contents. An
+ * allocator limit may report a diagnostic, but other size/allocation failures
+ * have no direct diagnostic. The replacement uses the matching _TIFFfreeExt()
+ * context.
  *
  * @param[in,out] tif Matching live accounting handle, or NULL.
  * @param[in,out] vpp Non-NULL owner slot for a compatible allocation, or a
  * NULL allocation.
- * @param[in] vp Readable source, or NULL to clear; must not alias the old
+ * @param[in] vp Readable source, or NULL to clear; may point into the old
  * allocation.
  * @param[in] nmemb Count representable by tmsize_t for the checked product.
  * @param[in] elem_size Element byte size representable by tmsize_t.
@@ -117,7 +119,7 @@ void _TIFFsetByteArrayExt(TIFF *tif, void **vpp, const void *vp, uint32_t n)
  *
  * @param[in,out] tif Matching live accounting handle, or NULL.
  * @param[in,out] cpp Non-NULL owned-allocation slot; cleared before copying.
- * @param[in] cp Readable source, or NULL to clear; must not alias the old
+ * @param[in] cp Readable source, or NULL to clear; may point into the old
  * allocation.
  * @param[in] n Number of bytes; no terminator is added.
  */
@@ -156,7 +158,7 @@ void _TIFFsetLongArrayExt(TIFF *tif, uint32_t **lpp, const uint32_t *lp,
  *
  * @param[in,out] tif Matching live accounting handle, or NULL.
  * @param[in,out] lpp Non-NULL owned-allocation slot; cleared before copying.
- * @param[in] lp Readable source, or NULL to clear; must not alias the old
+ * @param[in] lp Readable source, or NULL to clear; may point into the old
  * allocation.
  * @param[in] n Number of uint64_t elements.
  */
@@ -352,10 +354,19 @@ bad:
     return (0);
 }
 
-/*
- * Remove the custom value at index i, whose value could not be set.
- * Keeping it would leave an entry with a non-zero count and a NULL value,
- * which the getters and the directory writer use as a valid field.
+/**
+ * @brief Remove a custom tag entry whose value could not be set.
+ * @ingroup libtiff_private_tag_access
+ *
+ * Keeping such an entry would leave a non-zero count with a NULL value,
+ * which the getters and the directory writer treat as a valid field.
+ * Shifts later entries down by one and decrements the entry count, without
+ * shrinking the array. Does not free the entry's value, which the caller
+ * must already have released or detached, and does not change field bits.
+ *
+ * @param[in,out] td Directory whose custom-value array holds entry i.
+ * @param[in] i Index of the entry to remove, from zero to
+ * td_customValueCount - 1.
  */
 static void removeCustomValue(TIFFDirectory *td, int i)
 {
@@ -375,11 +386,14 @@ static void removeCustomValue(TIFFDirectory *td, int i)
  * are diagnosed by OkToChangeTag() in TIFFVSetField(), not here. Codec
  * selection may clean up and
  * reinitialise codec state. Core setters copy arrays/strings without taking
- * ownership, but ExtraSamples may repair a caller element in place. Input
- * storage must not alias replaced owned storage. Failure can discard old
- * values, alter codec/related tags, or leave a partial custom entry; there
- * is no rollback. Some void array-copy helpers lose data on allocation
- * failure without changing the setter's success result. Diagnostics and
+ * ownership, but ExtraSamples may repair a caller element in place.
+ * Replacement copies the new value before releasing the old one, so input
+ * may alias the stored value it replaces. Failure can discard old values or
+ * alter codec/related tags; there is no rollback. A custom tag whose new
+ * value cannot be stored is removed from the directory, together with any
+ * previous value, rather than left as an entry without a value. Some void
+ * array-copy helpers lose data on allocation failure of a core tag without
+ * changing the setter's success result. Diagnostics and
  * errno alone do not establish success. The caller must already have passed
  * OkToChangeTag(); codec overrides normally delegate here.
  *
@@ -1446,10 +1460,11 @@ int TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
  * strip/tile arrays may allocate and perform I/O. Missing fields normally
  * return zero silently; codec, I/O, and allocation failures can dispatch
  * diagnostics. Outputs are usable only on success, and failure need not
- * preserve them. No errno contract is provided. The dispatcher normally
- * checks registration and presence first. The ordinary TransferFunction
- * case consumes three output pointers even for one channel, unlike the one-
- * pointer default fallback.
+ * preserve them. A custom tag without a stored value is reported as absent
+ * unless its count is passed back. No errno contract is provided. The
+ * dispatcher normally checks registration and presence first. The ordinary
+ * TransferFunction case consumes three output pointers even for one channel,
+ * unlike the one-pointer default fallback.
  *
  * @param[in,out] tif Non-NULL live TIFF handle; accessed without internal
  * locking.

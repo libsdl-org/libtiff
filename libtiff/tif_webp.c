@@ -167,8 +167,10 @@ static int TWebPDatasetWriter(const uint8_t *data, size_t data_size,
  * @brief Accumulate decoded WebP input in the strile staging buffer.
  * @ingroup libtiff_private_webp
  *
- * Requires successful preencode and nonnegative count. Bounds offset+cc
- * against buffer_size using uint64_t, copies input and advances offset.
+ * Requires successful preencode and nonnegative count; a state not
+ * initialised for encoding, as after reading on an "r+" handle, is
+ * diagnosed and rejected. Bounds offset+cc against buffer_size using
+ * uint64_t, copies input and advances offset.
  * Does not compress until postencode. Input remains
  * caller-owned/unmodified; rejection diagnoses, no client I/O or ownership
  * transfer.
@@ -181,7 +183,8 @@ static int TWebPDatasetWriter(const uint8_t *data, size_t data_size,
  * @param[in] cc Nonnegative input byte extent within the remaining strile
  * allocation.
  * @param[in] s Unused sample-plane argument.
- * @return One after staging, zero when input exceeds capacity.
+ * @return One after staging, zero on wrong codec state or when input exceeds
+ * capacity.
  */
 static int TWebPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 {
@@ -841,8 +844,10 @@ static int TWebPPreEncode(TIFF *tif, uint16_t s)
  * @brief Import staged RGB or RGBA encode it and flush the WebP frame.
  * @ingroup libtiff_private_webp
  *
- * Requires staging fully filled before this call; buffer_offset is not
- * checked against full frame size here. Imports dependency picture data,
+ * Fails with a diagnostic unless the state is initialised for encoding.
+ * Staging that was not fully filled has its unwritten tail cleared, so
+ * uninitialised memory is never compressed; the cleared bytes are encoded
+ * as zero samples. Imports dependency picture data,
  * encodes through the bounded raw-buffer writer then flushes.
  * Picture/custom context and raw/file state can change on failure.
  * Dependency ABI selects RGBA/error-detail support. No IFD persistence,
@@ -851,8 +856,8 @@ static int TWebPPreEncode(TIFF *tif, uint16_t s)
  * @param[in,out] tif Non-NULL live WebP handle with coherent raw buffers
  * and established contiguous eight-bit RGB/RGBA geometry; serialise
  * operations.
- * @return One after frame encoding and flush, zero on import/encoding/flush
- * failure.
+ * @return One after frame encoding and flush, zero on wrong codec state or
+ * import/encoding/flush failure.
  */
 static int TWebPPostEncode(TIFF *tif)
 {

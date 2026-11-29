@@ -1795,9 +1795,10 @@ extern "C"
      *
      * Assigns no-op setup/close/cleanup, unsupported encode/decode/seek
      * methods, default sizing, and unknown ratio. Sets tif_decodestatus and
-     * tif_encodestatus to TRUE and clears NOBITREV/NOREADRAW.
-     * Does not free old state, flush data, allocate, read/write bytes, or
-     * report status. Caller must clean up previous codec first.
+     * tif_encodestatus to TRUE and clears NOBITREV/NOREADRAW/UPSAMPLED, so
+     * a codec change does not inherit a previous codec's upsampling. Does not
+     * free old state, flush data, allocate, read/write bytes, or report status.
+     * Caller must clean up previous codec first.
      *
      * @param[in,out] tif Non-NULL live handle whose codec methods and flags
      * are overwritten; serialise access externally.
@@ -1922,12 +1923,12 @@ extern "C"
      * @brief Replace an owned byte array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses the untracked family through a NULL handle. Release the replacement
      * with _TIFFfree(). Returns no status, and no diagnostic is emitted on any
@@ -1935,8 +1936,8 @@ extern "C"
      *
      * @param[in,out] vpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] vp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] vp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count in bytes.
      */
     extern void _TIFFsetByteArray(void **vpp, const void *vp, uint32_t n);
@@ -1945,12 +1946,12 @@ extern "C"
      * @brief Replace an owned byte array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses handle-aware allocation/free and must preserve the same
      * accounting context. Release the replacement with _TIFFfreeExt() using
@@ -1962,8 +1963,8 @@ extern "C"
      * untracked storage.
      * @param[in,out] vpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] vp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] vp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count in bytes.
      */
     extern void _TIFFsetByteArrayExt(TIFF *tif, void **vpp, const void *vp,
@@ -1973,12 +1974,12 @@ extern "C"
      * @brief Replace an owned short array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses the untracked family through a NULL handle. Release the replacement
      * with _TIFFfree(). Returns no status, and no diagnostic is emitted on any
@@ -1986,8 +1987,8 @@ extern "C"
      *
      * @param[in,out] wpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] wp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] wp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count.
      */
     extern void _TIFFsetShortArray(uint16_t **wpp, const uint16_t *wp,
@@ -1997,12 +1998,12 @@ extern "C"
      * @brief Replace an owned short array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses handle-aware allocation/free and must preserve the same
      * accounting context. Release the replacement with _TIFFfreeExt() using
@@ -2014,8 +2015,8 @@ extern "C"
      * untracked storage.
      * @param[in,out] wpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] wp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] wp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count.
      */
     extern void _TIFFsetShortArrayExt(TIFF *tif, uint16_t **wpp,
@@ -2025,12 +2026,12 @@ extern "C"
      * @brief Replace an owned long array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses the untracked family through a NULL handle. Release the replacement
      * with _TIFFfree(). Returns no status, and no diagnostic is emitted on any
@@ -2038,8 +2039,8 @@ extern "C"
      *
      * @param[in,out] lpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] lp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] lp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count.
      */
     extern void _TIFFsetLongArray(uint32_t **lpp, const uint32_t *lp,
@@ -2049,12 +2050,12 @@ extern "C"
      * @brief Replace an owned long array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses handle-aware allocation/free and must preserve the same
      * accounting context. Release the replacement with _TIFFfreeExt() using
@@ -2066,8 +2067,8 @@ extern "C"
      * untracked storage.
      * @param[in,out] lpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] lp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] lp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count.
      */
     extern void _TIFFsetLongArrayExt(TIFF *tif, uint32_t **lpp,
@@ -2077,12 +2078,12 @@ extern "C"
      * @brief Replace an owned float array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses the untracked family through a NULL handle. Release the replacement
      * with _TIFFfree(). Returns no status, and no diagnostic is emitted on any
@@ -2090,8 +2091,8 @@ extern "C"
      *
      * @param[in,out] fpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] fp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] fp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count.
      */
     extern void _TIFFsetFloatArray(float **fpp, const float *fp, uint32_t n);
@@ -2100,12 +2101,12 @@ extern "C"
      * @brief Replace an owned float array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses handle-aware allocation/free and must preserve the same
      * accounting context. Release the replacement with _TIFFfreeExt() using
@@ -2117,8 +2118,8 @@ extern "C"
      * untracked storage.
      * @param[in,out] fpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] fp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] fp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count.
      */
     extern void _TIFFsetFloatArrayExt(TIFF *tif, float **fpp, const float *fp,
@@ -2128,12 +2129,12 @@ extern "C"
      * @brief Replace an owned double array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses the untracked family through a NULL handle. Release the replacement
      * with _TIFFfree(). Returns no status, and no diagnostic is emitted on any
@@ -2141,8 +2142,8 @@ extern "C"
      *
      * @param[in,out] dpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] dp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] dp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count.
      */
     extern void _TIFFsetDoubleArray(double **dpp, const double *dp, uint32_t n);
@@ -2151,12 +2152,12 @@ extern "C"
      * @brief Replace an owned double array with a copied array.
      * @ingroup libtiff_private_memory
      *
-     * Frees the old destination before validating the new size or allocating
-     * its replacement. A NULL source, zero/rejected byte product, or
-     * allocation failure therefore leaves the destination NULL; the old data
-     * is lost. This is not a failure-preserving realloc operation. The
-     * source pointer is borrowed only during the copy and must not alias the
-     * allocation freed first.
+     * Detaches the old destination, copies into a new allocation, and then
+     * frees the old one. A NULL source, zero/rejected byte product, or
+     * allocation failure leaves the destination NULL; the old data is still
+     * freed and lost. This is not a failure-preserving realloc operation.
+     * The source pointer is borrowed only during the copy; because the copy
+     * precedes the free, it may point into the old destination allocation.
      *
      * Uses handle-aware allocation/free and must preserve the same
      * accounting context. Release the replacement with _TIFFfreeExt() using
@@ -2168,8 +2169,8 @@ extern "C"
      * untracked storage.
      * @param[in,out] dpp Non-NULL pointer to an owned compatible array or
      * NULL array pointer; replaced or cleared.
-     * @param[in] dp Readable source for n elements, or NULL to clear; must
-     * not overlap the old destination allocation.
+     * @param[in] dp Readable source for n elements, or NULL to clear; may
+     * point into the old destination allocation.
      * @param[in] n Element count.
      */
     extern void _TIFFsetDoubleArrayExt(TIFF *tif, double **dpp,

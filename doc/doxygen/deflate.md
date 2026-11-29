@@ -9,8 +9,9 @@ functions. Predictor state prefixes the codec allocation.
 
 Whole-strile input can select libdeflate when available, with zlib fallback for
 scanlines and other ineligible requests. The backend choice is per strile;
-repeating a transfer after whole-strile backend use fails. Decode accepts the
-libdeflate insufficient-space status for historical oversized last strips.
+repeating a transfer after whole-strile backend use fails. When libdeflate reports
+insufficient space, as for historical oversized last strips, decode retries the
+strile with zlib, which stops at the requested extent.
 
 Failed zlib decoding can change raw byte counts before committing the raw
 pointer. Errors latch for the current strile and clear remaining output;

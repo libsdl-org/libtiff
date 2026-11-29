@@ -2710,8 +2710,11 @@ extern "C"
      * destructive, with no rollback on allocation failure. Requires a
      * raw-capable codec; owned capacity is rounded to 1024 bytes and
      * zero-filled. Explicit borrowed capacity is stored as supplied, so the
-     * caller must provide a valid positive size. Does not fully restart codec
-     * state or initialise every raw cursor/count field. Allocation/policy
+     * caller must provide a valid positive size. Clears the raw cursor, count
+     * and loaded extent and forgets the current strip/tile, so the next read
+     * reloads its strile into the new buffer; with a codec that cannot seek
+     * within a strile, scanline reading must then restart at the strile's
+     * first row. Does not otherwise restart codec state. Allocation/policy
      * failures dispatch diagnostics. No caller allocation ownership transfers
      * merely by attaching bp.
      *
@@ -2783,7 +2786,8 @@ extern "C"
      * without propagating its result, validates image-width presence, allocates
      * missing strile arrays, computes cached tile/scanline sizes, and sets
      * TIFF_BEENWRITING to freeze most format tags. Can force deferred
-     * strile-array writing without propagating that status. Does not validate
+     * strile-array writing; if that fails, clears TIFF_BEENWRITING again and
+     * fails. Does not validate
      * every tag, input buffer, or codec operation. Reads deferred strile arrays
      * when present and, in update mode with placeholder strile entries,
      * rewrites them in the file through TIFFForceStrileArrayWriting(). Invokes
@@ -2798,8 +2802,8 @@ extern "C"
      * strips/scanlines.
      * @param[in] module Borrowed diagnostic context string, or NULL.
      * @return One after required preparation, zero on detected
-     * mode/organisation/required geometry/allocation failure; nested errors can
-     * coexist with one.
+     * mode/organisation/required geometry/allocation or forced strile-array
+     * write failure; nested errors can coexist with one.
      */
     extern int TIFFWriteCheck(TIFF *tif, int tiles, const char *module);
     /**
@@ -2850,7 +2854,9 @@ extern "C"
      * may allocate and invoke the process-wide tag extender and codec setup,
      * with diagnostics but no reliable status propagation. Subsequently
      * replaces the image field table with the supplied custom schema; the
-     * extender does not extend the final custom table. Clears current/next/data
+     * extender does not extend the final custom table. A NULL infoarray is
+     * diagnosed and leaves the image schema from TIFFDefaultDirectory() in
+     * place; the remaining resets still occur. Clears current/next/data
      * offsets, sets the index to (tdir_t)UINT_MAX, destroys directory maps, and
      * forces the next indexed selection to start from the main-chain header.
      * Descriptors/names remain borrowed and must outlive their use. The schema
@@ -2859,10 +2865,12 @@ extern "C"
      * parent tag; creation does not link it.
      *
      * @param[in,out] tif Non-NULL live handle; caller must serialise access.
-     * @param[in] infoarray Non-NULL valid private schema with long-lived
-     * descriptors and names; TIFFFieldArray is opaque in the public header.
-     * @return Zero unconditionally, even after reported setup failure; inspect
-     * diagnostics rather than interpreting zero as failure.
+     * @param[in] infoarray Valid private schema with long-lived descriptors
+     * and names, or NULL (rejected as described above); TIFFFieldArray is
+     * opaque in the public header.
+     * @return One when infoarray is NULL, otherwise zero, even after other
+     * reported setup failures; inspect diagnostics rather than interpreting
+     * zero as success.
      */
     extern int TIFFCreateCustomDirectory(TIFF *tif,
                                          const TIFFFieldArray *infoarray);
@@ -3279,14 +3287,14 @@ extern void TIFFPrintDirectory(TIFF *tif, FILE *fd, long flags);
  *
  * Requires readable strip organisation; validates row and separate-plane
  * sample through TIFFSeek(). A whole decoded scanline must fit in buf.
- * Invokes decoder and postdecode; after decoder dispatch caches row+1 even
- * on failure. A failed seek can zero the output, while initial
- * mode/organisation rejection or codec failure need not. NULL output is
- * only supported by a specifically configured callback-based codec path,
- * not generally. C++ defaults sample to zero. May allocate or replace
- * handle-owned raw/strile buffers, load deferred metadata, seek and read
- * client I/O, and invoke codec/tag/diagnostic callbacks; reading never
- * writes to the file. No handle or caller-buffer ownership transfers.
+ * Invokes the decoder, and postdecode only after positive decoder success;
+ * after decoder dispatch caches row+1 even on failure. A failed seek can zero
+ * the output, while initial mode/organisation rejection or codec failure need
+ * not. NULL output is only supported by a specifically configured
+ * callback-based codec path, not generally. C++ defaults sample to zero. May
+ * allocate or replace handle-owned raw/strile buffers, load deferred metadata,
+ * seek and read client I/O, and invoke codec/tag/diagnostic callbacks; reading
+ * never writes to the file. No handle or caller-buffer ownership transfers.
  * Failure is not transactional: buffers, codec progress, indices, flags,
  * metadata, or file position can already have changed; disregard partial
  * decoded output unless a codec explicitly documents otherwise. No errno or
@@ -4343,9 +4351,10 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @ingroup libtiff_public_image_reading
      *
      * Checks coordinate bounds, computes the tile index, then delegates to
-     * TIFFReadEncodedTile() with the full-tile sentinel. The buffer must cover
-     * the full decoded tile including edge padding, not just visible pixels.
-     * Output is valid only on success. May allocate or replace handle-owned
+     * TIFFReadEncodedTile() with the full-tile sentinel. Fails if the tile
+     * index overflows 32 bits. The buffer must cover the full decoded tile
+     * including edge padding, not just visible pixels. Output is valid only on
+     * success. May allocate or replace handle-owned
      * raw/strile buffers, load deferred metadata, seek and read client I/O, and
      * invoke codec/tag/diagnostic callbacks; reading never writes to the file.
      * No handle or caller-buffer ownership transfers. Failure is not
@@ -4353,10 +4362,6 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * position can already have changed; disregard partial decoded output
      * unless a codec explicitly documents otherwise. No errno or rollback
      * guarantee. See @ref image_transfers.
-     *
-     * Codec decode callbacks are tested for nonzero here; negative callback
-     * errors can therefore be accepted as completion (including fax errors).
-     * A positive public status can accompany error diagnostics.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.
@@ -4367,7 +4372,7 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @param[in] z Depth slice inside the image.
      * @param[in] s Separate sample plane, zero for ordinary contiguous use.
      * @return Full effective decoded/input tile byte count on success, minus
-     * one on detected coordinate/setup/codec/I/O failure.
+     * one on detected coordinate/tile-index/setup/codec/I/O failure.
      */
     extern tmsize_t TIFFReadTile(TIFF *tif, void *buf, uint32_t x, uint32_t y,
                                  uint32_t z, uint16_t s);
@@ -4376,7 +4381,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @ingroup libtiff_public_image_writing
      *
      * Checks coordinate bounds, computes the tile index, then delegates to
-     * TIFFWriteEncodedTile() with the full-tile sentinel. The buffer must cover
+     * TIFFWriteEncodedTile() with the full-tile sentinel. Fails if the tile
+     * index overflows 32 bits. The buffer must cover
      * the full decoded tile including edge padding, not just visible pixels.
      * Input can be changed by swapping/bit reversal. May allocate or replace
      * handle-owned raw/strile buffers, load deferred metadata, seek and write
@@ -4400,7 +4406,7 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @param[in] z Depth slice inside the image.
      * @param[in] s Separate sample plane, zero for ordinary contiguous use.
      * @return Full effective decoded/input tile byte count on success, minus
-     * one on detected coordinate/setup/codec/I/O failure.
+     * one on detected coordinate/tile-index/setup/codec/I/O failure.
      */
     extern tmsize_t TIFFWriteTile(TIFF *tif, void *buf, uint32_t x, uint32_t y,
                                   uint32_t z, uint16_t s);
@@ -4454,7 +4460,7 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * nonnegative size limits the requested output, clipped to the decoded
      * extent (the last strip can be shorter). Zero requests are not uniform
      * success paths; prefer a positive count. Negative values other than minus
-     * one violate the buffer-extent contract. An uncompressed direct-read
+     * one are diagnosed and rejected. An uncompressed direct-read
      * shortcut bypasses decoder state transitions. Fill failure may zero the
      * requested output; other failure paths need not. May allocate or replace
      * handle-owned raw/strile buffers, load deferred metadata, seek and read
@@ -4484,17 +4490,18 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      *
      * Copies stored bytes without decoding, postdecode sample swapping, or
      * fill-order reversal. Minus one requests the whole stored byte count; a
-     * positive size limits it to the available metadata count. Zero effective
-     * size fails. Requires raw access supported by the codec, valid index,
-     * matching organisation, and readable mode. Payload range is read/mapped
-     * and exact short reads fail; partial destination contents may remain.
-     * Loads deferred strile metadata when needed, then seeks and reads client
-     * I/O or copies from the file mapping; invokes no codec callbacks and
-     * never writes to the file. Allocates no intermediate pixel-data buffer,
-     * but deferred strile metadata queries can allocate or replace
-     * handle-owned offset/count arrays, with the allocation-failure and
-     * borrowed-view effects described for TIFFGetStrileOffset(). On failure
-     * the file position may have moved. No errno or rollback guarantee. See
+     * positive size limits it to the available metadata count. Other negative
+     * sizes are diagnosed and rejected, and zero effective size fails. Requires
+     * raw access supported by the codec, valid index, matching organisation,
+     * and readable mode. Payload range is read/mapped and exact short reads
+     * fail; partial destination contents may remain. Loads deferred strile
+     * metadata when needed, then seeks and reads client I/O or copies from the
+     * file mapping; invokes no codec callbacks and never writes to the file.
+     * Allocates no intermediate pixel-data buffer, but deferred strile metadata
+     * queries can allocate or replace handle-owned offset/count arrays, with
+     * the allocation-failure and borrowed-view effects described for
+     * TIFFGetStrileOffset(). On failure the file position may have moved. No
+     * errno or rollback guarantee. See
      * @ref image_transfers.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
@@ -4519,8 +4526,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * nonnegative size limits the requested output, clipped to the full
      * decoded tile size (edge tiles include padding and are not shortened).
      * Zero requests are not uniform success paths; prefer a positive count.
-     * Negative values other than minus one violate the buffer-extent contract.
-     * An uncompressed direct-read shortcut bypasses decoder state transitions.
+     * Negative values other than minus one are diagnosed and rejected. An
+     * uncompressed direct-read shortcut bypasses decoder state transitions.
      * Fill failure may zero the requested output; other failure paths need
      * not. May allocate or replace handle-owned raw/strile buffers, load
      * deferred metadata, seek and read client I/O, and invoke
@@ -4530,10 +4537,6 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * position can already have changed; disregard partial decoded output
      * unless a codec explicitly documents otherwise. No errno or rollback
      * guarantee. See @ref image_transfers.
-     *
-     * Codec decode callbacks are tested for nonzero here; negative callback
-     * errors can therefore be accepted as completion (including fax errors).
-     * A positive public status can accompany error diagnostics.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.
@@ -4553,17 +4556,18 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      *
      * Copies stored bytes without decoding, postdecode sample swapping, or
      * fill-order reversal. Minus one requests the whole stored byte count; a
-     * positive size limits it to the available metadata count. Zero effective
-     * size fails. Requires raw access supported by the codec, valid index,
-     * matching organisation, and readable mode. Payload range is read/mapped
-     * and exact short reads fail; partial destination contents may remain.
-     * Loads deferred strile metadata when needed, then seeks and reads client
-     * I/O or copies from the file mapping; invokes no codec callbacks and
-     * never writes to the file. Allocates no intermediate pixel-data buffer,
-     * but deferred strile metadata queries can allocate or replace
-     * handle-owned offset/count arrays, with the allocation-failure and
-     * borrowed-view effects described for TIFFGetStrileOffset(). On failure
-     * the file position may have moved. No errno or rollback guarantee. See
+     * positive size limits it to the available metadata count. Other negative
+     * sizes are diagnosed and rejected, and zero effective size fails. Requires
+     * raw access supported by the codec, valid index, matching organisation,
+     * and readable mode. Payload range is read/mapped and exact short reads
+     * fail; partial destination contents may remain. Loads deferred strile
+     * metadata when needed, then seeks and reads client I/O or copies from the
+     * file mapping; invokes no codec callbacks and never writes to the file.
+     * Allocates no intermediate pixel-data buffer, but deferred strile metadata
+     * queries can allocate or replace handle-owned offset/count arrays, with
+     * the allocation-failure and borrowed-view effects described for
+     * TIFFGetStrileOffset(). On failure the file position may have moved. No
+     * errno or rollback guarantee. See
      * @ref image_transfers.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
@@ -4589,21 +4593,18 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * geometry; it does not perform the ordinary public strile-index
      * validation. Temporarily attaches inbuf, may
      * reverse its bits before decode and reverses again afterwards under the
-     * then-current flags. Restores old raw-data pointer/capacity and
-     * ownership/mapping bits, but not complete codec/raw cursor/progress state:
-     * rawcp/rawcc may still refer into input after return. Keep input live
-     * until decoder state is restarted/replaced; do not assume safe
-     * interleaving with normal reads. No allocations are transferred. Startup
-     * failure can zero output; later failure can leave partial output. Other
-     * flags and codec effects survive. Codec setup and decode callbacks run and
-     * can allocate codec state; some codecs (OJPEG) also seek and read the file
-     * there. Never writes to the file. Failure is not transactional; disregard
-     * partial decoded output unless a codec explicitly documents otherwise. No
-     * errno or rollback guarantee. See @ref image_transfers.
-     *
-     * Codec decode callbacks are tested for nonzero here; negative callback
-     * errors can therefore be accepted as completion (including fax errors).
-     * A positive public status can accompany error diagnostics.
+     * then-current flags. Rejects a negative outsize or nonpositive insize.
+     * Restores old raw-data pointer/capacity and ownership/mapping bits,
+     * resets the raw cursor to the restored buffer with no bytes loaded, and
+     * forgets the current strip/tile, so no handle state refers into inbuf
+     * after return and the next ordinary read reloads its strile. Codec
+     * progress is not otherwise restored. No allocations are transferred.
+     * Startup failure can zero output; later failure can leave partial output.
+     * Other flags and codec effects survive. Codec setup and decode callbacks
+     * run and can allocate codec state; some codecs (OJPEG) also seek and read
+     * the file there. Never writes to the file. Failure is not transactional;
+     * disregard partial decoded output unless a codec explicitly documents
+     * otherwise. No errno or rollback guarantee. See @ref image_transfers.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.
@@ -4611,7 +4612,7 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * organisation.
      * @param[in,out] inbuf Borrowed mutable stored-byte buffer of insize bytes;
      * separate from output and handle-owned storage.
-     * @param[in] insize Nonnegative valid raw input extent.
+     * @param[in] insize Positive valid raw input extent.
      * @param[out] outbuf Writable decoded destination of outsize bytes; NULL
      * only with an explicitly compatible callback codec.
      * @param[in] outsize Nonnegative valid decoded extent accepted by the
@@ -4668,7 +4669,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * compression; supply the representation expected by the selected
      * codec/directory. Does not inspect payload correctness or generally
      * prevent overlapping file regions. cc must be a nonnegative representable
-     * input extent; minus one is not a full-strip sentinel. Strip writers can
+     * input extent; a negative cc, including minus one, is diagnosed and
+     * rejected rather than treated as a full-strip sentinel. Strip writers can
      * grow contiguous strile arrays only at the immediately following index;
      * separate-plane arrays cannot grow this way. Establish ImageLength before
      * strile writes; array growth is not a general image-height update. May
@@ -4735,15 +4737,16 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * compression; supply the representation expected by the selected
      * codec/directory. Does not inspect payload correctness or generally
      * prevent overlapping file regions. cc must be a nonnegative representable
-     * input extent; unlike TIFFWriteEncodedTile(), minus one is not a full-tile
-     * sentinel. Requires an existing in-range tile and established image/tile
-     * geometry; cannot grow the image. May allocate handle-owned strile arrays,
-     * load deferred metadata, seek and write client I/O, and invoke
-     * tag/diagnostic callbacks; no codec callbacks run. No handle or
-     * caller-buffer ownership transfers. Failure is not transactional: strile
-     * arrays, flags, file position, or file bytes can already have changed, and
-     * data already written is not removed. No errno, rollback, or durability
-     * guarantee. See @ref image_transfers.
+     * input extent; unlike TIFFWriteEncodedTile(), a negative cc, including
+     * minus one, is diagnosed and rejected rather than treated as a full tile.
+     * Requires an existing in-range tile and established image/tile geometry;
+     * cannot grow the image. May allocate handle-owned strile arrays, load
+     * deferred metadata, seek and write client I/O, and invoke tag/diagnostic
+     * callbacks; no codec callbacks run. No handle or caller-buffer ownership
+     * transfers. Failure is not transactional: strile arrays, flags, file
+     * position, or file bytes can already have changed, and data already
+     * written is not removed. No errno, rollback, or durability guarantee. See
+     * @ref image_transfers.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.

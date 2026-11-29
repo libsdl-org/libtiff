@@ -75,13 +75,13 @@ static int PackBitsPreEncode(TIFF *tif, uint16_t s)
  * @brief Release the PackBits cached row-size allocation.
  * @ingroup libtiff_private_basic_codecs
  *
- * Frees non-NULL tif_data using Ext allocation but does not clear its
- * pointer. Must be paired exactly once with a successful preencode; do not
- * repeat without resetting/reallocating state. No payload flush, I/O or
- * separate diagnostic status.
+ * Frees non-NULL tif_data using Ext allocation and clears the pointer, so
+ * a repeated call is harmless. PackBitsEncodeChunk() also calls it when
+ * encoding fails, because the caller then skips tif_postencode. No payload
+ * flush, I/O or separate diagnostic status.
  *
- * @param[in,out] tif Non-NULL live handle whose tif_data allocation is
- * freed (the pointer is left unchanged); serialise access.
+ * @param[in,out] tif Non-NULL live handle whose tif_data allocation, if
+ * any, is freed and reset to NULL; serialise access.
  * @return One unconditionally.
  */
 static int PackBitsPostEncode(TIFF *tif)
@@ -99,11 +99,15 @@ static int PackBitsPostEncode(TIFF *tif)
  * @brief Encode one byte run region using PackBits packets.
  * @ingroup libtiff_private_basic_codecs
  *
- * Requires nonnegative input length and an adequately sized usable raw
- * output buffer. Combines literal and repeated runs, caps packet lengths at
- * 128, and flushes preserving pending literals as needed. Does not modify
- * caller input. Output/cursors and file bytes can change before a failed
- * flush; diagnostics follow I/O helpers. No returned ownership.
+ * Requires nonnegative input length and an allocated raw output buffer.
+ * Combines literal and repeated runs, caps packet lengths at 128, and
+ * flushes preserving pending literals as needed. If the raw buffer still
+ * lacks room for the next packet byte(s) after a flush, as can happen with
+ * a small caller-supplied buffer, it records the bytes already encoded in
+ * the raw cursor and count, emits an error and fails rather than overrun
+ * the buffer. Does not modify caller input. Output/cursors and file bytes
+ * can change before a failure; diagnostics follow I/O helpers. No returned
+ * ownership.
  *
  * @param[in,out] tif Non-NULL live handle with an allocated raw buffer; the
  * raw cursor and count advance and TIFFFlushData1() can be called; serialise
@@ -112,7 +116,8 @@ static int PackBitsPostEncode(TIFF *tif)
  * extent.
  * @param[in] cc Nonnegative number of input bytes to encode.
  * @param[in] s Sample plane (ignored).
- * @return One after encoding, zero on flush failure.
+ * @return One after encoding, zero on flush failure or when the raw buffer
+ * is too small.
  */
 static int PackBitsEncode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
@@ -304,10 +309,10 @@ static int PackBitsEncode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
  * @ingroup libtiff_private_basic_codecs
  *
  * Requires positive cached rowsize and a nonnegative input extent. Breaks
- * at row boundaries, permitting a final partial row. Currently checks the
- * inner encoder for negative status even though its flush failure returns
- * zero, so such failure is not propagated and later chunks can continue.
- * Caller input remains borrowed; raw/file state can change.
+ * at row boundaries, permitting a final partial row. Stops at the first
+ * inner encoder failure and releases the preencode state with
+ * PackBitsPostEncode(), since the caller then returns without calling
+ * tif_postencode. Caller input remains borrowed; raw/file state can change.
  *
  * @param[in,out] tif Non-NULL live handle whose tif_data holds the cached
  * row size from PackBitsPreEncode(); serialise access.
@@ -315,8 +320,7 @@ static int PackBitsEncode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
  * @param[in] cc Nonnegative number of input bytes, split into row-sized
  * chunks.
  * @param[in] s Sample plane, forwarded unchanged to PackBitsEncode().
- * @return One on normal loop completion; inner zero failures are not
- * reflected by this wrapper, so the -1 path is unreachable.
+ * @return One after encoding all chunks, zero if PackBitsEncode() fails.
  */
 static int PackBitsEncodeChunk(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 {

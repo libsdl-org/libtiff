@@ -3079,9 +3079,9 @@ static int DecodeRowError(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
               * the entire output first, computes checked clump/packed byte
               * extents, gathers component rows and repacks ABI-specific samples
               * with optional temporary staging. Clamps the last strip to image
-              * rows and rejects insufficient per-clump capacity. Existing byte
-              * casts in component gathering remain part of wide-sample
-              * behavior; this contract is not a precision proof. Frees
+              * rows and rejects insufficient per-clump capacity. Component
+              * gathering stores TIFF_JSAMPLE values, so twelve-bit samples are
+              * not truncated to eight bits. Frees
               * temporary staging on ordinary exits. Advances row/scancount, but
               * does not generally commit raw cursors as the normal decoder
               * does. Failure leaves partial output/state; a negative dependency
@@ -4177,10 +4177,9 @@ static int JPEGEncodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
  *
  * When raw rows are pending, repeats the last component row to complete the
  * MCU group, emits it and then invokes the compression finish wrapper. Each
- * repeated row copies width_in_blocks * DCTSIZE * sizeof(JSAMPLE) bytes; in
- * dual-mode twelve-bit builds, where ds_buffer rows hold 16-bit samples but
- * JSAMPLE is still 8-bit, this covers only the first half of each row (a
- * known defect; the size should use TIFF_JSAMPLE). Dependency callbacks can
+ * repeated row copies width_in_blocks * DCTSIZE * sizeof(TIFF_JSAMPLE)
+ * bytes, so whole rows are copied for both eight- and twelve-bit samples.
+ * Dependency callbacks can
  * flush client output; failure leaves partial state/file data. Does not
  * persist IFD or promise durability; no ownership transfer.
  *

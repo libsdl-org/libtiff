@@ -12,12 +12,15 @@ reversal, or decompression. Encoded reads decode into caller storage and apply
 postdecode conversion. Coordinate tile interfaces select a tile and transfer
 its full decoded extent, including edge padding. Scanline access requires
 strip organisation. Codec support determines whether random/backward scanline
-access works.
+access works. A decoder status of zero or less fails every read path. The
+coordinate tile interfaces fail when the computed tile index would overflow
+32 bits, rather than use the zero that TIFFComputeTile() returns.
 
 The minus-one extent convention differs across interfaces. Reads use it for
-the complete raw or decoded strile. TIFFWriteEncodedTile() treats every
+the complete raw or decoded strile and reject other negative sizes. TIFFWriteEncodedTile() treats every
 nonpositive or oversized request as a full tile. TIFFWriteEncodedStrip()
-requires a nonnegative byte extent and does not implement that sentinel.
+requires a nonnegative byte extent and does not implement that sentinel; the
+raw strip and tile writers reject any negative extent.
 Successful strile writers return accepted input bytes, not compressed size.
 TIFFWriteScanline() returns codec status; zero and minus one are failures.
 
@@ -32,7 +35,10 @@ TIFFReadBufferSetup() and TIFFWriteBufferSetup() replace the previous raw
 buffer. A supplied buffer is borrowed and must outlive its use by the handle.
 A NULL pointer requests handle-owned allocation. Replacement can discard old
 contents, invalidate old views, and fail after releasing old owned storage.
-Flush pending output before replacing its buffer. The write size-minus-one
+TIFFReadBufferSetup() also clears the raw cursor and current strile, so the
+next read reloads into the new buffer; mid-strile scanline reading may need to
+restart at the strile's first row. Flush pending output before replacing its
+buffer. The write size-minus-one
 convention forces an owned default allocation even when a pointer was supplied.
 
 Private allocate-and-decode helpers allocate only when the caller's output
@@ -43,10 +49,11 @@ request; these helpers do not prove that relation.
 
 TIFFReadFromUserBuffer() temporarily attaches writable caller input and can
 reverse its bits. It restores the saved raw pointer/capacity and ownership bits,
-but does not restore every cursor or codec state. In particular, a raw cursor
-can still refer into the caller's input. Keep the input live until decoding is
-restarted or the raw input is replaced. This API requires a valid strile index
-and geometry established by its caller.
+resets the raw cursor to that buffer and forgets the current strile, so no
+handle state refers into the caller's input after it returns; other codec state
+is not restored. This API requires a valid strile index and geometry
+established by its caller, and rejects nonpositive input or negative output
+sizes.
 
 ## Failure state and persistence
 

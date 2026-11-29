@@ -28,9 +28,8 @@ restores methods and releases buffers/state without finishing or flushing
 payload. Header declarations document generated transition storage; table
 contents and their generator remain separate from the decoder contracts.
 
-The public encoded-tile and user-buffer read paths currently test decoder
-callbacks for nonzero, so a fax decoder's negative error can be accepted there
-as completion. Their public contracts explicitly retain that status limitation.
+The public read paths treat a zero or negative decoder status as failure, so
+a fax decoder's negative error fails the read.
 
 A 64-by-9 bilevel scanline round trip with three-row strips succeeds for CCITT
 RLE, Group 3 and Group 4. The RLE/W case emits a premature-EOL warning and

@@ -156,7 +156,9 @@ coexist with a one return. No writer promises fsync or crash durability.
 
 All write operations can alter file bytes, links, offsets/maps/flags, buffers,
 and values before a detected failure. Rewrite clears the predecessor/header
-link before replacement succeeds, so a failure can leave the chain detached.
+link before replacement succeeds, so a failure can leave the chain detached;
+an IFD loop found while locating the predecessor fails before any link is
+patched. Linking and custom-IFD appends fail if the end-of-file seek fails.
 External payload writes can precede the final IFD write. There is no rollback.
 The caller decides how to handle pending dirty values and recover a failed
 client resource. No general errno contract replaces the documented return and
