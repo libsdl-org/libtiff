@@ -35,7 +35,8 @@
  *    reporting success and leaving a NULL pointer behind,
  *  - a ColorMap that is still long enough for a narrower BitsPerSample
  *    survives the change, since discarding it would write a Palette image
- *    with no ColorMap,
+ *    with no ColorMap, is written with the narrower length, and is
+ *    restored in full when BitsPerSample is widened back again,
  *  - TIFFSetField() rejects a TransferFunction with a missing curve and
  *    keeps the curves that were already installed,
  *  - a ColorMap set for the BitsPerSample that is finally used still
@@ -295,6 +296,261 @@ failure:
     return 1;
 }
 
+/* Narrowing BitsPerSample only shortens the recorded length of the
+ * ColorMap; the 256 entries allocated for BitsPerSample=8 are still there.
+ * Widening back to 8 must therefore restore the whole original map rather
+ * than cancel it. */
+static int test_colormap_restored_by_widening(void)
+{
+    TIFF *tif;
+    TIFFErrorHandler warnHandler;
+    const uint16_t *cm[3];
+    int ret;
+    int i;
+    int l;
+
+    tif = TIFFOpen(filename, "w");
+    if (tif == NULL)
+    {
+        fprintf(stderr, "Can't create %s.\n", filename);
+        return 1;
+    }
+    if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_PALETTE))
+        goto failure;
+    if (!TIFFSetField(tif, TIFFTAG_COLORMAP, final_map[0], final_map[1],
+                      final_map[2]))
+    {
+        fprintf(stderr, "Can't set a ColorMap for BitsPerSample=%d.\n",
+                FINAL_BPS);
+        goto failure;
+    }
+    /* No warning is expected here, but suppress one rather than let it
+     * decide the result. */
+    warnHandler = TIFFSetWarningHandler(NULL);
+    ret = TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, NARROW_BPS) &&
+          TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, FINAL_BPS);
+    TIFFSetWarningHandler(warnHandler);
+    if (!ret)
+    {
+        fprintf(stderr, "Can't change BitsPerSample to %d and back to %d.\n",
+                NARROW_BPS, FINAL_BPS);
+        goto failure;
+    }
+    if (!TIFFGetField(tif, TIFFTAG_COLORMAP, &cm[0], &cm[1], &cm[2]))
+    {
+        fprintf(stderr,
+                "ColorMap of %d entries did not survive BitsPerSample "
+                "changing to %d and back to %d.\n",
+                FINAL_COUNT, NARROW_BPS, FINAL_BPS);
+        goto failure;
+    }
+    for (i = 0; i < 3; i++)
+    {
+        for (l = 0; l < FINAL_COUNT; l++)
+        {
+            if (cm[i][l] != final_map[i][l])
+            {
+                fprintf(stderr,
+                        "Restored ColorMap plane %d entry %d is %u, expected "
+                        "%u.\n",
+                        i, l, cm[i][l], final_map[i][l]);
+                goto failure;
+            }
+        }
+    }
+    TIFFClose(tif);
+    unlink(filename);
+    return 0;
+
+failure:
+    TIFFClose(tif);
+    unlink(filename);
+    return 1;
+}
+
+static int warning_count;
+
+static int count_warnings(TIFF *tif, void *user_data, const char *module,
+                          const char *fmt, va_list ap)
+{
+    (void)tif;
+    (void)user_data;
+    (void)ap;
+    fprintf(stderr, "warning: %s: %s\n", module ? module : "(null)", fmt);
+    warning_count++;
+    return 1;
+}
+
+/* Decode a 16- or 32-bit value stored in the byte order of the file. */
+static uint16_t get16(int big_endian, const unsigned char *p)
+{
+    return big_endian ? (uint16_t)((p[0] << 8) | p[1])
+                      : (uint16_t)((p[1] << 8) | p[0]);
+}
+
+static uint32_t get32(int big_endian, const unsigned char *p)
+{
+    return big_endian ? ((uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 |
+                         (uint32_t)p[2] << 8 | (uint32_t)p[3])
+                      : ((uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 |
+                         (uint32_t)p[1] << 8 | (uint32_t)p[0]);
+}
+
+/* Find @p tag in the first IFD of the classic TIFF file @p path and return
+ * the count recorded in its entry through @p countp.  The file is parsed by
+ * hand so that the check sees what was written, not what libtiff makes of
+ * it when reading.  Returns 0 on success, 1 if the file cannot be parsed or
+ * the tag is not there. */
+static int read_first_ifd_tag_count(const char *path, uint16_t tag,
+                                    uint32_t *countp)
+{
+    FILE *fp;
+    unsigned char hdr[8];
+    unsigned char entry[12];
+    unsigned char buf[2];
+    int big_endian;
+    uint32_t offset;
+    uint16_t nentries;
+    uint16_t n;
+    int ret = 1;
+
+    fp = fopen(path, "rb");
+    if (fp == NULL)
+        return 1;
+    if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+        goto done;
+    if (hdr[0] == 'I' && hdr[1] == 'I')
+        big_endian = 0;
+    else if (hdr[0] == 'M' && hdr[1] == 'M')
+        big_endian = 1;
+    else
+        goto done;
+    if (get16(big_endian, hdr + 2) != 42) /* classic TIFF only */
+        goto done;
+    offset = get32(big_endian, hdr + 4);
+    if (fseek(fp, (long)offset, SEEK_SET) != 0 ||
+        fread(buf, 1, sizeof(buf), fp) != sizeof(buf))
+        goto done;
+    nentries = get16(big_endian, buf);
+    for (n = 0; n < nentries; n++)
+    {
+        if (fread(entry, 1, sizeof(entry), fp) != sizeof(entry))
+            goto done;
+        if (get16(big_endian, entry) == tag)
+        {
+            *countp = get32(big_endian, entry + 4);
+            ret = 0;
+            goto done;
+        }
+    }
+
+done:
+    fclose(fp);
+    return ret;
+}
+
+/* A ColorMap narrowed from BitsPerSample=8 to 4 has to be written with the
+ * 3*16 entries that BitsPerSample=4 calls for, so that reading the file
+ * back sees a ColorMap consistent with the directory. */
+static int test_narrowed_colormap_on_disk(void)
+{
+    TIFF *tif;
+    TIFFOpenOptions *opts;
+    TIFFErrorHandler warnHandler;
+    unsigned char buf[4];
+    uint32_t row;
+    uint32_t count = 0;
+    int ret;
+
+    tif = TIFFOpen(filename, "w");
+    if (tif == NULL)
+    {
+        fprintf(stderr, "Can't create %s.\n", filename);
+        return 1;
+    }
+    if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_PALETTE))
+        goto failure;
+    if (!TIFFSetField(tif, TIFFTAG_COLORMAP, final_map[0], final_map[1],
+                      final_map[2]))
+    {
+        fprintf(stderr, "Can't set a ColorMap for BitsPerSample=%d.\n",
+                FINAL_BPS);
+        goto failure;
+    }
+    /* No warning is expected here, but suppress one rather than let it
+     * decide the result. */
+    warnHandler = TIFFSetWarningHandler(NULL);
+    ret = TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, NARROW_BPS);
+    TIFFSetWarningHandler(warnHandler);
+    if (!ret)
+    {
+        fprintf(stderr, "Can't change BitsPerSample to %d.\n", NARROW_BPS);
+        goto failure;
+    }
+    memset(buf, 0, sizeof(buf));
+    for (row = 0; row < length; row++)
+    {
+        if (TIFFWriteScanline(tif, buf, row, 0) < 0)
+        {
+            fprintf(stderr, "Can't write scanline %u.\n", row);
+            goto failure;
+        }
+    }
+    TIFFClose(tif);
+
+    /* TIFFOpenExt() reads the first directory, so any complaint about the
+     * ColorMap comes through the handler. */
+    opts = TIFFOpenOptionsAlloc();
+    if (opts == NULL)
+    {
+        fprintf(stderr, "Can't allocate TIFFOpenOptions.\n");
+        unlink(filename);
+        return 1;
+    }
+    TIFFOpenOptionsSetWarningHandlerExtR(opts, count_warnings, NULL);
+    warning_count = 0;
+    tif = TIFFOpenExt(filename, "r", opts);
+    TIFFOpenOptionsFree(opts);
+    if (tif == NULL)
+    {
+        fprintf(stderr, "Can't open %s for reading.\n", filename);
+        unlink(filename);
+        return 1;
+    }
+    if (warning_count != 0)
+    {
+        fprintf(stderr,
+                "%d warning(s) reading back a ColorMap narrowed to "
+                "BitsPerSample=%d.\n",
+                warning_count, NARROW_BPS);
+        goto failure;
+    }
+    TIFFClose(tif);
+
+    if (read_first_ifd_tag_count(filename, TIFFTAG_COLORMAP, &count))
+    {
+        fprintf(stderr, "Can't find the ColorMap entry in %s.\n", filename);
+        unlink(filename);
+        return 1;
+    }
+    if (count != 3 * NARROW_COUNT)
+    {
+        fprintf(stderr,
+                "ColorMap narrowed to BitsPerSample=%d was written with %u "
+                "values, expected %d.\n",
+                NARROW_BPS, count, 3 * NARROW_COUNT);
+        unlink(filename);
+        return 1;
+    }
+    unlink(filename);
+    return 0;
+
+failure:
+    TIFFClose(tif);
+    unlink(filename);
+    return 1;
+}
+
 /* As for the ColorMap, a TransferFunction with a missing curve has to be
  * refused before anything is installed, so that the curves the caller set
  * earlier are still there afterwards. */
@@ -453,6 +709,8 @@ int main(void)
     failed |= test_transferfunction_is_cancelled();
     failed |= test_incomplete_colormap_is_refused();
     failed |= test_colormap_survives_narrowing();
+    failed |= test_colormap_restored_by_widening();
+    failed |= test_narrowed_colormap_on_disk();
     failed |= test_incomplete_transferfunction_is_refused();
     failed |= test_colormap_roundtrip();
 

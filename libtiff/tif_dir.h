@@ -101,18 +101,27 @@ typedef struct
     float td_xposition, td_yposition;
     uint16_t td_pagenumber[2];
     /*
-     * td_colormap is three planes of td_colormap_count entries each, and
-     * td_colormap_count is the only record the directory keeps of that
-     * length.  It is installed together with the planes and is zero when
-     * no plane is allocated.  Whether the tag is present is FIELD_COLORMAP;
-     * the count says how long the arrays are, not whether they are set.
+     * td_colormap is three planes of td_colormap_alloc entries each, of
+     * which the first td_colormap_count describe the directory and are
+     * written with it.  Both are installed together with the planes and
+     * are zero when no plane is allocated.  The count is the capacity
+     * until BitsPerSample is narrowed, which shortens the count but keeps
+     * the planes, so that widening BitsPerSample again up to the capacity
+     * restores the entries.  Whether the tag is present is FIELD_COLORMAP;
+     * the count and capacity say how long the arrays are, not whether they
+     * are set.
      */
     uint16_t *td_colormap[3];
     /**
-     * @brief Number of entries in each installed ColorMap plane, zero when
-     * none is installed.
+     * @brief Number of entries in each ColorMap plane that the directory
+     * uses, zero when none is installed.
      */
     uint32_t td_colormap_count;
+    /**
+     * @brief Number of entries allocated in each ColorMap plane, zero when
+     * none is installed.
+     */
+    uint32_t td_colormap_alloc;
     uint16_t td_halftonehints[2];
     uint16_t td_extrasamples;
     uint16_t *td_sampleinfo;

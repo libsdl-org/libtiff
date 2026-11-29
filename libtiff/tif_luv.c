@@ -1924,6 +1924,7 @@ static void LogLuvClose(TIFF *tif)
                 td->td_transferfunction[i] = NULL;
             }
             td->td_colormap_count = 0;
+            td->td_colormap_alloc = 0;
             td->td_transferfunction_count = 0;
             TIFFClrFieldBit(tif, FIELD_COLORMAP);
             TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
