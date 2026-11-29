@@ -194,6 +194,12 @@ if(NOT BUILD_SHARED_LIBS)
   set_target_properties(test_transferfunction_write_read PROPERTIES LINKER_LANGUAGE CXX)
   target_link_libraries(test_transferfunction_write_read PRIVATE tiff)
   list(APPEND simple_tests test_transferfunction_write_read)
+
+  add_executable(test_overflow_ext ../placeholder.h)
+  target_sources(test_overflow_ext PRIVATE test_overflow_ext.c)
+  set_target_properties(test_overflow_ext PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_overflow_ext PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_overflow_ext)
 endif()
 
 add_executable(custom_dir_EXIF_231 ../placeholder.h)
@@ -244,12 +250,36 @@ set_target_properties(test_append_to_strip PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_append_to_strip PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_append_to_strip)
 
+add_executable(test_deflate_extra_data ../placeholder.h)
+target_sources(test_deflate_extra_data PRIVATE test_deflate_extra_data.c)
+set_target_properties(test_deflate_extra_data PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_deflate_extra_data PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_deflate_extra_data)
+
+add_executable(test_write_seek_failure ../placeholder.h)
+target_sources(test_write_seek_failure PRIVATE test_write_seek_failure.c)
+set_target_properties(test_write_seek_failure PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_write_seek_failure PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_write_seek_failure)
+
+add_executable(test_packbits_small_write_buffer ../placeholder.h)
+target_sources(test_packbits_small_write_buffer PRIVATE test_packbits_small_write_buffer.c)
+set_target_properties(test_packbits_small_write_buffer PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_packbits_small_write_buffer PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_packbits_small_write_buffer)
+
 add_executable(test_ifd_loop_detection ../placeholder.h)
 target_sources(test_ifd_loop_detection PRIVATE test_ifd_loop_detection.c)
 set_target_properties(test_ifd_loop_detection PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_ifd_loop_detection PRIVATE tiff tiff_port)
 target_compile_definitions(test_ifd_loop_detection PRIVATE SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\")
 list(APPEND simple_tests test_ifd_loop_detection)
+
+add_executable(test_tile_index_overflow ../placeholder.h)
+target_sources(test_tile_index_overflow PRIVATE test_tile_index_overflow.c)
+set_target_properties(test_tile_index_overflow PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_tile_index_overflow PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_tile_index_overflow)
 
 add_executable(test_RGBAImage ../placeholder.h)
 target_sources(test_RGBAImage PRIVATE test_RGBAImage.c)
@@ -466,6 +496,12 @@ endfunction()
 foreach(target IN LISTS simple_tests)
   tiff_test_stdout_noargs("${target}" "${target}")
 endforeach()
+
+# The stdout wrapper puts the built libtiff on PATH (needed on Windows and
+# Cygwin), but turns exit status 77 into a failure, so detect the skip from
+# the test's message instead.
+set_tests_properties(test_packbits_small_write_buffer PROPERTIES
+  SKIP_REGULAR_EXPRESSION "PackBits compression support is not configured: skipped")
 
 if(tiff-tools)
   # PPM
