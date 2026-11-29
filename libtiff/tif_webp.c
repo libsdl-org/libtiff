@@ -666,11 +666,10 @@ static int TWebPPostEncode(TIFF *tif)
 
     /* The whole buffer is compressed below. If fewer bytes than a full
      * strip/tile were written, clear the rest instead of compressing
-     * uninitialized memory into the file. Check the codec state so we do
-     * not touch a decode buffer if post-encode runs after switching to
+     * uninitialized memory into the file. The state check above ensures
+     * this is the encode buffer, not a decode buffer left by switching to
      * reading on an "r+" handle. */
-    if (sp->state == LSTATE_INIT_ENCODE && sp->pBuffer != NULL &&
-        sp->buffer_offset < sp->buffer_size)
+    if (sp->pBuffer != NULL && sp->buffer_offset < sp->buffer_size)
         memset(sp->pBuffer + sp->buffer_offset, 0,
                sp->buffer_size - sp->buffer_offset);
 
