@@ -837,7 +837,12 @@ static int LERCEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 
     (void)s;
     assert(sp != NULL);
-    assert(sp->state == LSTATE_INIT_ENCODE);
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC codec state is not initialized for encoding");
+        return 0;
+    }
 
     if ((uint64_t)sp->uncompressed_offset + (uint64_t)cc >
         sp->uncompressed_size)
@@ -864,6 +869,13 @@ static int LERCPostEncode(TIFF *tif)
     TIFFDirectory *td = &tif->tif_dir;
     int use_mask = 0;
     unsigned dst_nbands = td->td_samplesperpixel;
+
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC codec state is not initialized for encoding");
+        return 0;
+    }
 
     if (sp->uncompressed_offset != sp->uncompressed_size)
     {

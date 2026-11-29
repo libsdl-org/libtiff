@@ -385,7 +385,12 @@ static int ZIPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     ZIPState *sp = ZIPEncoderState(tif);
 
     assert(sp != NULL);
-    assert(sp->state == ZSTATE_INIT_ENCODE);
+    if (sp->state != ZSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "ZIP codec state is not initialized for encoding");
+        return 0;
+    }
 
     (void)s;
 
@@ -520,6 +525,13 @@ static int ZIPPostEncode(TIFF *tif)
     static const char module[] = "ZIPPostEncode";
     ZIPState *sp = ZIPEncoderState(tif);
     int state;
+
+    if (sp->state != ZSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "ZIP codec state is not initialized for encoding");
+        return 0;
+    }
 
 #if LIBDEFLATE_SUPPORT
     if (sp->libdeflate_state == 1)

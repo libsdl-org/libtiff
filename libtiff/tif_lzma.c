@@ -319,7 +319,12 @@ static int LZMAEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     LZMAState *sp = LZMAEncoderState(tif);
 
     assert(sp != NULL);
-    assert(sp->state == LSTATE_INIT_ENCODE);
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LZMA codec state is not initialized for encoding");
+        return 0;
+    }
 
     (void)s;
     sp->stream.next_in = bp;
@@ -364,6 +369,13 @@ static int LZMAPostEncode(TIFF *tif)
     static const char module[] = "LZMAPostEncode";
     LZMAState *sp = LZMAEncoderState(tif);
     lzma_ret ret;
+
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LZMA codec state is not initialized for encoding");
+        return 0;
+    }
 
     sp->stream.avail_in = 0;
     do
