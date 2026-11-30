@@ -72,8 +72,7 @@ static int test_pixarlog_lowbps(int use_colormap, uint16_t bps)
     }
 
     tmsize_t sz = TIFFStripSize(tif);
-    unsigned char *buf =
-        (unsigned char *)calloc(1, (size_t)(sz > 0 ? sz : 1));
+    unsigned char *buf = (unsigned char *)calloc(1, (size_t)(sz > 0 ? sz : 1));
     if (!buf)
     {
         TIFFClose(tif);
@@ -109,8 +108,9 @@ static int test_pixarlog_lowbps(int use_colormap, uint16_t bps)
 
     if (out_bps != 8)
     {
-        fprintf(stderr, "  %s-bps%u: expected BPS=8 after PixarLogClose, got "
-                        "%u\n",
+        fprintf(stderr,
+                "  %s-bps%u: expected BPS=8 after PixarLogClose, got "
+                "%u\n",
                 tag_name, bps, out_bps);
         return 1;
     }
@@ -127,26 +127,10 @@ static int test_pixarlog_lowbps(int use_colormap, uint16_t bps)
 
 int main(void)
 {
-    /* Runtime check: skip when PixarLog support was not compiled in. */
+    if (!TIFFIsCODECConfigured(COMPRESSION_PIXARLOG))
     {
-        TIFF *tif = TIFFOpen(fname, "w");
-        if (!tif)
-        {
-            fprintf(stderr, "Cannot create temporary file\n");
-            return 1;
-        }
-        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
-        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
-        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
-        TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
-        int ok = TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_PIXARLOG);
-        TIFFClose(tif);
-        unlink(fname);
-        if (!ok)
-        {
-            fprintf(stderr, "PixarLog compression not supported; skipping\n");
-            return 77;
-        }
+        printf("PixarLog codec not configured; skipping test\n");
+        return 0;
     }
 
     int failures = 0;
