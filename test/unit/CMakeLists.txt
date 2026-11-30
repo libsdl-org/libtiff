@@ -10,9 +10,9 @@
 # executable links either tiff_unit or tiff to provide the library, so that
 # black-box tests do not pull in the internals archive.
 # The Google Test headers (but not the library: every test executable
-# already links GTest::gtest, which resolves the support code's references
-# at final link, and listing it twice draws a duplicate-library warning
-# from the Apple linker).
+# links GTest::gtest through GTest::gtest_main, which resolves the support
+# code's references at final link, and listing the library twice draws a
+# duplicate-library warning from the Apple linker).
 add_library(tiff_test_support STATIC tiff_test_support.cpp)
 target_include_directories(tiff_test_support PUBLIC
                            ${CMAKE_CURRENT_SOURCE_DIR}
@@ -28,8 +28,11 @@ set_target_properties(tiff_test_support PROPERTIES
 # registers it with CTest under the "unit" label.
 function(tiff_unit_test name)
   add_executable(unit_${name} test_${name}.cpp)
+  # GTest::gtest_main carries GTest::gtest in its interface; listing both
+  # would put libgtest.a on the link line twice, which the Apple linker
+  # warns about.
   target_link_libraries(unit_${name} PRIVATE
-                        tiff_test_support tiff_unit tiff_port GTest::gtest GTest::gtest_main)
+                        tiff_test_support tiff_unit tiff_port GTest::gtest_main)
   target_compile_features(unit_${name} PRIVATE cxx_std_17)
   set_target_properties(unit_${name} PROPERTIES
                         CXX_STANDARD 17
@@ -44,8 +47,9 @@ endfunction()
 # so only the public API is available.  Registered under the "unit" label.
 function(tiff_public_test name)
   add_executable(unit_${name} test_${name}.cpp)
+  # As above: GTest::gtest comes through GTest::gtest_main.
   target_link_libraries(unit_${name} PRIVATE
-                        tiff_test_support tiff GTest::gtest GTest::gtest_main)
+                        tiff_test_support tiff GTest::gtest_main)
   target_compile_features(unit_${name} PRIVATE cxx_std_17)
   set_target_properties(unit_${name} PROPERTIES
                         CXX_STANDARD 17
