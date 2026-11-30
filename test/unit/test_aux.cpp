@@ -14,6 +14,9 @@
 namespace
 {
 
+using tifftest::GlobalDiagnostics;
+using tifftest::isDiag;
+
 // A writable in-memory TIFF whose diagnostics are captured.  The TIFF
 // handle is only used by the functions under test for error reporting.
 class AuxTest : public ::testing::Test
@@ -61,9 +64,16 @@ TEST_F(AuxTest, Multiply32Overflow)
 
 TEST(AuxNullTiff, Multiply32NullTiffNoCrash)
 {
-    // Default handler may print to stderr on the overflow path.
+    // With no TIFF handle the overflow diagnostic goes to the process
+    // global handler: capture it there.
+    GlobalDiagnostics diag;
     EXPECT_EQ(_TIFFMultiply32(nullptr, 3, 4, "mod"), 12u);
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
     EXPECT_EQ(_TIFFMultiply32(nullptr, UINT32_MAX, 2, "mod"), 0u);
+    ASSERT_EQ(GlobalDiagnostics::errors().size(), 1u);
+    EXPECT_TRUE(
+        isDiag(GlobalDiagnostics::errors()[0], "mod", {"Integer overflow"}));
+    EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 }
 
 /* ---- _TIFFMultiply64 ------------------------------------------------- */
@@ -92,8 +102,15 @@ TEST_F(AuxTest, Multiply64Overflow)
 
 TEST(AuxNullTiff, Multiply64NullTiffNoCrash)
 {
+    // As for _TIFFMultiply32: the diagnostic goes to the global handler.
+    GlobalDiagnostics diag;
     EXPECT_EQ(_TIFFMultiply64(nullptr, 3, 4, "mod"), 12u);
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
     EXPECT_EQ(_TIFFMultiply64(nullptr, UINT64_MAX, 2, "mod"), 0u);
+    ASSERT_EQ(GlobalDiagnostics::errors().size(), 1u);
+    EXPECT_TRUE(
+        isDiag(GlobalDiagnostics::errors()[0], "mod", {"Integer overflow"}));
+    EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 }
 
 /* ---- _TIFFAdd64 ------------------------------------------------------ */
@@ -125,8 +142,11 @@ TEST_F(AuxTest, Add64OverflowNullWhereIsSilent)
 TEST(AuxNullTiff, Add64NullTiffIsSilent)
 {
     // Unlike the multiply functions, a NULL tif suppresses the error.
+    GlobalDiagnostics diag;
     EXPECT_EQ(_TIFFAdd64(nullptr, 1, 2, "mod"), 3u);
     EXPECT_EQ(_TIFFAdd64(nullptr, UINT64_MAX, 1, "mod"), 0u);
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
+    EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 }
 
 /* ---- _TIFFClampDoubleToFloat ----------------------------------------- */
@@ -233,9 +253,12 @@ TEST_F(AuxTest, MultiplySSizeNullWhereIsSilent)
 
 TEST(AuxNullTiff, MultiplySSizeNullTiffIsSilent)
 {
+    GlobalDiagnostics diag;
     EXPECT_EQ(_TIFFMultiplySSize(nullptr, 3, 4, "mod"), 12);
     EXPECT_EQ(_TIFFMultiplySSize(nullptr, 0, 4, "mod"), 0);
     EXPECT_EQ(_TIFFMultiplySSize(nullptr, TIFF_TMSIZE_T_MAX, 2, "mod"), 0);
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
+    EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 }
 
 /* ---- _TIFFAddSSize --------------------------------------------------- */
@@ -276,9 +299,12 @@ TEST_F(AuxTest, AddSSizeNullWhereIsSilent)
 
 TEST(AuxNullTiff, AddSSizeNullTiffIsSilent)
 {
+    GlobalDiagnostics diag;
     EXPECT_EQ(_TIFFAddSSize(nullptr, 1, 2, "mod"), 3);
     EXPECT_EQ(_TIFFAddSSize(nullptr, -1, 2, "mod"), 0);
     EXPECT_EQ(_TIFFAddSSize(nullptr, TIFF_TMSIZE_T_MAX, 1, "mod"), 0);
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
+    EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 }
 
 /* ---- _TIFFCastUInt64ToSSize / ToUInt32 ------------------------------- */
@@ -304,8 +330,11 @@ TEST_F(AuxTest, CastUInt64ToSSize)
 
 TEST(AuxNullTiff, CastUInt64ToSSizeNullTiffIsSilent)
 {
+    GlobalDiagnostics diag;
     EXPECT_EQ(_TIFFCastUInt64ToSSize(nullptr, 7, "mod"), 7);
     EXPECT_EQ(_TIFFCastUInt64ToSSize(nullptr, UINT64_MAX, "mod"), 0);
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
+    EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 }
 
 TEST_F(AuxTest, CastUInt64ToUInt32)
@@ -324,8 +353,11 @@ TEST_F(AuxTest, CastUInt64ToUInt32)
 
 TEST(AuxNullTiff, CastUInt64ToUInt32NullTiffIsSilent)
 {
+    GlobalDiagnostics diag;
     EXPECT_EQ(_TIFFCastUInt64ToUInt32(nullptr, 7, "mod"), 7u);
     EXPECT_EQ(_TIFFCastUInt64ToUInt32(nullptr, UINT64_MAX, "mod"), 0u);
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
+    EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 }
 
 /* ---- _TIFFComputeRowOffset ------------------------------------------- */
