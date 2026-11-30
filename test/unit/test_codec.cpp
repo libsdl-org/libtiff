@@ -35,6 +35,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -217,6 +218,25 @@ size_t countCodecs(const TIFFCodec *codecs)
     while (codecs[n].name != nullptr)
         ++n;
     return n;
+}
+
+/*
+ * Whether `msg` is a diagnostic reported by `module` that contains each of
+ * `phrases`.  Only the reporting module and discriminating phrases are
+ * checked: the full wording of a diagnostic is not part of the API.
+ */
+::testing::AssertionResult isDiag(const std::string &msg,
+                                  const std::string &module,
+                                  std::initializer_list<std::string> phrases)
+{
+    if (msg.compare(0, module.size() + 2, module + ": ") != 0)
+        return ::testing::AssertionFailure()
+               << "\"" << msg << "\" is not reported by " << module;
+    for (const auto &p : phrases)
+        if (msg.find(p) == std::string::npos)
+            return ::testing::AssertionFailure()
+                   << "\"" << msg << "\" does not contain \"" << p << "\"";
+    return ::testing::AssertionSuccess();
 }
 
 /* Owns a TIFFGetConfiguredCODECs() array, which is freed with _TIFFfree. */
@@ -553,16 +573,16 @@ TEST_F(CodecTest, UnRegisterUnknownCodecReportsError)
     TIFFUnRegisterCODEC(&notRegistered);
     const std::vector<std::string> &msgs = GlobalErrorCapture::messages();
     ASSERT_EQ(msgs.size(), 1u);
-    EXPECT_EQ(msgs[0], "TIFFUnRegisterCODEC: Cannot remove compression "
-                       "scheme UnitTestStray; not registered");
+    EXPECT_TRUE(isDiag(msgs[0], "TIFFUnRegisterCODEC",
+                       {"UnitTestStray", "not registered"}));
 
     /* A builtin entry is not "registered" either. */
     GlobalErrorCapture::messages().clear();
     TIFFUnRegisterCODEC(
         const_cast<TIFFCodec *>(TIFFFindCODEC(COMPRESSION_NONE)));
     ASSERT_EQ(msgs.size(), 1u);
-    EXPECT_EQ(msgs[0], "TIFFUnRegisterCODEC: Cannot remove compression "
-                       "scheme None; not registered");
+    EXPECT_TRUE(
+        isDiag(msgs[0], "TIFFUnRegisterCODEC", {"None", "not registered"}));
     EXPECT_STREQ(TIFFFindCODEC(COMPRESSION_NONE)->name, "None");
 }
 

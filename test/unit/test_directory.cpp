@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -65,6 +66,25 @@ std::vector<std::string> errorsSince(ErrorCapture &cap, const Mark &m)
 size_t warningsSince(ErrorCapture &cap, const Mark &m)
 {
     return cap.warnings().size() - m.warnings;
+}
+
+/*
+ * Whether `msg` is a diagnostic reported by `module` that contains each of
+ * `phrases`.  Only the reporting module and discriminating phrases are
+ * checked: the full wording of a diagnostic is not part of the API.
+ */
+::testing::AssertionResult isDiag(const std::string &msg,
+                                  const std::string &module,
+                                  std::initializer_list<std::string> phrases)
+{
+    if (msg.compare(0, module.size() + 2, module + ": ") != 0)
+        return ::testing::AssertionFailure()
+               << "\"" << msg << "\" is not reported by " << module;
+    for (const auto &p : phrases)
+        if (msg.find(p) == std::string::npos)
+            return ::testing::AssertionFailure()
+                   << "\"" << msg << "\" does not contain \"" << p << "\"";
+    return ::testing::AssertionSuccess();
 }
 
 bool anyContains(const std::vector<std::string> &v, const char *substr)
@@ -538,8 +558,8 @@ TEST(CreateDirectory, AfterWritingStartedReportsAnError)
     EXPECT_EQ(TIFFCreateDirectory(tif.get()), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u) << joined(errs);
-    EXPECT_EQ(errs[0], "TIFFSetField: memory.tif: Cannot modify tag "
-                       "\"Compression\" while writing");
+    EXPECT_TRUE(
+        isDiag(errs[0], "TIFFSetField", {"\"Compression\"", "while writing"}));
     EXPECT_EQ(warningsSince(cap, m), 0u);
     EXPECT_EQ(desc(tif.get()), "<unset>");
 
@@ -552,8 +572,8 @@ TEST(CreateDirectory, AfterWritingStartedReportsAnError)
     EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, kWidth), 0);
     const auto errs2 = errorsSince(cap, m2);
     ASSERT_EQ(errs2.size(), 1u) << joined(errs2);
-    EXPECT_EQ(errs2[0], "TIFFSetField: memory.tif: Cannot modify tag "
-                        "\"ImageWidth\" while writing");
+    EXPECT_TRUE(
+        isDiag(errs2[0], "TIFFSetField", {"\"ImageWidth\"", "while writing"}));
     /* Tags outside the image layout can still be set. */
     EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEDESCRIPTION, "ifd0"), 1);
     EXPECT_EQ(desc(tif.get()), "ifd0");
@@ -875,7 +895,7 @@ TEST(WriteCheck, FailsOnReadOnlyHandle)
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u);
     /* The module name given by the caller prefixes the message. */
-    EXPECT_EQ(errs[0], "probe: File not open for writing");
+    EXPECT_TRUE(isDiag(errs[0], "probe", {"not open for writing"}));
 }
 
 TEST(WriteCheck, FailsForTilesOnStrippedImage)
@@ -889,7 +909,7 @@ TEST(WriteCheck, FailsForTilesOnStrippedImage)
     EXPECT_EQ(TIFFWriteCheck(tif.get(), 1, "probe"), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u);
-    EXPECT_EQ(errs[0], "probe: Can not write tiles to a striped image");
+    EXPECT_TRUE(isDiag(errs[0], "probe", {"tiles", "striped image"}));
     /* The failed check does not prevent a correct one. */
     EXPECT_EQ(TIFFWriteCheck(tif.get(), 0, "probe"), 1);
     ASSERT_NO_FATAL_FAILURE(writeFill(tif.get(), 0, kIfds[0].fill));
@@ -912,7 +932,7 @@ TEST(WriteCheck, FailsForStripsOnTiledImage)
     EXPECT_EQ(TIFFWriteCheck(tif.get(), 0, "probe"), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u);
-    EXPECT_EQ(errs[0], "probe: Can not write scanlines to a tiled image");
+    EXPECT_TRUE(isDiag(errs[0], "probe", {"scanlines", "tiled image"}));
     EXPECT_EQ(TIFFWriteCheck(tif.get(), 1, "probe"), 1);
     std::vector<uint8_t> tile(16 * 16, 0xA5);
     ASSERT_EQ(TIFFWriteEncodedTile(tif.get(), 0, tile.data(),
@@ -944,7 +964,7 @@ TEST(WriteCheck, FailsWithoutImageWidth)
     EXPECT_EQ(TIFFWriteCheck(tif.get(), 0, "probe"), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u);
-    EXPECT_EQ(errs[0], "probe: Must set \"ImageWidth\" before writing data");
+    EXPECT_TRUE(isDiag(errs[0], "probe", {"\"ImageWidth\""}));
     tif.reset();
 }
 
@@ -1213,9 +1233,8 @@ TEST(ForceStrileArrayWriting, FailsBeforeDirectoryWritten)
     EXPECT_EQ(TIFFForceStrileArrayWriting(tif.get()), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u) << joined(errs);
-    EXPECT_EQ(
-        errs[0],
-        "TIFFForceStrileArrayWriting: Directory has not yet been written");
+    EXPECT_TRUE(isDiag(errs[0], "TIFFForceStrileArrayWriting",
+                       {"not yet been written"}));
 
     /* The failure does not disturb the rest of the documented sequence. */
     ASSERT_EQ(TIFFWriteCheck(tif.get(), 0, "probe"), 1);
@@ -1367,10 +1386,9 @@ TEST(SubDirectory, BogusOffsetFails)
     EXPECT_EQ(TIFFSetSubDirectory(tif.get(), 10), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 2u) << joined(errs);
-    EXPECT_EQ(errs[0], "TIFFFetchDirectory: Sanity check on directory count "
-                       "failed, this is probably not a valid IFD offset");
-    EXPECT_EQ(errs[1], "TIFFReadDirectory: Failed to read directory at "
-                       "offset 10");
+    EXPECT_TRUE(isDiag(errs[0], "TIFFFetchDirectory",
+                       {"Sanity check on directory count"}));
+    EXPECT_TRUE(isDiag(errs[1], "TIFFReadDirectory", {"offset 10"}));
     EXPECT_EQ(warningsSince(cap, m), 0u);
     /*
      * Surprise: no directory is current any more, yet the tags of the
@@ -1397,12 +1415,10 @@ TEST(SubDirectory, OffsetPastEndOfFileFails)
     EXPECT_EQ(TIFFSetSubDirectory(tif.get(), off), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 2u) << joined(errs);
-    EXPECT_EQ(errs[0],
-              "TIFFFetchDirectory: memory.tif: Can not read TIFF directory "
-              "count");
-    EXPECT_EQ(errs[1], "TIFFReadDirectory: Failed to read directory at "
-                       "offset " +
-                           std::to_string(off));
+    EXPECT_TRUE(isDiag(errs[0], "TIFFFetchDirectory",
+                       {"Can not read TIFF directory count"}));
+    EXPECT_TRUE(isDiag(errs[1], "TIFFReadDirectory",
+                       {"offset " + std::to_string(off)}));
     EXPECT_EQ(warningsSince(cap, m), 0u);
     EXPECT_EQ(TIFFCurrentDirectory(tif.get()), kNoDir);
     ASSERT_EQ(TIFFSetDirectory(tif.get(), 1), 1);
@@ -1427,13 +1443,9 @@ TEST_P(CorruptCount, SecondDirectoryFailsCleanly)
     ASSERT_EQ(offs.size(), size_t{kNumIfds});
     /* An entry count whose entries would run far past the end of file. */
     putN(d, static_cast<size_t>(offs[1]), countSize(d), 0xFFFF);
-    const std::string failedAt =
-        "TIFFReadDirectory: Failed to read directory at offset " +
-        std::to_string(offs[1]);
-    const char *sanity = "TIFFFetchDirectory: Sanity check on directory count "
-                         "failed, this is probably not a valid IFD offset";
-    const char *badLink =
-        "TIFFAdvanceDirectory: memory.tif: Error fetching directory link";
+    const std::string failedAt = "offset " + std::to_string(offs[1]);
+    const char *sanity = "Sanity check on directory count";
+    const char *badLink = "directory link";
 
     ErrorCapture cap;
     auto tif = adopt(mt.open("r", cap.options()));
@@ -1446,14 +1458,14 @@ TEST_P(CorruptCount, SecondDirectoryFailsCleanly)
     EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), 1u);
     auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u) << joined(errs);
-    EXPECT_EQ(errs[0], badLink);
+    EXPECT_TRUE(isDiag(errs[0], "TIFFAdvanceDirectory", {badLink}));
 
     m = mark(cap);
     EXPECT_EQ(TIFFReadDirectory(tif.get()), 0);
     errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 2u) << joined(errs);
-    EXPECT_EQ(errs[0], sanity);
-    EXPECT_EQ(errs[1], failedAt);
+    EXPECT_TRUE(isDiag(errs[0], "TIFFFetchDirectory", {sanity}));
+    EXPECT_TRUE(isDiag(errs[1], "TIFFReadDirectory", {failedAt}));
     /* The first directory stays current. */
     EXPECT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
     EXPECT_EQ(desc(tif.get()), "ifd0");
@@ -1462,15 +1474,15 @@ TEST_P(CorruptCount, SecondDirectoryFailsCleanly)
     EXPECT_EQ(TIFFSetDirectory(tif.get(), 1), 0);
     errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 2u) << joined(errs);
-    EXPECT_EQ(errs[0], sanity);
-    EXPECT_EQ(errs[1], failedAt);
+    EXPECT_TRUE(isDiag(errs[0], "TIFFFetchDirectory", {sanity}));
+    EXPECT_TRUE(isDiag(errs[1], "TIFFReadDirectory", {failedAt}));
 
     /* The third IFD is unreachable: its link is in the corrupted one. */
     m = mark(cap);
     EXPECT_EQ(TIFFSetDirectory(tif.get(), 2), 0);
     errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u) << joined(errs);
-    EXPECT_EQ(errs[0], badLink);
+    EXPECT_TRUE(isDiag(errs[0], "TIFFAdvanceDirectory", {badLink}));
     EXPECT_TRUE(cap.warnings().empty());
 
     /* The intact first directory is still reachable. */
@@ -1492,12 +1504,10 @@ TEST_P(CorruptCount, FirstDirectoryFailsOpen)
     if (tif)
         TIFFClose(tif);
     ASSERT_EQ(cap.errors().size(), 2u) << joined(cap.errors());
-    EXPECT_EQ(cap.errors()[0],
-              "TIFFFetchDirectory: Sanity check on directory count failed, "
-              "this is probably not a valid IFD offset");
-    EXPECT_EQ(cap.errors()[1],
-              "TIFFReadDirectory: Failed to read directory at offset " +
-                  std::to_string(off));
+    EXPECT_TRUE(isDiag(cap.errors()[0], "TIFFFetchDirectory",
+                       {"Sanity check on directory count"}));
+    EXPECT_TRUE(isDiag(cap.errors()[1], "TIFFReadDirectory",
+                       {"offset " + std::to_string(off)}));
     EXPECT_TRUE(cap.warnings().empty());
 }
 

@@ -29,6 +29,7 @@
  */
 
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <ostream>
@@ -82,6 +83,39 @@ std::vector<std::string> errorsSince(ErrorCapture &cap, const Mark &m)
 size_t warningsSince(ErrorCapture &cap, const Mark &m)
 {
     return cap.warnings().size() - m.warnings;
+}
+
+/* The discriminating text of the integer overflow diagnostics. */
+const char *const kOverflow = "Integer overflow";
+
+/*
+ * Whether `msg` is a diagnostic reported by `module` that contains each of
+ * `phrases`.  Only the reporting module and discriminating phrases are
+ * checked: the full wording of a diagnostic is not part of the API.
+ */
+::testing::AssertionResult isDiag(const std::string &msg,
+                                  const std::string &module,
+                                  std::initializer_list<std::string> phrases)
+{
+    if (msg.compare(0, module.size() + 2, module + ": ") != 0)
+        return ::testing::AssertionFailure()
+               << "\"" << msg << "\" is not reported by " << module;
+    for (const auto &p : phrases)
+        if (msg.find(p) == std::string::npos)
+            return ::testing::AssertionFailure()
+                   << "\"" << msg << "\" does not contain \"" << p << "\"";
+    return ::testing::AssertionSuccess();
+}
+
+/* Whether `msgs` is exactly one diagnostic, as checked by isDiag(). */
+::testing::AssertionResult
+isOnlyDiag(const std::vector<std::string> &msgs, const std::string &module,
+           std::initializer_list<std::string> phrases)
+{
+    if (msgs.size() != 1)
+        return ::testing::AssertionFailure()
+               << msgs.size() << " diagnostics, expected 1";
+    return isDiag(msgs[0], module, phrases);
 }
 
 bool anyContains(const std::vector<std::string> &v, const char *substr)
@@ -1192,12 +1226,11 @@ TEST_P(SizeTest, StripSizeBeyondTmsize)
 
     m = mark(cap_);
     EXPECT_EQ(TIFFStripSize(tif.get()), 0);
-    EXPECT_EQ(errorsSince(cap_, m),
-              std::vector<std::string>{"TIFFStripSize: Integer overflow"});
+    EXPECT_TRUE(isOnlyDiag(errorsSince(cap_, m), "TIFFStripSize", {kOverflow}));
     m = mark(cap_);
     EXPECT_EQ(TIFFVStripSize(tif.get(), 0xFFFFFFFEu), 0);
-    EXPECT_EQ(errorsSince(cap_, m),
-              std::vector<std::string>{"TIFFVStripSize: Integer overflow"});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "TIFFVStripSize", {kOverflow}));
 
     /* A smaller strip of the same image fits: 2 rows = 2**33 bytes. */
     m = mark(cap_);
@@ -1221,20 +1254,22 @@ TEST_P(SizeTest, StripSizeBeyondUint64)
     EXPECT_EQ(TIFFScanlineSize64(tif.get()), 1ull << 33);
     EXPECT_TRUE(errorsSince(cap_, m).empty());
 
-    const char *const kOverflow =
-        "_TIFFStrileSize64: Integer overflow in _TIFFStrileSize64";
     m = mark(cap_);
     EXPECT_EQ(TIFFStripSize64(tif.get()), 0u);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "_TIFFStrileSize64", {kOverflow}));
     m = mark(cap_);
     EXPECT_EQ(TIFFStripSize(tif.get()), 0);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "_TIFFStrileSize64", {kOverflow}));
     m = mark(cap_);
     EXPECT_EQ(TIFFVStripSize64(tif.get(), 0xFFFFFFFEu), 0u);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "_TIFFStrileSize64", {kOverflow}));
     m = mark(cap_);
     EXPECT_EQ(TIFFVStripSize(tif.get(), 0xFFFFFFFEu), 0);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "_TIFFStrileSize64", {kOverflow}));
     EXPECT_TRUE(cap_.warnings().empty());
 }
 
@@ -1299,12 +1334,10 @@ TEST_P(SizeTest, TileSizeBeyondTmsize)
     expectNarrowAgrees(narrow, 1ull << 32, errorsSince(cap_, m));
     m = mark(cap_);
     EXPECT_EQ(TIFFTileSize(tif.get()), 0);
-    EXPECT_EQ(errorsSince(cap_, m),
-              std::vector<std::string>{"TIFFTileSize: Integer overflow"});
+    EXPECT_TRUE(isOnlyDiag(errorsSince(cap_, m), "TIFFTileSize", {kOverflow}));
     m = mark(cap_);
     EXPECT_EQ(TIFFVTileSize(tif.get(), 0xFFFFFFF0u), 0);
-    EXPECT_EQ(errorsSince(cap_, m),
-              std::vector<std::string>{"TIFFVTileSize: Integer overflow"});
+    EXPECT_TRUE(isOnlyDiag(errorsSince(cap_, m), "TIFFVTileSize", {kOverflow}));
     EXPECT_TRUE(cap_.warnings().empty());
 }
 
@@ -1320,20 +1353,22 @@ TEST_P(SizeTest, TileSizeBeyondUint64)
     EXPECT_EQ(TIFFTileRowSize64(tif.get()), 1ull << 33);
     EXPECT_TRUE(errorsSince(cap_, m).empty());
 
-    const char *const kOverflow =
-        "_TIFFStrileSize64: Integer overflow in _TIFFStrileSize64";
     m = mark(cap_);
     EXPECT_EQ(TIFFTileSize64(tif.get()), 0u);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "_TIFFStrileSize64", {kOverflow}));
     m = mark(cap_);
     EXPECT_EQ(TIFFTileSize(tif.get()), 0);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "_TIFFStrileSize64", {kOverflow}));
     m = mark(cap_);
     EXPECT_EQ(TIFFVTileSize64(tif.get(), 0xFFFFFFF0u), 0u);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "_TIFFStrileSize64", {kOverflow}));
     m = mark(cap_);
     EXPECT_EQ(TIFFVTileSize(tif.get(), 0xFFFFFFF0u), 0);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "_TIFFStrileSize64", {kOverflow}));
     EXPECT_TRUE(cap_.warnings().empty());
 }
 
@@ -1383,10 +1418,8 @@ TEST_P(SizeTest, NumberOfStripsOverflow)
               1);
     m = mark(cap_);
     EXPECT_EQ(TIFFNumberOfStrips(tif.get()), 0u);
-    EXPECT_EQ(
-        errorsSince(cap_, m),
-        std::vector<std::string>{
-            "TIFFNumberOfStrips: Integer overflow in TIFFNumberOfStrips"});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "TIFFNumberOfStrips", {kOverflow}));
     EXPECT_TRUE(cap_.warnings().empty());
 }
 
@@ -1398,8 +1431,6 @@ TEST_P(SizeTest, NumberOfTilesOverflow)
     ASSERT_NO_FATAL_FAILURE(
         setConfig(tif.get(), kRgbContig, 1u << 20, 1u << 19));
     ASSERT_NO_FATAL_FAILURE(setTileSize(tif.get(), 16, 16));
-    const char *const kOverflow =
-        "TIFFNumberOfTiles: Integer overflow in TIFFNumberOfTiles";
 
     Mark m = mark(cap_);
     EXPECT_EQ(TIFFNumberOfTiles(tif.get()), 1u << 31);
@@ -1411,7 +1442,8 @@ TEST_P(SizeTest, NumberOfTilesOverflow)
               1);
     m = mark(cap_);
     EXPECT_EQ(TIFFNumberOfTiles(tif.get()), 0u);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "TIFFNumberOfTiles", {kOverflow}));
 
     /*
      * (2**32-17) x (2**32-17) pixels: 2**28-1 tiles each way, whose
@@ -1421,7 +1453,8 @@ TEST_P(SizeTest, NumberOfTilesOverflow)
         setConfig(tif.get(), kGrey8, 0xFFFFFFEFu, 0xFFFFFFEFu));
     m = mark(cap_);
     EXPECT_EQ(TIFFNumberOfTiles(tif.get()), 0u);
-    EXPECT_EQ(errorsSince(cap_, m), std::vector<std::string>{kOverflow});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "TIFFNumberOfTiles", {kOverflow}));
     EXPECT_TRUE(cap_.warnings().empty());
 }
 
@@ -1444,8 +1477,8 @@ TEST_P(SizeTest, ComputeTileOverflow)
     /* Plane 2 starts at 2**32: an overflow, reported, returning 0. */
     m = mark(cap_);
     EXPECT_EQ(TIFFComputeTile(tif.get(), 0, 0, 0, 2), 0u);
-    EXPECT_EQ(errorsSince(cap_, m),
-              std::vector<std::string>{"TIFFComputeTile: Integer overflow"});
+    EXPECT_TRUE(
+        isOnlyDiag(errorsSince(cap_, m), "TIFFComputeTile", {kOverflow}));
 
     /*
      * With (2**28-1)**2 tiles per plane, the tile count overflows, so

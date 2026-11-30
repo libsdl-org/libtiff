@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -70,6 +71,25 @@ std::vector<std::string> errorsSince(ErrorCapture &cap, const Mark &m)
 size_t warningsSince(ErrorCapture &cap, const Mark &m)
 {
     return cap.warnings().size() - m.warnings;
+}
+
+/*
+ * Whether `msg` is a diagnostic reported by `module` that contains each of
+ * `phrases`.  Only the reporting module and discriminating phrases are
+ * checked: the full wording of a diagnostic is not part of the API.
+ */
+::testing::AssertionResult isDiag(const std::string &msg,
+                                  const std::string &module,
+                                  std::initializer_list<std::string> phrases)
+{
+    if (msg.compare(0, module.size() + 2, module + ": ") != 0)
+        return ::testing::AssertionFailure()
+               << "\"" << msg << "\" is not reported by " << module;
+    for (const auto &p : phrases)
+        if (msg.find(p) == std::string::npos)
+            return ::testing::AssertionFailure()
+                   << "\"" << msg << "\" does not contain \"" << p << "\"";
+    return ::testing::AssertionSuccess();
 }
 
 /* All the given messages, one per line, for failure output. */
@@ -498,13 +518,13 @@ TEST(CreateCustomDirectory, ExifContextKnowsOnlyExifTags)
     EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEDESCRIPTION, "x"), 0);
     auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u) << joined(errs);
-    EXPECT_EQ(errs[0], "TIFFSetField: memory.tif: Unknown tag 270");
+    EXPECT_TRUE(isDiag(errs[0], "TIFFSetField", {"Unknown tag 270"}));
 
     m = mark(cap);
     EXPECT_EQ(TIFFSetField(tif.get(), GPSTAG_VERSIONID, kGpsVersion), 0);
     errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u) << joined(errs);
-    EXPECT_EQ(errs[0], "TIFFSetField: memory.tif: Unknown tag 0");
+    EXPECT_TRUE(isDiag(errs[0], "TIFFSetField", {"Unknown tag 0"}));
 
     EXPECT_EQ(TIFFSetField(tif.get(), EXIFTAG_EXIFVERSION, kExifVersion), 1);
     uint64_t off = 0;
@@ -531,7 +551,7 @@ TEST(CreateCustomDirectory, GpsContextKnowsOnlyGpsTags)
     EXPECT_EQ(TIFFSetField(tif.get(), EXIFTAG_EXPOSURETIME, kExposureTime), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u) << joined(errs);
-    EXPECT_EQ(errs[0], "TIFFSetField: memory.tif: Unknown tag 33434");
+    EXPECT_TRUE(isDiag(errs[0], "TIFFSetField", {"Unknown tag 33434"}));
 
     EXPECT_EQ(TIFFSetField(tif.get(), GPSTAG_VERSIONID, kGpsVersion), 1);
     uint64_t off = 0;
@@ -564,7 +584,7 @@ TEST(CreateCustomDirectory, CloseRightAfterWritingReportsAnError)
     EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
     tif.reset();
     ASSERT_EQ(cap.errors().size(), 1u) << joined(cap.errors());
-    EXPECT_EQ(cap.errors()[0], "TIFFRewriteDirectory: Error IFD loop detected");
+    EXPECT_TRUE(isDiag(cap.errors()[0], "TIFFRewriteDirectory", {"IFD loop"}));
     EXPECT_TRUE(cap.warnings().empty()) << joined(cap.warnings());
 
     /* The main IFD and the custom IFD are both intact on disk. */
@@ -599,8 +619,8 @@ TEST(CreateCustomDirectory, NullFieldArrayReportsAnError)
     EXPECT_EQ(TIFFCreateCustomDirectory(tif.get(), nullptr), 1);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 1u) << joined(errs);
-    EXPECT_EQ(errs[0], "TIFFCreateCustomDirectory: Invalid TIFFFieldArray "
-                       "provided (NULL pointer)");
+    EXPECT_TRUE(isDiag(errs[0], "TIFFCreateCustomDirectory",
+                       {"TIFFFieldArray", "NULL"}));
     EXPECT_EQ(warningsSince(cap, m), 0u);
     EXPECT_EQ(TIFFCurrentDirectory(tif.get()), kNoDir);
 
@@ -642,10 +662,9 @@ TEST_P(BadOffset, BogusOffsetFails)
     EXPECT_EQ(readCustom(tif.get(), GetParam(), 10), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 2u) << joined(errs);
-    EXPECT_EQ(errs[0], "TIFFFetchDirectory: Sanity check on directory count "
-                       "failed, this is probably not a valid IFD offset");
-    EXPECT_EQ(errs[1], "TIFFReadCustomDirectory: Failed to read custom "
-                       "directory at offset 10");
+    EXPECT_TRUE(isDiag(errs[0], "TIFFFetchDirectory",
+                       {"Sanity check on directory count"}));
+    EXPECT_TRUE(isDiag(errs[1], "TIFFReadCustomDirectory", {"offset 10"}));
     EXPECT_EQ(warningsSince(cap, m), 0u);
     /* The failure leaves the main IFD current and intact. */
     EXPECT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
@@ -666,12 +685,10 @@ TEST_P(BadOffset, OffsetPastEndOfFileFails)
     EXPECT_EQ(readCustom(tif.get(), GetParam(), bad), 0);
     const auto errs = errorsSince(cap, m);
     ASSERT_EQ(errs.size(), 2u) << joined(errs);
-    EXPECT_EQ(errs[0],
-              "TIFFFetchDirectory: memory.tif: Can not read TIFF directory "
-              "count");
-    EXPECT_EQ(errs[1], "TIFFReadCustomDirectory: Failed to read custom "
-                       "directory at offset " +
-                           std::to_string(bad));
+    EXPECT_TRUE(isDiag(errs[0], "TIFFFetchDirectory",
+                       {"Can not read TIFF directory count"}));
+    EXPECT_TRUE(isDiag(errs[1], "TIFFReadCustomDirectory",
+                       {"offset " + std::to_string(bad)}));
     EXPECT_EQ(warningsSince(cap, m), 0u);
     EXPECT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
     ASSERT_NO_FATAL_FAILURE(expectMain(tif.get()));
