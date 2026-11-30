@@ -11,10 +11,17 @@ Overview
 
 In addition to the existing regression tests in ``test/``, LibTIFF has a
 unit test suite, written in C++ with `GoogleTest
-<https://github.com/google/googletest>`_, in ``test/unit/``.  The unit tests
-exercise library internals directly, including functions which are not
-part of the public API, and are intended to complement rather than replace
-the tool-based regression tests.
+<https://github.com/google/googletest>`_, in ``test/unit/``.  It contains
+two kinds of test:
+
+- *black-box* tests, which use only the public API declared in
+  ``tiffio.h`` and link the regular library, and pin the form and
+  behaviour of the exported interface; and
+- *white-box* tests, which exercise library internals directly, including
+  functions which are not part of the public API.
+
+The unit tests are intended to complement rather than replace the
+tool-based regression tests.
 
 The unit tests are optional.  They require a system installation of
 GoogleTest; they are skipped automatically when it is not available.
@@ -67,27 +74,120 @@ directory.
     (installed with the ``pkg-config`` development files) to be present.
 
 
+Testing strategy
+----------------
+
+The unit tests are being developed in three phases:
+
+1. Black-box tests of the public API pin the form of every exported
+   function and the current behaviour of the interface.
+2. With that safety net in place, the library internals can be refactored:
+   any change in the observable behaviour of the public API is caught by
+   the black-box tests.
+3. White-box tests of the refactored internals follow, using the
+   mechanisms described under `White-box tests`_.
+
+The black-box tests of phase 1 are complete, and cover every exported
+symbol.  The white-box mechanisms already exist, and are used by a small
+number of tests written before the black-box suites.
+
+For new contributions, the default is a black-box test of the public
+behaviour being added or changed.  Use the white-box mechanisms only for
+internals that cannot reasonably be reached through the public API.
+
+
 Writing tests
 -------------
 
-Tests live in ``test/unit/``, and must be added to both
-``test/unit/CMakeLists.txt`` (``tiff_unit_test(<name>)``) and
-``test/unit/Makefile.am`` (``check_PROGRAMS`` plus ``unit_<name>_LDADD``).  There are
+Tests live in ``test/unit/``, in files named ``test_<name>.cpp``, each
+built into a ``unit_<name>`` program.  A new test must be added to both
+``test/unit/CMakeLists.txt`` and ``test/unit/Makefile.am``, as described
+below.  All unit tests are registered under the CTest ``unit`` label.
+
+Black-box public API tests
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A black-box test exercises the library only through its public interface.
+It includes ``tiffio.h`` (and ``tiff_test_support.h`` for the fixtures),
+and must not include the library-private headers such as ``tiffiop.h``.
+It is linked against the regular library, so that only exported symbols
+are available, and a use of an internal function fails to link:
+
+- in CMake, register it with ``tiff_public_test(<name>)``, which links the
+  ``tiff`` target;
+- in Automake, add ``unit_<name>`` to ``check_PROGRAMS`` with
+  ``unit_<name>_SOURCES`` and ``unit_<name>_LDADD`` (``libtiff.la``), and
+  *without* ``-static`` in ``unit_<name>_LDFLAGS``.
+
+The existing suites are organised by area of the API (for example
+``test_open.cpp``, ``test_get_set_field.cpp``, ``test_strip_io.cpp``,
+``test_directory.cpp`` and ``test_rgba.cpp``); add tests for a function to
+the suite which owns it.  The suites follow these conventions:
+
+- They *characterise* the current behaviour: the tests assert what the
+  library does now, so that a refactoring which changes it is noticed.
+  Where the behaviour is surprising, the test says so in a comment.  A
+  suspected bug is reported, and is not silently encoded as expected
+  behaviour.
+- Files are created in memory with ``MemoryTiff``, and diagnostics are
+  captured with ``ErrorCapture`` (see `Test fixtures`_).  Only the tests of
+  the file-based interfaces, such as ``TIFFOpen()``, use temporary files.
+- Cases which need an optional codec check ``TIFFIsCODECConfigured()`` and
+  call ``GTEST_SKIP()`` when it is not configured, so that the suite passes
+  in every build configuration.
+
+API signature pins
+~~~~~~~~~~~~~~~~~~
+
+``test/unit/test_api_signatures.cpp`` binds every symbol exported through
+the linker version script, ``libtiff/libtiff.map``, to a function pointer
+of its exact declared type::
+
+    static constexpr TIFF *(*p_TIFFOpen)(const char *, const char *) = &TIFFOpen;
+
+C++ does not convert implicitly between function pointer types, so any
+change to the return or parameter types of an exported function breaks the
+build of this test.  Such a change alters the ABI and must be deliberate;
+when it is, update the pin alongside it.  Because the test links the
+regular library, it also checks that every pinned symbol is exported.
+The public API is pinned with ``tiffio.h`` alone; the exported internal
+symbols used by the tools (for example ``_TIFFMultiply32``) are pinned in a
+separate, marked section, which is the only place in the black-box tests
+where ``tiffiop.h`` is included.
+
+``test/unit/check_api_pins.sh``, registered as the
+``unit_api_pin_completeness`` test in both build systems, checks that
+every symbol in ``libtiff.map`` has a pin.  A merge request which exports a
+new symbol must therefore:
+
+- add a pin for it to ``test_api_signatures.cpp``, following the existing
+  entries: the pointer itself, its entry in the ``kPins`` table which is
+  checked at run time, and the expected count ``kExpectedPins``; and
+- add behavioural tests for it to the suite which owns its area of the
+  API.
+
+White-box tests
+~~~~~~~~~~~~~~~
+
+White-box tests reach the library internals.  They are registered with
+``tiff_unit_test(<name>)`` in CMake, and in Automake with
+``unit_<name>_LDADD`` and ``unit_<name>_LDFLAGS = -static``.  There are
 two patterns, named after the module under test (``tif_dirread.c`` in
 the examples below).
 
 Tests of internal interfaces
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ``test_<module>.cpp``, for example ``test_dirread.cpp``, includes the
 internal headers (``tiffiop.h`` and friends) and calls internal
 (non-static, ``_TIFF``-prefixed or otherwise unexported) functions.  It is
 linked against the static library archive: the ``tiff_unit`` target in
-CMake, and ``libtiff.la -static`` in Automake.  Use this pattern
-whenever the function you wish to test is reachable through a header.
+CMake, and ``libtiff.la -static`` in Automake.  Use this pattern for an
+internal function which is reachable through a header but not through the
+public API.
 
 Tests of static functions
-~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ``test_<module>_internals.cpp``, for example ``test_dirread_internals.cpp``,
 directly includes the library source file (``#include "tif_dirread.c"``)
@@ -107,22 +207,8 @@ are not worth exposing.  It has several caveats:
 - Because the included module is compiled as part of the test, the
   library's own coverage of that module comes from the test's copy.
 
-Test fixtures
-~~~~~~~~~~~~~
-
-``test/unit/tiff_test_support.h`` provides the shared fixtures, in the
-``tifftest`` namespace:
-
-``MemoryTiff``
-    Creates and opens a TIFF file held entirely in memory, so that tests
-    need no files on disk and can construct malformed files easily.
-
-``ErrorCapture``
-    Installs error and warning handlers for the duration of a test and
-    records the messages, so that tests can assert on diagnostics.
-
 Promoting static functions
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 A function tested via direct inclusion may later be *promoted* to an
 internal (non-public) interface so that the ordinary test pattern can be
@@ -141,6 +227,23 @@ To promote a function:
   since it is not part of the library's exported interface.
 
 ``_TIFFReadDirEntryCheckedRational`` in ``tif_dirread.c`` is an example.
+
+
+Test fixtures
+~~~~~~~~~~~~~
+
+``test/unit/tiff_test_support.h`` provides the shared fixtures, in the
+``tifftest`` namespace.  They use only the public API, and so are
+available to both black-box and white-box tests:
+
+``MemoryTiff``
+    Creates and opens a TIFF file held entirely in memory, so that tests
+    need no files on disk and can construct malformed files easily.
+
+``ErrorCapture``
+    Provides open options (``options()``) which install error and warning
+    handlers on the handle being opened, and records the messages, so that
+    tests can assert on diagnostics without printing them.
 
 
 Coverage analysis
@@ -220,11 +323,18 @@ with tests.
   cases of each function: boundary values, error paths and the
   diagnostics they report (using ``ErrorCapture``), overflow conditions,
   and both byte orders where byte order is relevant.
-- Choose the mechanism following `Writing tests`_: test through the
-  internal headers where the function is reachable that way, use direct
-  inclusion for narrowly scoped static helpers, and promote a static
-  function when it meets the criteria under `Promoting static functions`_.
-  Add new tests to both the CMake and Autotools builds.
+- Test public behaviour with black-box tests (see
+  `Black-box public API tests`_), in the suite which owns the area of the
+  API.  Use the white-box mechanisms only for internals which cannot be
+  reached through the public API: test through the internal headers where
+  the function is reachable that way, use direct inclusion for narrowly
+  scoped static helpers, and promote a static function when it meets the
+  criteria under `Promoting static functions`_.
+- A merge request which exports a new symbol must add a signature pin for
+  it (see `API signature pins`_) as well as behavioural tests.  A change
+  to the signature of an exported function must update its pin, and is an
+  ABI change.
+- Add new tests to both the CMake and Autotools builds.
 - Reviewers should check the merge request's coverage report (see
   `Continuous integration`_) for the changed lines, and ask for further
   tests where those lines are not covered.
