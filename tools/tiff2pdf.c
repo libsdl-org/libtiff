@@ -2948,8 +2948,12 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 if (sbc[i] > max_striplength)
                     max_striplength = sbc[i];
             }
-            stripbuffer =
-                (unsigned char *)_TIFFmalloc((tmsize_t)max_striplength);
+            stripbuffer = NULL;
+            if (max_striplength != 0)
+            {
+                stripbuffer =
+                    (unsigned char *)_TIFFmalloc((tmsize_t)max_striplength);
+            }
             if (stripbuffer == NULL)
             {
                 TIFFError(TIFF2PDF_MODULE,

@@ -603,9 +603,24 @@ extern "C"
                                           const char *);
     extern uint64_t _TIFFComputeBitOffset(TIFF *, uint32_t, uint16_t, uint16_t,
                                           const char *);
-    extern void *_TIFFCheckMalloc(TIFF *, tmsize_t, tmsize_t, const char *);
+    extern void _TIFFfreeExt(TIFF *tif, void *p);
+    extern void *_TIFFmallocExt(TIFF *tif, tmsize_t s) TIFF_ATTRIBUTE_MALLOC
+        TIFF_ATTRIBUTE_ALLOC_SIZE(2) TIFF_ATTRIBUTE_DEALLOC(_TIFFfreeExt, 2);
+    extern void *_TIFFcallocExt(TIFF *tif, tmsize_t nmemb,
+                                tmsize_t siz) TIFF_ATTRIBUTE_MALLOC
+        TIFF_ATTRIBUTE_ALLOC_SIZE2(2, 3)
+            TIFF_ATTRIBUTE_DEALLOC(_TIFFfreeExt, 2);
+    extern void *_TIFFreallocExt(TIFF *tif, void *p, tmsize_t s)
+        TIFF_ATTRIBUTE_ALLOC_SIZE(3) TIFF_ATTRIBUTE_DEALLOC(_TIFFfreeExt, 2);
+    /* Not marked TIFF_ATTRIBUTE_DEALLOC(_TIFFfreeExt, 2): the tools, which
+     * cannot call the unexported _TIFFfreeExt(), release the result with
+     * _TIFFfree(). */
+    extern void *_TIFFCheckMalloc(TIFF *, tmsize_t, tmsize_t,
+                                  const char *) TIFF_ATTRIBUTE_MALLOC
+        TIFF_ATTRIBUTE_ALLOC_SIZE2(2, 3);
     extern void *_TIFFCheckRealloc(TIFF *, void *, tmsize_t, tmsize_t,
-                                   const char *);
+                                   const char *)
+        TIFF_ATTRIBUTE_ALLOC_SIZE2(3, 4);
 
     extern float _TIFFClampDoubleToFloat(double);
     extern uint32_t _TIFFClampDoubleToUInt32(double);
@@ -680,11 +695,6 @@ extern "C"
     extern const TIFFCodec _TIFFBuiltinCODECS[];
     extern void TIFFCIELab16ToXYZ(TIFFCIELabToRGB *, uint32_t l, int32_t a,
                                   int32_t b, float *, float *, float *);
-
-    extern void *_TIFFmallocExt(TIFF *tif, tmsize_t s);
-    extern void *_TIFFcallocExt(TIFF *tif, tmsize_t nmemb, tmsize_t siz);
-    extern void *_TIFFreallocExt(TIFF *tif, void *p, tmsize_t s);
-    extern void _TIFFfreeExt(TIFF *tif, void *p);
 
 #if defined(__cplusplus)
 }
