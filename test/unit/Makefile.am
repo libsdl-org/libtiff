@@ -3,9 +3,13 @@
 # Process this file with automake to produce Makefile.in.
 #
 # Google Test unit tests.  Each test_<name>.cpp is built into the
-# unit_<name> program and linked statically against libtiff so that the
-# library internals are visible.  Black-box tests of the public API
-# (unit_public_*) link the regular library instead.
+# unit_<name> program.  There are two kinds of test program (see
+# doc/project/unit-tests.rst):
+#
+# - White-box tests of library internals are linked with -static against
+#   the static libtiff so that internal symbols are visible.
+# - Black-box tests of the public API include only tiffio.h and link the
+#   regular (shared, where built) library, as an application would.
 
 AUTOMAKE_OPTIONS = 1.11 color-tests parallel-tests foreign
 
@@ -67,8 +71,8 @@ unit_dirread_LDFLAGS = -static
 
 # Black-box tests of the public API link the regular (shared) library.
 unit_public_sanity_SOURCES = test_public_sanity.cpp
-unit_public_sanity_LDADD = $(top_builddir)/libtiff/libtiff.la \
-	libtifftestsupport.la $(GTEST_LIBS)
+unit_public_sanity_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_api_signatures_SOURCES = test_api_signatures.cpp
 unit_api_signatures_LDADD = libtifftestsupport.la \
