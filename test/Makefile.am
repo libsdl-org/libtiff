@@ -81,8 +81,15 @@ else
 JPEG_LZW_DEPENDENT_CHECK_PROG=
 endif
 
+# 12-bit JPEG: libjpeg-turbo >= 3.0 dual mode, or a separate libjpeg12
+if HAVE_JPEG
 if HAVE_JPEGTURBO_DUAL_MODE_8_12
-JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12_write test_jpeg12_raw_read
+JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12
+else
+if HAVE_JPEG12
+JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12
+endif
+endif
 else
 JPEG12_DEPENDENT_CHECK_PROG=
 endif
@@ -306,10 +313,8 @@ raw_decode_SOURCES = raw_decode.c
 raw_decode_LDADD = $(LIBTIFF)
 test_codec_change_write_SOURCES = test_codec_change_write.c
 test_codec_change_write_LDADD = $(LIBTIFF)
-test_jpeg12_write_SOURCES = test_jpeg12_write.c
-test_jpeg12_write_LDADD = $(LIBTIFF)
-test_jpeg12_raw_read_SOURCES = test_jpeg12_raw_read.c
-test_jpeg12_raw_read_LDADD = $(LIBTIFF)
+test_jpeg12_SOURCES = test_jpeg12.c
+test_jpeg12_LDADD = $(LIBTIFF)
 
 test_webp_separate_SOURCES = test_webp_separate.c
 test_webp_separate_LDADD = $(LIBTIFF)
