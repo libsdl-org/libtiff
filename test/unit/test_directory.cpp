@@ -1149,28 +1149,65 @@ TEST(DeferStrileArrayWriting, DataWrittenBeforeWriteDirectoryIsLost)
     EXPECT_TRUE(rcap.warnings().empty());
 }
 
+/*
+ * Writes an image with deferred strile arrays and closes it without
+ * TIFFForceStrileArrayWriting, leaving placeholder entries on file.
+ */
+void writePlaceholderStrileFile(MemoryTiff &mt)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setDeferImage(tif.get()));
+    ASSERT_EQ(TIFFDeferStrileArrayWriting(tif.get()), 1);
+    ASSERT_NO_FATAL_FAILURE(writeDeferStrips(tif.get()));
+    tif.reset();
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+/*
+ * With deferred strile loading the placeholder entries are not examined
+ * at open.  Surprise: they are not examined later either -- the open
+ * drops the malformed entries with warnings, and the strile arrays then
+ * read as zeros with no diagnostic at all.  The same file is rejected
+ * when opened without deferred loading (see below).
+ */
+void expectDeferredPlaceholderOpen(MemoryTiff &mt, const char *mode)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open(mode, cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    EXPECT_TRUE(
+        anyContains(cap.warnings(), "Invalid data type for tag StripOffsets"))
+        << joined(cap.warnings());
+    EXPECT_TRUE(anyContains(cap.warnings(),
+                            "Invalid data type for tag StripByteCounts"))
+        << joined(cap.warnings());
+    const Mark m = mark(cap);
+    EXPECT_EQ(TIFFGetStrileOffset(tif.get(), 0), 0u);
+    EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 0), 0u);
+    EXPECT_TRUE(errorsSince(cap, m).empty()) << joined(cap.errors());
+    EXPECT_EQ(cap.warnings().size(), m.warnings) << joined(cap.warnings());
+}
+
 TEST(DeferStrileArrayWriting, CloseWithoutForceLeavesUnreadableFile)
 {
     /*
      * Writing and closing without TIFFForceStrileArrayWriting succeeds
      * silently, but leaves the placeholder entries in the file, which then
-     * cannot be opened.
+     * cannot be opened (or, with deferred loading, silently reads zeros).
      */
     MemoryTiff mt;
-    {
-        ErrorCapture cap;
-        auto tif = adopt(mt.open("w", cap.options()));
-        ASSERT_NE(tif, nullptr);
-        ASSERT_NO_FATAL_FAILURE(setDeferImage(tif.get()));
-        ASSERT_EQ(TIFFDeferStrileArrayWriting(tif.get()), 1);
-        ASSERT_NO_FATAL_FAILURE(writeDeferStrips(tif.get()));
-        tif.reset();
-        EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
-        EXPECT_TRUE(cap.warnings().empty());
-    }
+    ASSERT_NO_FATAL_FAILURE(writePlaceholderStrileFile(mt));
     EXPECT_EQ(rawEntry(mt.data(), TIFFTAG_STRIPOFFSETS).type, 0u);
     EXPECT_EQ(rawEntry(mt.data(), TIFFTAG_STRIPBYTECOUNTS).type, 0u);
 
+#ifdef TIFFTEST_DEFER_STRILE_LOAD
+    /* Built with defer-strile-load, every open defers the validation. */
+    ASSERT_NO_FATAL_FAILURE(expectDeferredPlaceholderOpen(mt, "r"));
+#else
     ErrorCapture cap;
     TIFF *tif = mt.open("r", cap.options());
     EXPECT_EQ(tif, nullptr);
@@ -1180,6 +1217,18 @@ TEST(DeferStrileArrayWriting, CloseWithoutForceLeavesUnreadableFile)
         << joined(cap.errors());
     EXPECT_TRUE(anyContains(cap.warnings(), "Invalid data type for tag"))
         << joined(cap.warnings());
+#endif
+}
+
+TEST(DeferStrileArrayWriting, DeferredOpenAcceptsPlaceholderFile)
+{
+    /*
+     * The 'D' open flag requests deferred strile loading at runtime, so
+     * the deferred behaviour is covered in every configuration.
+     */
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writePlaceholderStrileFile(mt));
+    ASSERT_NO_FATAL_FAILURE(expectDeferredPlaceholderOpen(mt, "rD"));
 }
 
 TEST(DeferStrileArrayWriting, FailsAfterDirectoryWritten)

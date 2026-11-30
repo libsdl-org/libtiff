@@ -130,6 +130,7 @@ unit_rgba_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_directory_SOURCES = test_directory.cpp
+unit_directory_CPPFLAGS = $(AM_CPPFLAGS) $(TIFF_TEST_DEFER_STRILE_LOAD_FLAG)
 unit_directory_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 

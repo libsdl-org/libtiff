@@ -1163,10 +1163,17 @@ AC_ARG_ENABLE(defer-strile-load,
 			     [enable deferred strip/tile offset/size loading (also available at runtime with the 'D' flag of TIFFOpen()]),
 	      [HAVE_DEFER_STRILE_LOAD=$enableval], [HAVE_DEFER_STRILE_LOAD=no])
 
+TIFF_TEST_DEFER_STRILE_LOAD_FLAG=
+
 if test "$HAVE_DEFER_STRILE_LOAD" = "yes" ; then
   AC_DEFINE(DEFER_STRILE_LOAD,1,[enable deferred strip/tile offset/size loading])
 
+  TIFF_TEST_DEFER_STRILE_LOAD_FLAG=-DTIFFTEST_DEFER_STRILE_LOAD
+
 fi
+
+dnl Tell the unit tests whether deferred loading is the configured default.
+AC_SUBST(TIFF_TEST_DEFER_STRILE_LOAD_FLAG)
 
 dnl ---------------------------------------------------------------------------
 dnl Check for support of CHUNKY_STRIP_READ_SUPPORT, a mechanism to allowing

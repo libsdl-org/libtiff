@@ -84,6 +84,11 @@ tiff_public_test(scanline_io)
 tiff_public_test(strip_io)
 tiff_public_test(tile_io)
 tiff_public_test(directory)
+# With defer-strile-load the strile arrays of every open are validated on
+# first access rather than at open; tell the test which to expect.
+if(DEFER_STRILE_LOAD)
+  target_compile_definitions(unit_directory PRIVATE TIFFTEST_DEFER_STRILE_LOAD)
+endif()
 tiff_public_test(custom_directory)
 tiff_public_test(rgba)
 tiff_public_test(color)
