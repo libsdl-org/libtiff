@@ -29,10 +29,8 @@
 
 static int create_test_file(const char *filename)
 {
-    static const uint8_t pixels[8] = {
-        0x11, 0x12, 0x13, 0x14,
-        0x21, 0x22, 0x23, 0x24
-    };
+    static const uint8_t pixels[8] = {0x11, 0x12, 0x13, 0x14,
+                                      0x21, 0x22, 0x23, 0x24};
 
     TIFF *tif = TIFFOpen(filename, "w");
     if (tif == NULL)
@@ -67,18 +65,11 @@ int main(void)
 {
     static const char filename[] = "read_from_user_buffer.tif";
 
-    uint8_t inbuf[8] = {
-        0xA1, 0xA2, 0xA3, 0xA4,
-        0xB1, 0xB2, 0xB3, 0xB4
-    };
+    uint8_t inbuf[8] = {0xA1, 0xA2, 0xA3, 0xA4, 0xB1, 0xB2, 0xB3, 0xB4};
 
-    const uint8_t expected_partial[4] = {
-        0xA1, 0xA2, 0xA3, 0xA4
-    };
+    const uint8_t expected_partial[4] = {0xA1, 0xA2, 0xA3, 0xA4};
 
-    const uint8_t expected_file_row[4] = {
-        0x11, 0x12, 0x13, 0x14
-    };
+    const uint8_t expected_file_row[4] = {0x11, 0x12, 0x13, 0x14};
 
     uint8_t partial[4] = {0};
     uint8_t row[4] = {0};
@@ -100,8 +91,8 @@ int main(void)
      * Decode only the first half of caller-owned input.
      * The decoder will leave its raw cursor at inbuf + 4.
      */
-    if (!TIFFReadFromUserBuffer(tif, 0, inbuf, sizeof(inbuf),
-                                partial, sizeof(partial)))
+    if (!TIFFReadFromUserBuffer(tif, 0, inbuf, sizeof(inbuf), partial,
+                                sizeof(partial)))
     {
         fprintf(stderr, "TIFFReadFromUserBuffer() failed\n");
         TIFFClose(tif);

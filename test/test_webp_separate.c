@@ -115,8 +115,7 @@ static int set_fields(TIFF *tif, uint16_t planar)
         !TIFFSetField(tif, TIFFTAG_WEBP_LOSSLESS, 1) ||
         !TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 3))
     {
-        fprintf(stderr, "Setting the fields of %s failed\n",
-                TIFFFileName(tif));
+        fprintf(stderr, "Setting the fields of %s failed\n", TIFFFileName(tif));
         return 0;
     }
     return 1;

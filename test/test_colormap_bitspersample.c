@@ -593,8 +593,8 @@ static int test_incomplete_transferfunction_is_refused(void)
         TIFFUnsetField(tif, TIFFTAG_TRANSFERFUNCTION);
         goto failure;
     }
-    if (!TIFFGetField(tif, TIFFTAG_TRANSFERFUNCTION, &r, &g, &b) ||
-        r == NULL || g == NULL || b == NULL)
+    if (!TIFFGetField(tif, TIFFTAG_TRANSFERFUNCTION, &r, &g, &b) || r == NULL ||
+        g == NULL || b == NULL)
     {
         fprintf(stderr,
                 "A refused TransferFunction cancelled the curves that were "

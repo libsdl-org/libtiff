@@ -704,8 +704,8 @@ static int Fax3SetupState(TIFF *tif)
     totalRuns = _TIFFMultiply32(tif, dsp->nruns, 2, module);
     if (totalRuns == 0)
         return (0);
-    dsp->runs = (uint32_t *)_TIFFCheckMalloc(
-        tif, totalRuns, sizeof(uint32_t), "for Group 3/4 run arrays");
+    dsp->runs = (uint32_t *)_TIFFCheckMalloc(tif, totalRuns, sizeof(uint32_t),
+                                             "for Group 3/4 run arrays");
     if (dsp->runs == NULL)
         return (0);
     memset(dsp->runs, 0, totalRuns * sizeof(uint32_t));
