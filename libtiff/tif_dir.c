@@ -1089,9 +1089,11 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 {
                     /*--: Rational2Double: For Rationals tv_size is set above to
                      * 4 or 8 according to fip->set_get_field_type! */
-                    /* tv->value was allocated with _TIFFCheckMalloc() above,
-                     * which rejects any count whose byte size overflows
-                     * tmsize_t, so the signed product below cannot wrap. */
+                    /* The size must be computed in tmsize_t: tv->count and
+                     * tv_size are int, and their int product can overflow
+                     * (and wrap to a bogus memcpy size) for counts that
+                     * _TIFFCheckMalloc() above accepted, since it allows
+                     * sizes up to TIFF_TMSIZE_T_MAX. */
                     _TIFFmemcpy(tv->value, va_arg(ap, void *),
                                 (tmsize_t)tv->count * (tmsize_t)tv_size);
                     /* Test here for too big values for LONG8, IFD8, SLONG8 in
