@@ -226,6 +226,14 @@ int main(void)
     for (i = 0; i < sizeof(compressions) / sizeof(compressions[0]); ++i)
     {
         current_compression = compressions[i];
+        if (current_compression != COMPRESSION_NONE &&
+            !TIFFIsCODECConfigured(current_compression))
+        {
+            fprintf(stderr,
+                    "compression %u not configured, skipping that case\n",
+                    current_compression);
+            continue;
+        }
         if (!write_test_file(current_compression))
         {
             fprintf(stderr,
