@@ -144,7 +144,7 @@ static uint64_t _tiffSeekProc(thandle_t fd, uint64_t off, int whence)
         SetFilePointer(fd, (LONG)offli.LowPart, &offli.HighPart, dwMoveMethod);
     if ((offli.LowPart == INVALID_SET_FILE_POINTER) &&
         (GetLastError() != NO_ERROR))
-        offli.QuadPart = 0;
+        return ((uint64_t)-1);
     return ((uint64_t)offli.QuadPart);
 }
 
