@@ -127,6 +127,7 @@ rst_sources = \
 	releases/v4.7.0.rst \
 	releases/v4.7.1.rst \
 	releases/v4.7.2.rst \
+	releases/unreleased.rst \
 	rfcs/index.rst \
 	rfcs/rfc1_psc.rst \
 	rfcs/rfc2_restoring_needed_tools.rst \

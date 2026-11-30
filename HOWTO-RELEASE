@@ -54,6 +54,7 @@ Notes on releasing.
    Update doc/releases/index.rst to point to the new file
    Take ChangeLog entries and rst-ify in there.
    Easiest thing to do is take doc/releases/vX.(X-1).rst and use it as a template.
+   If doc/releases/unreleased.rst exists, 'git mv' it to vX.X.rst and retitle it instead.
 
 4. Add vX.X.rst file to the list of 'rst_sources' files in the doc/Makefile.am.
 
