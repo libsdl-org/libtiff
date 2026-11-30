@@ -320,7 +320,10 @@ typedef struct
 #define TIFF_ATTRIBUTE_ALLOC_SIZE2(n, m) __attribute__((__alloc_size__(n, m)))
 #endif
 #endif
-#if defined(__GNUC__) && !defined(__clang__)
+/* The two-argument malloc form is GCC-specific; compilers that only emulate
+ * GCC (Clang, Intel classic, NVIDIA HPC) may not support it. */
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__INTEL_COMPILER) &&  \
+    !defined(__NVCOMPILER)
 #if __GNUC__ >= 11
 #define TIFF_ATTRIBUTE_DEALLOC(f, n) __attribute__((__malloc__(f, n)))
 #endif
