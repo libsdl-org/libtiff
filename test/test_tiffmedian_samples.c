@@ -29,7 +29,7 @@
  *  - control: 8-bit RGB (3 samples), plain and -f dither: the palette output
  *    must reproduce the four quadrant colours;
  *  - 8-bit RGBA (4 samples), plain and -f: the extra sample must be skipped;
- *  - 16-bit RGB: must be refused with a non-zero exit status, not converted
+ *  - 16-bit RGB: must be refused with exit status EXIT_FAILURE, not converted
  *    into garbage.
  */
 
@@ -38,6 +38,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
 
 #include <tiffio.h>
 
@@ -175,12 +178,28 @@ static int check_output(const char *path, const char *label, uint32_t nrows)
     return ok;
 }
 
+/*
+ * Run tiffmedian and return its exit status, or -1 if it could not be run or
+ * did not exit normally.  The input and output names are fixed and need no
+ * quoting, and no redirection is used, so that the command line is
+ * interpreted the same way by a POSIX shell and by cmd.exe.
+ */
 static int run_tiffmedian(const char *opt, const char *in, const char *out)
 {
     char cmd[1024];
-    snprintf(cmd, sizeof(cmd), "\"%s\" %s \"%s\" \"%s\" 2>/dev/null",
-             TIFFMEDIAN_PATH, opt, in, out);
-    return system(cmd);
+    int status;
+    snprintf(cmd, sizeof(cmd), "\"%s\" %s %s %s", TIFFMEDIAN_PATH, opt, in,
+             out);
+    status = system(cmd);
+    if (status == -1)
+        return -1;
+#ifdef _WIN32
+    return status;
+#else
+    if (!WIFEXITED(status))
+        return -1;
+    return WEXITSTATUS(status);
+#endif
 }
 
 static void expect_converted(const char *label, unsigned int spp,
@@ -222,13 +241,20 @@ int main(void)
     remove(out);
     if (!write_input(in, 16, 3))
         test_failed++;
-    else if (run_tiffmedian("", in, out) == 0)
-    {
-        fprintf(stderr, "16-bit RGB: tiffmedian accepted unsupported input\n");
-        test_failed++;
-    }
     else
-        printf("PASS: 16-bit RGB refused\n");
+    {
+        int status = run_tiffmedian("", in, out);
+        if (status != EXIT_FAILURE)
+        {
+            fprintf(stderr,
+                    "16-bit RGB: expected tiffmedian to exit with status %d, "
+                    "got %d\n",
+                    EXIT_FAILURE, status);
+            test_failed++;
+        }
+        else
+            printf("PASS: 16-bit RGB refused\n");
+    }
     remove(in);
     remove(out);
 
