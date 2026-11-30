@@ -1335,6 +1335,7 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
     int ycbcr_subsampled = 0;
     uint32_t ycbcr_bpr = 0; /* blocks per strip row */
     uint32_t ycbcr_bsz = 0; /* bytes per block */
+    tmsize_t size_to_read;
 
     uint32_t wcpy;            /* samples to copy in raster width direction */
     uint32_t hcpy;            /* lines to copy in raster height direction */
@@ -1408,10 +1409,11 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
          * -> rowsToReadFromStripStart */
         temp =
             (uint32_t)((int32_t)row + img->row_offset) % rowsperstrip + nrowsub;
-        if (scanline > 0 && temp > (size_t)(TIFF_TMSIZE_T_MAX / scanline))
+        size_to_read = TIFFVStripSize(tif, temp);
+        if (size_to_read <= 0)
         {
             TIFFErrorExtR(tif, TIFFFileName(tif),
-                          "Integer overflow in gtStripContig");
+                          "Invalid strip read size in gtStripContig");
             return 0;
         }
         if (_TIFFReadEncodedStripAndAllocBuffer(
@@ -1419,8 +1421,7 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 TIFFComputeStrip(tif,
                                  (uint32_t)((int32_t)row + img->row_offset), 0),
                 (void **)(&buf), maxstripsize,
-                (tmsize_t)((size_t)temp * (size_t)scanline)) ==
-                (tmsize_t)(-1) &&
+                size_to_read) == (tmsize_t)(-1) &&
             (buf == NULL || img->stoponerr))
         {
             ret = 0;
