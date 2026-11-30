@@ -54,7 +54,7 @@ static const SubsampPair pairs[] = {
 static const int npairs = sizeof(pairs) / sizeof(pairs[0]);
 
 static int create_ycbcr_stripped(uint32_t w, uint32_t h, uint16_t ss_h,
-                                  uint16_t ss_v)
+                                 uint16_t ss_v)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
@@ -99,8 +99,7 @@ static int create_ycbcr_stripped(uint32_t w, uint32_t h, uint16_t ss_h,
             for (uint32_t bx = 0; bx < blocks_per_row; bx++)
             {
                 uint8_t y_val =
-                    (uint8_t)((s * 37 + (by * blocks_per_row + bx) * 7) &
-                              0xFF);
+                    (uint8_t)((s * 37 + (by * blocks_per_row + bx) * 7) & 0xFF);
                 for (uint32_t i = 0; i < (uint32_t)ss_h * ss_v; i++)
                     p[i] = y_val;
                 p[ss_h * ss_v] = 128;
@@ -159,8 +158,8 @@ static int test_subsamp(uint16_t ss_h, uint16_t ss_v)
 
     if (create_ycbcr_stripped(w, h, ss_h, ss_v) != 0)
     {
-        fprintf(stderr, "  SKIP: could not create %ux%u stripped image\n",
-                ss_h, ss_v);
+        fprintf(stderr, "  SKIP: could not create %ux%u stripped image\n", ss_h,
+                ss_v);
         return 0;
     }
 
@@ -199,8 +198,7 @@ static int test_subsamp(uint16_t ss_h, uint16_t ss_v)
                 {
                     uint32_t crop_px = crop[r * cw + c];
                     uint32_t full_px = full[r * w + c + ox];
-                    int dr = abs((int)(crop_px & 0xFF) -
-                                 (int)(full_px & 0xFF));
+                    int dr = abs((int)(crop_px & 0xFF) - (int)(full_px & 0xFF));
                     int dg = abs((int)((crop_px >> 8) & 0xFF) -
                                  (int)((full_px >> 8) & 0xFF));
                     int db = abs((int)((crop_px >> 16) & 0xFF) -
@@ -211,9 +209,8 @@ static int test_subsamp(uint16_t ss_h, uint16_t ss_v)
             }
             if (mismatch)
             {
-                fprintf(stderr,
-                        "  FAIL: crop (%u,%u) %ux%u pixel mismatch\n", ox, oy,
-                        cw, ch);
+                fprintf(stderr, "  FAIL: crop (%u,%u) %ux%u pixel mismatch\n",
+                        ox, oy, cw, ch);
                 failures++;
             }
             _TIFFfree(crop);

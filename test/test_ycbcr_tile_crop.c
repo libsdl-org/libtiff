@@ -52,8 +52,8 @@ static const SubsampPair pairs[] = {
 };
 static const int npairs = sizeof(pairs) / sizeof(pairs[0]);
 
-static int create_ycbcr_tiled(uint32_t w, uint32_t h, uint32_t tw,
-                               uint32_t th, uint16_t ss_h, uint16_t ss_v)
+static int create_ycbcr_tiled(uint32_t w, uint32_t h, uint32_t tw, uint32_t th,
+                              uint16_t ss_h, uint16_t ss_v)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
@@ -101,13 +101,12 @@ static int create_ycbcr_tiled(uint32_t w, uint32_t h, uint32_t tw,
             {
                 for (uint32_t bx = 0; bx < blocks_per_row; bx++)
                 {
-                    uint8_t y_val =
-                        (uint8_t)(((ty * ntiles_x + tx) * 37 +
-                                   (by * blocks_per_row + bx) * 7) &
-                                  0xFF);
+                    uint8_t y_val = (uint8_t)(((ty * ntiles_x + tx) * 37 +
+                                               (by * blocks_per_row + bx) * 7) &
+                                              0xFF);
                     for (uint32_t i = 0; i < (uint32_t)ss_h * ss_v; i++)
                         p[i] = y_val;
-                    p[ss_h * ss_v] = 128; /* Cb */
+                    p[ss_h * ss_v] = 128;     /* Cb */
                     p[ss_h * ss_v + 1] = 128; /* Cr */
                     p += bsz;
                 }
@@ -209,8 +208,7 @@ static int test_subsamp(uint16_t ss_h, uint16_t ss_v)
                     uint32_t crop_px = crop[r * cw + c];
                     uint32_t full_px = full[r * w + c + ox];
                     /* Allow small rounding differences in YCbCr->RGB */
-                    int dr = abs((int)(crop_px & 0xFF) -
-                                 (int)(full_px & 0xFF));
+                    int dr = abs((int)(crop_px & 0xFF) - (int)(full_px & 0xFF));
                     int dg = abs((int)((crop_px >> 8) & 0xFF) -
                                  (int)((full_px >> 8) & 0xFF));
                     int db = abs((int)((crop_px >> 16) & 0xFF) -
