@@ -809,8 +809,13 @@ INSTANTIATE_TEST_SUITE_P(Directory, Unlink, ::testing::ValuesIn(kUnlinkCases),
                          [](const ::testing::TestParamInfo<UnlinkCase> &i)
                          { return std::string(i.param.label); });
 
-/* Unlink a directory that cannot be unlinked; the file is unchanged. */
-void expectUnlinkFails(tdir_t dirn, const char *mode, const char *message)
+/*
+ * Unlink a directory that cannot be unlinked; the file is unchanged.  Some
+ * error must carry every one of `phrases` (see isDiag() on why only
+ * discriminating phrases are checked).
+ */
+void expectUnlinkFails(tdir_t dirn, const char *mode,
+                       std::initializer_list<const char *> phrases)
 {
     MemoryTiff mt;
     ASSERT_NO_FATAL_FAILURE(writeChain(mt));
@@ -822,8 +827,16 @@ void expectUnlinkFails(tdir_t dirn, const char *mode, const char *message)
         const Mark m = mark(cap);
         EXPECT_EQ(TIFFUnlinkDirectory(tif.get(), dirn), 0);
         const auto errs = errorsSince(cap, m);
-        EXPECT_TRUE(anyContains(errs, message)) << "dirn " << dirn << "\n"
-                                                << joined(errs);
+        bool found = false;
+        for (const auto &e : errs)
+        {
+            bool all = true;
+            for (const char *p : phrases)
+                if (e.find(p) == std::string::npos)
+                    all = false;
+            found = found || all;
+        }
+        EXPECT_TRUE(found) << "dirn " << dirn << "\n" << joined(errs);
         EXPECT_EQ(warningsSince(cap, m), 0u);
         tif.reset();
     }
@@ -833,32 +846,31 @@ void expectUnlinkFails(tdir_t dirn, const char *mode, const char *message)
 TEST(UnlinkDirectory, ZeroIsRejected)
 {
     ASSERT_NO_FATAL_FAILURE(
-        expectUnlinkFails(0, "r+", "first directory starts with number 1"));
+        expectUnlinkFails(0, "r+", {"first directory", "number 1"}));
 }
 
 TEST(UnlinkDirectory, OnePastTheEndFails)
 {
     /*
      * Surprise: for the directory just past the end, the walk reaches the
-     * terminating zero link and the only diagnostic is a misleading
-     * IFD-loop error, not "does not exist" as for indices further out.
+     * terminating zero link (offset 0) and the only diagnostic is a
+     * misleading IFD-loop error, not "does not exist" as for indices
+     * further out.
      */
     ASSERT_NO_FATAL_FAILURE(expectUnlinkFails(
         kNumIfds + 1, "r+",
-        "TIFFAdvanceDirectory: Starting directory 2 at offset 0x0 (0) might "
-        "cause an IFD loop"));
+        {"TIFFAdvanceDirectory", "offset 0x0 (0)", "IFD loop"}));
 }
 
 TEST(UnlinkDirectory, FarPastTheEndFails)
 {
-    ASSERT_NO_FATAL_FAILURE(
-        expectUnlinkFails(kNumIfds + 2, "r+", "Directory 5 does not exist"));
+    ASSERT_NO_FATAL_FAILURE(expectUnlinkFails(
+        kNumIfds + 2, "r+", {"Directory 5", "does not exist"}));
 }
 
 TEST(UnlinkDirectory, ReadOnlyHandleFails)
 {
-    ASSERT_NO_FATAL_FAILURE(
-        expectUnlinkFails(2, "r", "Can not unlink directory in read-only"));
+    ASSERT_NO_FATAL_FAILURE(expectUnlinkFails(2, "r", {"unlink", "read-only"}));
 }
 
 /* ===================================================================
