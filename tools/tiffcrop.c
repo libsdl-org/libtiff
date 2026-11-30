@@ -8254,9 +8254,8 @@ static int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
         return (-1);
     }
 
-    read_buff[buffsize] = 0;
-    read_buff[buffsize + 1] = 0;
-    read_buff[buffsize + 2] = 0;
+    /* extractContigSamplesShifted8bits() ORs samples into this buffer. */
+    memset(read_buff, 0, (size_t)check_buffsize);
 
     *read_ptr = read_buff;
 

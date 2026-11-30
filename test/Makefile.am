@@ -41,7 +41,8 @@ EXTRA_DIST = \
 	common.sh \
 	TiffSplitTest.cmake \
 	TiffTestCommon.cmake \
-	TiffTest.cmake
+	TiffTest.cmake \
+	TiffcropTiledBilevelTest.cmake
 
 # All of the tests to execute via 'make check'
 if TIFF_TESTS
@@ -193,6 +194,7 @@ BASE_TESTSCRIPTS = \
 	tiffcrop-R90-palette-1c-8b.sh \
 	tiffcrop-R90-rgb-3c-16b.sh \
 	tiffcrop-R90-rgb-3c-8b.sh \
+	tiffcrop-tiled-bilevel.sh \
 	tiff2bw-palette-1c-8b.sh \
 	tiff2bw-quad-lzw-compat.sh \
 	tiff2bw-rgb-3c-8b.sh \

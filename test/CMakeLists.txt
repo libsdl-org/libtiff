@@ -765,4 +765,14 @@ if(tiff-tools)
   add_convert_tests(tiffcrop  extract    "-U px -E top -X 60 -Y 60" TIFFIMAGES TRUE)
   # Test extracting the first and fourth quarters from the left side.
   add_convert_tests(tiffcrop  extractz14 "-E left -Z1:4,2:4"        TIFFIMAGES TRUE)
+  # Test a tiled bilevel input, which tiffcrop assembles bit by bit.
+  add_test(NAME "tiffcrop-tiled-bilevel"
+           COMMAND "${CMAKE_COMMAND}"
+           "-DTIFFCROP=$<TARGET_FILE:tiffcrop>"
+           "-DTIFFCMP=$<TARGET_FILE:tiffcmp>"
+           "-DINFILE=${CMAKE_CURRENT_SOURCE_DIR}/images/miniswhite-1c-1b.tiff"
+           "-DTILED=${TEST_OUTPUT}/tiffcrop-tiled-bilevel-in.tiff"
+           "-DOUTFILE=${TEST_OUTPUT}/tiffcrop-tiled-bilevel-out.tiff"
+           ${tiff_test_extra_args}
+           -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffcropTiledBilevelTest.cmake")
 endif()
