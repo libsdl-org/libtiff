@@ -801,9 +801,10 @@ static int PixarLogGuessDataFmt(TIFFDirectory *td)
     return guess;
 }
 
-static tmsize_t multiply_ms(tmsize_t m1, tmsize_t m2)
+static tmsize_t multiply_ms(TIFF *tif, const char *module, tmsize_t m1,
+                            tmsize_t m2)
 {
-    return _TIFFMultiplySSize(NULL, m1, m2, NULL);
+    return _TIFFMultiplySSize(tif, m1, m2, module);
 }
 
 static tmsize_t add_ms(tmsize_t m1, tmsize_t m2)
@@ -862,9 +863,9 @@ static int PixarLogSetupDecode(TIFF *tif)
     sp->stride =
         (td->td_planarconfig == PLANARCONFIG_CONTIG ? td->td_samplesperpixel
                                                     : 1);
-    tbuf_size = multiply_ms(
-        multiply_ms(multiply_ms(sp->stride, segment_width), segment_height),
-        sizeof(uint16_t));
+    tbuf_size = multiply_ms(tif, module, sp->stride, segment_width);
+    tbuf_size = multiply_ms(tif, module, tbuf_size, segment_height);
+    tbuf_size = multiply_ms(tif, module, tbuf_size, (tmsize_t)sizeof(uint16_t));
     /* add one more stride in case input ends mid-stride */
     tbuf_size =
         add_ms(tbuf_size, (tmsize_t)(sizeof(uint16_t) * (size_t)sp->stride));
