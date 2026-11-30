@@ -140,9 +140,11 @@ Bug fixes:
   (:issue:`936`)
 
 * tif_dir: setting BitsPerSample now keeps ColorMap and TransferFunction
-  consistent with it: they are cancelled when they are too short for the new
-  value, kept when it is narrowed, and a narrowed ColorMap is restored when
-  BitsPerSample is widened again (:issue:`901`)
+  consistent with it: a ColorMap is kept while the new value fits its
+  allocated capacity, so narrowing and then widening it again restores the
+  original entries, and it is cancelled beyond that capacity; an explicitly
+  set TransferFunction is cancelled on any BitsPerSample change
+  (:issue:`901`)
 
 * TIFFSetField(TIFFTAG_TRANSFERFUNCTION): report a missing curve and keep the
   previous value
