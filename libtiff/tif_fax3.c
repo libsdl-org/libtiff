@@ -393,6 +393,10 @@ RETRY_WITHOUT_EOL_1D:
     }
     UNCACHE_STATE(tif, sp);
     return (1);
+RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    Fax3ClearUnwritten(has_buf, buf, occ);
+    UNCACHE_STATE(tif, sp);
+    return (-1);
 }
 
 #define SWAP(t, a, b)                                                          \
@@ -470,6 +474,10 @@ RETRY_WITHOUT_EOL_2D:
     }
     UNCACHE_STATE(tif, sp);
     return (1);
+RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    Fax3ClearUnwritten(has_buf, buf, occ);
+    UNCACHE_STATE(tif, sp);
+    return (-1);
 }
 #undef SWAP
 
@@ -1761,6 +1769,10 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
     }
     UNCACHE_STATE(tif, sp);
     return (1);
+RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    Fax3ClearUnwritten(has_buf, buf, occ);
+    UNCACHE_STATE(tif, sp);
+    return (-1);
 }
 #undef SWAP
 
@@ -1910,6 +1922,10 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
     }
     UNCACHE_STATE(tif, sp);
     return (1);
+RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    Fax3ClearUnwritten(has_buf, buf, occ);
+    UNCACHE_STATE(tif, sp);
+    return (-1);
 }
 
 static uint64_t Fax3RLEGetMaxCompressionRatio(TIFF *tif)
