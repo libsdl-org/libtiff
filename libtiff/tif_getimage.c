@@ -996,6 +996,16 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             ycbcr_subsampled = 1;
             ycbcr_bpr = TIFFhowmany_32(tw, ycbcr_ss_h);
             ycbcr_bsz = (uint32_t)ycbcr_ss_h * ycbcr_ss_v + 2;
+            /* A column offset inside a sampling block cannot be
+             * represented by the packed YCbCr put routines. */
+            if (((uint32_t)img->col_offset % ycbcr_ss_h) != 0)
+            {
+                TIFFErrorExtR(tif, TIFFFileName(tif),
+                              "gtTileContig: column offset %d does not align "
+                              "to the YCbCr subsampling block",
+                              img->col_offset);
+                return 0;
+            }
         }
     }
 
@@ -1369,6 +1379,16 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         ycbcr_subsampled = 1;
         ycbcr_bpr = TIFFhowmany_32(img->width, subsamplinghor);
         ycbcr_bsz = (uint32_t)subsamplinghor * subsamplingver + 2;
+        /* A column offset inside a sampling block cannot be represented by
+         * the packed YCbCr put routines. */
+        if (((uint32_t)img->col_offset % subsamplinghor) != 0)
+        {
+            TIFFErrorExtR(tif, TIFFFileName(tif),
+                          "gtStripContig: column offset %d does not align to "
+                          "the YCbCr subsampling block",
+                          img->col_offset);
+            return 0;
+        }
     }
 
     maxstripsize = TIFFStripSize(tif);
