@@ -257,8 +257,8 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
         (td->td_sampleformat == SAMPLEFORMAT_IEEEFP &&
          (td->td_bitspersample == 32 || td->td_bitspersample == 64)))
     {
-        unsigned int mask_size = _TIFFMultiply32(
-            tif, sp->segment_width, sp->segment_height, module);
+        unsigned int mask_size =
+            _TIFFMultiply32(tif, sp->segment_width, sp->segment_height, module);
         if (mask_size == 0)
             return 0;
 #if LERC_AT_LEAST_VERSION(3, 0, 0)
@@ -266,8 +266,8 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
             td->td_planarconfig == PLANARCONFIG_CONTIG)
         {
             /* We may need one mask per band */
-            mask_size = _TIFFMultiply32(tif, mask_size,
-                                        td->td_samplesperpixel, module);
+            mask_size =
+                _TIFFMultiply32(tif, mask_size, td->td_samplesperpixel, module);
             if (mask_size == 0)
                 return 0;
         }
@@ -573,21 +573,21 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
     }
 #endif
 
-    const unsigned nb_pixels = _TIFFMultiply32(
-        tif, sp->segment_width, sp->segment_height, module);
+    const unsigned nb_pixels =
+        _TIFFMultiply32(tif, sp->segment_width, sp->segment_height, module);
     if (nb_pixels == 0)
         return 0;
 
 #if LERC_AT_LEAST_VERSION(3, 0, 0)
     if (nRequestedMasks > 1)
     {
-        unsigned int num_bytes_needed = _TIFFMultiply32(
-            tif, nb_pixels, td->td_samplesperpixel, module);
+        unsigned int num_bytes_needed =
+            _TIFFMultiply32(tif, nb_pixels, td->td_samplesperpixel, module);
         if (num_bytes_needed == 0)
             return 0;
-        num_bytes_needed = _TIFFMultiply32(
-            tif, num_bytes_needed, (uint32_t)(td->td_bitspersample / 8),
-            module);
+        num_bytes_needed =
+            _TIFFMultiply32(tif, num_bytes_needed,
+                            (uint32_t)(td->td_bitspersample / 8), module);
         if (num_bytes_needed == 0)
             return 0;
         if (sp->uncompressed_buffer_multiband_alloc < num_bytes_needed)
@@ -633,10 +633,7 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
                                              (td->td_bitspersample / 8));
         unsigned dst_stride =
             (unsigned int)(td->td_samplesperpixel * (td->td_bitspersample / 8));
-        unsigned i = _TIFFMultiply32(tif, sp->segment_width,
-                                     sp->segment_height, module);
-        if (i == 0)
-            return 0;
+        unsigned i = nb_pixels;
         /* Operate from end to begin to be able to move in place */
         while (i > 0 && i > nomask_bands)
         {
@@ -891,8 +888,8 @@ static int LERCPostEncode(TIFF *tif)
     }
 
     int mask_count = 1;
-    const unsigned nb_pixels = _TIFFMultiply32(
-        tif, sp->segment_width, sp->segment_height, module);
+    const unsigned nb_pixels =
+        _TIFFMultiply32(tif, sp->segment_width, sp->segment_height, module);
     if (nb_pixels == 0)
         return 0;
 
@@ -1038,13 +1035,13 @@ static int LERCPostEncode(TIFF *tif)
             if (mask_count > 1)
             {
 #if LERC_AT_LEAST_VERSION(3, 0, 0)
-                unsigned int num_bytes_needed = _TIFFMultiply32(
-                    tif, nb_pixels, dst_nbands, module);
+                unsigned int num_bytes_needed =
+                    _TIFFMultiply32(tif, nb_pixels, dst_nbands, module);
                 if (num_bytes_needed == 0)
                     return 0;
                 num_bytes_needed = _TIFFMultiply32(
-                    tif, num_bytes_needed,
-                    (uint32_t)(td->td_bitspersample / 8), module);
+                    tif, num_bytes_needed, (uint32_t)(td->td_bitspersample / 8),
+                    module);
                 if (num_bytes_needed == 0)
                     return 0;
                 if (sp->uncompressed_buffer_multiband_alloc < num_bytes_needed)
