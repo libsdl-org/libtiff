@@ -162,7 +162,9 @@ new symbol must therefore:
 
 - add a pin for it to ``test_api_signatures.cpp``, following the existing
   entries: the pointer itself, its entry in the ``kPins`` table which is
-  checked at run time, and the expected count ``kExpectedPins``; and
+  checked at run time, and the expected count ``kExpectedPins`` (which is
+  platform-conditional: ``TIFFOpenW`` and ``TIFFOpenWExt`` are declared and
+  exported only on Windows, so the count there is two higher); and
 - add behavioural tests for it to the suite which owns its area of the
   API.
 
