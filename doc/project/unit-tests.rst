@@ -245,6 +245,18 @@ available to both black-box and white-box tests:
     handlers on the handle being opened, and records the messages, so that
     tests can assert on diagnostics without printing them.
 
+``GlobalDiagnostics``
+    Records the messages sent to the global error and warning handlers,
+    for calls that have no TIFF handle (such as the codec registry
+    functions) or whose handle carries no per-handle handlers, and
+    restores the previous handlers on destruction.
+
+``isDiag()``
+    Checks that a recorded message was reported by the given module and
+    contains each of the given phrases.  Assert diagnostics with
+    discriminating phrases, not full-message equality: the full wording
+    of a diagnostic is not part of the API.
+
 
 Coverage analysis
 -----------------

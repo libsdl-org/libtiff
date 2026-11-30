@@ -2,6 +2,7 @@
  * Unit tests for the shared test support library (tiff_test_support).
  */
 
+#include <cstdarg>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -51,6 +52,9 @@ void expectReadBack(TIFF *tif, const std::vector<uint8_t> &pixels)
               static_cast<tmsize_t>(out.size()));
     EXPECT_EQ(out, pixels);
 }
+
+/* A recognisable global handler that ignores its message. */
+void sentinelHandler(const char *, const char *, va_list) {}
 
 } // namespace
 
@@ -106,4 +110,43 @@ TEST(ErrorCapture, CapturesError)
     EXPECT_TRUE(capture.errorsContain("Not a TIFF"));
     EXPECT_FALSE(capture.errorsContain("no such message"));
     EXPECT_TRUE(capture.warnings().empty());
+}
+
+TEST(IsDiag, ChecksModuleAndPhrases)
+{
+    using tifftest::isDiag;
+    EXPECT_TRUE(isDiag("Mod: alpha beta", "Mod", {}));
+    EXPECT_TRUE(isDiag("Mod: alpha beta", "Mod", {"alpha", "beta"}));
+    /* The reporting module must prefix the message... */
+    EXPECT_FALSE(isDiag("Other: alpha", "Mod", {"alpha"}));
+    EXPECT_FALSE(isDiag("prefix Mod: alpha", "Mod", {"alpha"}));
+    /* ...and every phrase must appear. */
+    EXPECT_FALSE(isDiag("Mod: alpha beta", "Mod", {"alpha", "gamma"}));
+}
+
+TEST(GlobalDiagnostics, RecordsErrorsAndWarnings)
+{
+    tifftest::GlobalDiagnostics guard;
+    TIFFError("Mod", "an %s", "error");
+    TIFFWarning("Mod", "a %s", "warning");
+    ASSERT_EQ(guard.errors().size(), 1u);
+    EXPECT_EQ(guard.errors()[0], "Mod: an error");
+    ASSERT_EQ(guard.warnings().size(), 1u);
+    EXPECT_EQ(guard.warnings()[0], "Mod: a warning");
+    EXPECT_TRUE(tifftest::GlobalDiagnostics::errorsContain("an error"));
+    EXPECT_FALSE(tifftest::GlobalDiagnostics::errorsContain("a warning"));
+}
+
+TEST(GlobalDiagnostics, RestoresTheHandlersItReplaced)
+{
+    const TIFFErrorHandler prevError = TIFFSetErrorHandler(sentinelHandler);
+    const TIFFErrorHandler prevWarning = TIFFSetWarningHandler(sentinelHandler);
+    {
+        tifftest::GlobalDiagnostics guard;
+        TIFFError("Mod", "captured, not passed to the sentinel");
+        EXPECT_EQ(guard.errors().size(), 1u);
+    }
+    /* Destruction put the sentinel handlers back. */
+    EXPECT_EQ(TIFFSetErrorHandler(prevError), sentinelHandler);
+    EXPECT_EQ(TIFFSetWarningHandler(prevWarning), sentinelHandler);
 }

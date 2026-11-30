@@ -12,7 +12,7 @@
  * opened with an ErrorCapture so that no diagnostic reaches stderr.  The
  * registry functions themselves have no handle and report through the
  * global handlers (TIFFErrorExt with a null client handle), so tests that
- * might provoke such a diagnostic install a GlobalErrorCapture.
+ * might provoke such a diagnostic install a tifftest::GlobalDiagnostics.
  *
  * The codec registry is process-global, and every test in this executable
  * runs in one process: a codec left registered would be seen by every later
@@ -32,9 +32,7 @@
  * unregistering the same codec twice (the first call frees the entry).
  */
 
-#include <cstdarg>
 #include <cstdint>
-#include <cstdio>
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -49,6 +47,8 @@ namespace
 {
 
 using tifftest::ErrorCapture;
+using tifftest::GlobalDiagnostics;
+using tifftest::isDiag;
 using tifftest::MemoryTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
@@ -135,56 +135,12 @@ class CodecRegistration
     TIFFCodec *codec_;
 };
 
-/*
- * Captures messages sent to the global error and warning handlers, which
- * the registry functions use, and restores the previous handlers on
- * destruction.  The Ext handlers are cleared so that each message is
- * recorded once and nothing reaches stderr.
- */
-class GlobalErrorCapture
+/* No diagnostic reached the global handlers (tifftest::GlobalDiagnostics). */
+bool noGlobalDiags()
 {
-  public:
-    GlobalErrorCapture()
-        : error_(TIFFSetErrorHandler(onMessage)),
-          errorExt_(TIFFSetErrorHandlerExt(nullptr)),
-          warning_(TIFFSetWarningHandler(onMessage)),
-          warningExt_(TIFFSetWarningHandlerExt(nullptr))
-    {
-        messages().clear();
-    }
-
-    ~GlobalErrorCapture()
-    {
-        TIFFSetErrorHandler(error_);
-        TIFFSetErrorHandlerExt(errorExt_);
-        TIFFSetWarningHandler(warning_);
-        TIFFSetWarningHandlerExt(warningExt_);
-        messages().clear();
-    }
-
-    GlobalErrorCapture(const GlobalErrorCapture &) = delete;
-    GlobalErrorCapture &operator=(const GlobalErrorCapture &) = delete;
-
-    /* Each message as "module: text". */
-    static std::vector<std::string> &messages()
-    {
-        static std::vector<std::string> m;
-        return m;
-    }
-
-  private:
-    static void onMessage(const char *module, const char *fmt, va_list ap)
-    {
-        char buf[512];
-        vsnprintf(buf, sizeof(buf), fmt, ap);
-        messages().push_back(std::string(module ? module : "") + ": " + buf);
-    }
-
-    TIFFErrorHandler error_;
-    TIFFErrorHandlerExt errorExt_;
-    TIFFErrorHandler warning_;
-    TIFFErrorHandlerExt warningExt_;
-};
+    return GlobalDiagnostics::errors().empty() &&
+           GlobalDiagnostics::warnings().empty();
+}
 
 /* Set the tags for a 16x16 8-bit greyscale image in one strip. */
 void setImage(TIFF *tif)
@@ -218,25 +174,6 @@ size_t countCodecs(const TIFFCodec *codecs)
     while (codecs[n].name != nullptr)
         ++n;
     return n;
-}
-
-/*
- * Whether `msg` is a diagnostic reported by `module` that contains each of
- * `phrases`.  Only the reporting module and discriminating phrases are
- * checked: the full wording of a diagnostic is not part of the API.
- */
-::testing::AssertionResult isDiag(const std::string &msg,
-                                  const std::string &module,
-                                  std::initializer_list<std::string> phrases)
-{
-    if (msg.compare(0, module.size() + 2, module + ": ") != 0)
-        return ::testing::AssertionFailure()
-               << "\"" << msg << "\" is not reported by " << module;
-    for (const auto &p : phrases)
-        if (msg.find(p) == std::string::npos)
-            return ::testing::AssertionFailure()
-                   << "\"" << msg << "\" does not contain \"" << p << "\"";
-    return ::testing::AssertionSuccess();
 }
 
 /* Owns a TIFFGetConfiguredCODECs() array, which is freed with _TIFFfree. */
@@ -311,10 +248,10 @@ TEST_F(CodecTest, FindBuiltinNames)
 TEST_F(CodecTest, UnusedSchemesAreUnknown)
 {
     /* A lookup failure is silent: NULL, with no diagnostic. */
-    GlobalErrorCapture global;
+    GlobalDiagnostics global;
     EXPECT_EQ(TIFFFindCODEC(kUnknownScheme), nullptr);
     EXPECT_EQ(TIFFFindCODEC(kCustomScheme), nullptr);
-    EXPECT_TRUE(GlobalErrorCapture::messages().empty());
+    EXPECT_TRUE(noGlobalDiags());
 }
 
 /* ------------------------------------------------------------------ */
@@ -328,9 +265,9 @@ TEST_F(CodecTest, NoneIsConfigured)
 
 TEST_F(CodecTest, UnknownSchemeIsNotConfigured)
 {
-    GlobalErrorCapture global;
+    GlobalDiagnostics global;
     EXPECT_EQ(TIFFIsCODECConfigured(kUnknownScheme), 0);
-    EXPECT_TRUE(GlobalErrorCapture::messages().empty());
+    EXPECT_TRUE(noGlobalDiags());
 }
 
 TEST_F(CodecTest, ConfiguredMatchesBuildMacros)
@@ -522,7 +459,7 @@ TEST_F(CodecTest, ConfiguredListShowsOverriddenBuiltinTwice)
 
 TEST_F(CodecTest, RegisterMakesSchemeFindable)
 {
-    GlobalErrorCapture global;
+    GlobalDiagnostics global;
     {
         CodecRegistration reg(kCustomScheme, "UnitTestCodec", countingInit);
         TIFFCodec *c = reg.get();
@@ -538,7 +475,7 @@ TEST_F(CodecTest, RegisterMakesSchemeFindable)
         /* Registration does not call the init method. */
         EXPECT_EQ(g_initCalls, 0);
     }
-    EXPECT_TRUE(GlobalErrorCapture::messages().empty());
+    EXPECT_TRUE(noGlobalDiags());
 }
 
 TEST_F(CodecTest, RegisterCopiesName)
@@ -553,7 +490,7 @@ TEST_F(CodecTest, RegisterCopiesName)
 
 TEST_F(CodecTest, UnRegisterRemovesScheme)
 {
-    GlobalErrorCapture global;
+    GlobalDiagnostics global;
     {
         CodecRegistration reg(kCustomScheme, "UnitTestCodec", countingInit);
         ASSERT_NE(reg.get(), nullptr);
@@ -562,22 +499,23 @@ TEST_F(CodecTest, UnRegisterRemovesScheme)
         EXPECT_EQ(TIFFFindCODEC(kCustomScheme), nullptr);
         EXPECT_EQ(TIFFIsCODECConfigured(kCustomScheme), 0);
     }
-    EXPECT_TRUE(GlobalErrorCapture::messages().empty());
+    EXPECT_TRUE(noGlobalDiags());
 }
 
 TEST_F(CodecTest, UnRegisterUnknownCodecReportsError)
 {
     /* Documented diagnostic, sent to the global error handler. */
-    GlobalErrorCapture global;
+    GlobalDiagnostics global;
     TIFFCodec notRegistered = {"UnitTestStray", kCustomScheme, countingInit};
     TIFFUnRegisterCODEC(&notRegistered);
-    const std::vector<std::string> &msgs = GlobalErrorCapture::messages();
+    const std::vector<std::string> &msgs = GlobalDiagnostics::errors();
     ASSERT_EQ(msgs.size(), 1u);
     EXPECT_TRUE(isDiag(msgs[0], "TIFFUnRegisterCODEC",
                        {"UnitTestStray", "not registered"}));
+    EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 
     /* A builtin entry is not "registered" either. */
-    GlobalErrorCapture::messages().clear();
+    GlobalDiagnostics::errors().clear();
     TIFFUnRegisterCODEC(
         const_cast<TIFFCodec *>(TIFFFindCODEC(COMPRESSION_NONE)));
     ASSERT_EQ(msgs.size(), 1u);

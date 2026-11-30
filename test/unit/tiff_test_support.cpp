@@ -120,4 +120,67 @@ bool ErrorCapture::errorsContain(const char *substr) const
     return false;
 }
 
+GlobalDiagnostics::GlobalDiagnostics()
+    : error_(TIFFSetErrorHandler(onError)),
+      errorExt_(TIFFSetErrorHandlerExt(nullptr)),
+      warning_(TIFFSetWarningHandler(onWarning)),
+      warningExt_(TIFFSetWarningHandlerExt(nullptr))
+{
+    errors().clear();
+    warnings().clear();
+}
+
+GlobalDiagnostics::~GlobalDiagnostics()
+{
+    TIFFSetErrorHandler(error_);
+    TIFFSetErrorHandlerExt(errorExt_);
+    TIFFSetWarningHandler(warning_);
+    TIFFSetWarningHandlerExt(warningExt_);
+}
+
+std::vector<std::string> &GlobalDiagnostics::errors()
+{
+    static std::vector<std::string> v;
+    return v;
+}
+
+std::vector<std::string> &GlobalDiagnostics::warnings()
+{
+    static std::vector<std::string> v;
+    return v;
+}
+
+bool GlobalDiagnostics::errorsContain(const char *substr)
+{
+    for (const auto &e : errors())
+        if (e.find(substr) != std::string::npos)
+            return true;
+    return false;
+}
+
+void GlobalDiagnostics::onError(const char *module, const char *fmt, va_list ap)
+{
+    errors().push_back(formatMessage(module, fmt, ap));
+}
+
+void GlobalDiagnostics::onWarning(const char *module, const char *fmt,
+                                  va_list ap)
+{
+    warnings().push_back(formatMessage(module, fmt, ap));
+}
+
+::testing::AssertionResult isDiag(const std::string &msg,
+                                  const std::string &module,
+                                  std::initializer_list<std::string> phrases)
+{
+    if (msg.compare(0, module.size() + 2, module + ": ") != 0)
+        return ::testing::AssertionFailure()
+               << "\"" << msg << "\" is not reported by " << module;
+    for (const auto &p : phrases)
+        if (msg.find(p) == std::string::npos)
+            return ::testing::AssertionFailure()
+                   << "\"" << msg << "\" does not contain \"" << p << "\"";
+    return ::testing::AssertionSuccess();
+}
+
 } // namespace tifftest

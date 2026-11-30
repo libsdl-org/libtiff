@@ -16,9 +16,7 @@
  */
 
 #include <cerrno>
-#include <cstdarg>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -41,6 +39,7 @@ namespace
 {
 
 using tifftest::ErrorCapture;
+using tifftest::GlobalDiagnostics;
 using tifftest::MemoryTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
@@ -167,74 +166,6 @@ struct CountingStream
                               withMapProcs ? mapProc : nullptr,
                               withMapProcs ? unmapProc : nullptr);
     }
-};
-
-/*
- * Captures diagnostics sent to the global (non-Ext) handlers, for the
- * open functions that take no TIFFOpenOptions.  Restores the previous
- * handlers on destruction.
- */
-class GlobalDiagnostics
-{
-  public:
-    GlobalDiagnostics()
-        : prevError_(TIFFSetErrorHandler(&GlobalDiagnostics::onError)),
-          prevWarning_(TIFFSetWarningHandler(&GlobalDiagnostics::onWarning))
-    {
-        errors().clear();
-        warnings().clear();
-    }
-
-    ~GlobalDiagnostics()
-    {
-        TIFFSetErrorHandler(prevError_);
-        TIFFSetWarningHandler(prevWarning_);
-    }
-
-    GlobalDiagnostics(const GlobalDiagnostics &) = delete;
-    GlobalDiagnostics &operator=(const GlobalDiagnostics &) = delete;
-
-    static std::vector<std::string> &errors()
-    {
-        static std::vector<std::string> v;
-        return v;
-    }
-
-    static std::vector<std::string> &warnings()
-    {
-        static std::vector<std::string> v;
-        return v;
-    }
-
-    static bool errorsContain(const char *substr)
-    {
-        for (const auto &e : errors())
-            if (e.find(substr) != std::string::npos)
-                return true;
-        return false;
-    }
-
-  private:
-    static std::string format(const char *module, const char *fmt, va_list ap)
-    {
-        char buf[1024];
-        std::vsnprintf(buf, sizeof(buf), fmt, ap);
-        std::string msg = module ? std::string(module) + ": " : std::string();
-        return msg + buf;
-    }
-
-    static void onError(const char *module, const char *fmt, va_list ap)
-    {
-        errors().push_back(format(module, fmt, ap));
-    }
-
-    static void onWarning(const char *module, const char *fmt, va_list ap)
-    {
-        warnings().push_back(format(module, fmt, ap));
-    }
-
-    TIFFErrorHandler prevError_;
-    TIFFErrorHandler prevWarning_;
 };
 
 /* ===================================================================

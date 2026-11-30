@@ -5,14 +5,19 @@
 # for black-box tests of the public API, against the regular tiff library.
 
 # tiff_test_support provides the shared helpers (in-memory TIFF, diagnostic
-# capture) used by all the unit tests.  It uses only the public API and takes
-# just the libtiff headers: each test executable links either tiff_unit or
-# tiff to provide the library, so that black-box tests do not pull in the
-# internals archive.
+# capture, diagnostic checks) used by all the unit tests.  It uses only the
+# public API and takes just the libtiff and Google Test headers: each test
+# executable links either tiff_unit or tiff to provide the library, so that
+# black-box tests do not pull in the internals archive.
+# The Google Test headers (but not the library: every test executable
+# already links GTest::gtest, which resolves the support code's references
+# at final link, and listing it twice draws a duplicate-library warning
+# from the Apple linker).
 add_library(tiff_test_support STATIC tiff_test_support.cpp)
 target_include_directories(tiff_test_support PUBLIC
                            ${CMAKE_CURRENT_SOURCE_DIR}
-                           $<TARGET_PROPERTY:tiff,INTERFACE_INCLUDE_DIRECTORIES>)
+                           $<TARGET_PROPERTY:tiff,INTERFACE_INCLUDE_DIRECTORIES>
+                           $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
 target_compile_features(tiff_test_support PUBLIC cxx_std_17)
 set_target_properties(tiff_test_support PROPERTIES
                       CXX_STANDARD 17

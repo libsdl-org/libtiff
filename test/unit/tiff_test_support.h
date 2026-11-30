@@ -1,16 +1,21 @@
 /*
  * Shared support code for the libtiff unit tests.
  *
- * Provides an in-memory TIFF file (so that tests never touch the disk) and
- * a helper for capturing the diagnostics emitted by the library.
+ * Provides an in-memory TIFF file (so that tests never touch the disk),
+ * helpers for capturing the diagnostics emitted by the library, and a
+ * check for diagnostic messages.
  */
 
 #ifndef TIFF_TEST_SUPPORT_H
 #define TIFF_TEST_SUPPORT_H
 
+#include <cstdarg>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 #include "tiffio.h"
 
@@ -86,6 +91,52 @@ class ErrorCapture
     std::vector<std::string> errors_;
     std::vector<std::string> warnings_;
 };
+
+/**
+ * Captures diagnostics sent to the global handlers, for calls that have no
+ * TIFF handle or whose handle carries no per-handle handlers.  Restores
+ * all four previous handlers on destruction.
+ *
+ * The plain error and warning handlers record into errors() and
+ * warnings(); the Ext handlers are cleared so that each message is
+ * recorded once and nothing reaches stderr.  The recorded messages are
+ * process-global state: create at most one GlobalDiagnostics at a time.
+ */
+class GlobalDiagnostics
+{
+  public:
+    GlobalDiagnostics();
+    ~GlobalDiagnostics();
+    GlobalDiagnostics(const GlobalDiagnostics &) = delete;
+    GlobalDiagnostics &operator=(const GlobalDiagnostics &) = delete;
+
+    /** The errors recorded since the last guard was created. */
+    static std::vector<std::string> &errors();
+
+    /** The warnings recorded since the last guard was created. */
+    static std::vector<std::string> &warnings();
+
+    /** True if any recorded error message contains substr. */
+    static bool errorsContain(const char *substr);
+
+  private:
+    static void onError(const char *module, const char *fmt, va_list ap);
+    static void onWarning(const char *module, const char *fmt, va_list ap);
+
+    TIFFErrorHandler error_;
+    TIFFErrorHandlerExt errorExt_;
+    TIFFErrorHandler warning_;
+    TIFFErrorHandlerExt warningExt_;
+};
+
+/**
+ * Whether `msg` is a diagnostic reported by `module` that contains each of
+ * `phrases`.  Only the reporting module and discriminating phrases are
+ * checked: the full wording of a diagnostic is not part of the API.
+ */
+::testing::AssertionResult isDiag(const std::string &msg,
+                                  const std::string &module,
+                                  std::initializer_list<std::string> phrases);
 
 } // namespace tifftest
 

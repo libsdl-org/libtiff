@@ -45,6 +45,7 @@ namespace
 {
 
 using tifftest::ErrorCapture;
+using tifftest::isDiag;
 using tifftest::MemoryTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
@@ -87,25 +88,6 @@ size_t warningsSince(ErrorCapture &cap, const Mark &m)
 
 /* The discriminating text of the integer overflow diagnostics. */
 const char *const kOverflow = "Integer overflow";
-
-/*
- * Whether `msg` is a diagnostic reported by `module` that contains each of
- * `phrases`.  Only the reporting module and discriminating phrases are
- * checked: the full wording of a diagnostic is not part of the API.
- */
-::testing::AssertionResult isDiag(const std::string &msg,
-                                  const std::string &module,
-                                  std::initializer_list<std::string> phrases)
-{
-    if (msg.compare(0, module.size() + 2, module + ": ") != 0)
-        return ::testing::AssertionFailure()
-               << "\"" << msg << "\" is not reported by " << module;
-    for (const auto &p : phrases)
-        if (msg.find(p) == std::string::npos)
-            return ::testing::AssertionFailure()
-                   << "\"" << msg << "\" does not contain \"" << p << "\"";
-    return ::testing::AssertionSuccess();
-}
 
 /* Whether `msgs` is exactly one diagnostic, as checked by isDiag(). */
 ::testing::AssertionResult
