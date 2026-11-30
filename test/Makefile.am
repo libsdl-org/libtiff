@@ -117,7 +117,7 @@ PIXARLOG_DEPENDENT_CHECK_PROG=
 endif
 
 if BUILD_STATIC
-STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_overflow_ext test_hash_set
+STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_transferfunction_write_read test_overflow_ext test_hash_set test_parse_uint32
 endif
 
 # Executable programs which need to be built in order to support tests
@@ -344,6 +344,9 @@ test_transferfunction_write_read_LDFLAGS = -static
 test_overflow_ext_SOURCES = test_overflow_ext.c
 test_overflow_ext_LDADD = $(LIBTIFF)
 test_overflow_ext_LDFLAGS = -static
+test_parse_uint32_SOURCES = test_parse_uint32.c
+test_parse_uint32_LDADD = $(LIBTIFF)
+test_parse_uint32_LDFLAGS = -static
 endif
 
 custom_dir_EXIF_231_SOURCES = custom_dir_EXIF_231.c

@@ -29,10 +29,8 @@
  */
 #include "tif_predict.h"
 #include "tiffiop.h"
-#include <errno.h>
 #include <float.h>
 #include <math.h>
-#include <stdlib.h>
 
 uint32_t _TIFFMultiply32(TIFF *tif, uint32_t first, uint32_t second,
                          const char *where)
@@ -55,16 +53,28 @@ uint64_t _TIFFMultiply64(TIFF *tif, uint64_t first, uint64_t second,
 uint32_t _TIFFParseUInt32(const char *str, uint32_t default_value,
                           uint32_t max_value)
 {
-    unsigned long val;
-    char *endptr;
+    uint32_t val = 0;
 
-    if (str == NULL || *str == '\0')
+    if (str == NULL)
         return default_value;
-    errno = 0;
-    val = strtoul(str, &endptr, 10);
-    if (errno != 0 || endptr == str || *endptr != '\0' || val > max_value)
+    while (*str == ' ' || *str == '\t' || *str == '\n' || *str == '\v' ||
+           *str == '\f' || *str == '\r')
+        str++;
+    if (*str == '+')
+        str++;
+    if (*str < '0' || *str > '9')
         return default_value;
-    return (uint32_t)val;
+    do
+    {
+        const uint32_t digit = (uint32_t)(*str - '0');
+        if (digit > max_value || val > (max_value - digit) / 10)
+            return default_value;
+        val = val * 10 + digit;
+        str++;
+    } while (*str >= '0' && *str <= '9');
+    if (*str != '\0')
+        return default_value;
+    return val;
 }
 
 uint64_t _TIFFAdd64(TIFF *tif, uint64_t first, uint64_t second,

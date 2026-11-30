@@ -244,6 +244,12 @@ if(NOT BUILD_SHARED_LIBS)
   set_target_properties(test_overflow_ext PROPERTIES LINKER_LANGUAGE CXX)
   target_link_libraries(test_overflow_ext PRIVATE tiff tiff_port)
   list(APPEND simple_tests test_overflow_ext)
+
+  add_executable(test_parse_uint32 ../placeholder.h)
+  target_sources(test_parse_uint32 PRIVATE test_parse_uint32.c)
+  set_target_properties(test_parse_uint32 PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_parse_uint32 PRIVATE tiff)
+  list(APPEND simple_tests test_parse_uint32)
 endif()
 
 add_executable(custom_dir_EXIF_231 ../placeholder.h)
