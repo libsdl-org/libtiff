@@ -81,12 +81,21 @@ cmake_build()
 # Static-analysis with coverity
 coverity_build()
 {
-    curl -o /tmp/cov-analysis-linux64.tgz \
-        https://scan.coverity.com/download/linux64 \
-        --form project=$COVERITY_SCAN_PROJECT_NAME \
-        --form token=$COVERITY_SCAN_TOKEN
-    tar xfz /tmp/cov-analysis-linux64.tgz
-    COVERITY_BUILD="$(pwd)/cov-analysis-linux64-*/bin/cov-build --dir cov-int" cmake_build "$@"
+    # The libtiff-ci-ubuntu24.04-coverity image provides the Coverity
+    # analysis tools in /opt/coverity.  Only download them if they are not
+    # already installed (e.g. when running this script by hand).
+    COVERITY_DIR="${COVERITY_DIR:-/opt/coverity}"
+    if [ ! -x "$COVERITY_DIR/bin/cov-build" ]; then
+        curl -o /tmp/cov-analysis-linux64.tgz \
+            https://scan.coverity.com/download/linux64 \
+            --form project=$COVERITY_SCAN_PROJECT_NAME \
+            --form token=$COVERITY_SCAN_TOKEN
+        tar xfz /tmp/cov-analysis-linux64.tgz
+        rm -f /tmp/cov-analysis-linux64.tgz
+        COVERITY_DIR="$(echo "$(pwd)"/cov-analysis-linux64-*)"
+    fi
+    head -n1 "$COVERITY_DIR/VERSION" || true
+    COVERITY_BUILD="$COVERITY_DIR/bin/cov-build --dir cov-int" cmake_build "$@"
     tar cfz cov-int.tar.gz cov-int
     curl https://scan.coverity.com/builds?project=$COVERITY_SCAN_PROJECT_NAME \
         --form token=$COVERITY_SCAN_TOKEN \
