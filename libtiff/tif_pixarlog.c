@@ -1686,6 +1686,8 @@ static void PixarLogClose(TIFF *tif)
                 _TIFFfreeExt(tif, td->td_transferfunction[i]);
                 td->td_transferfunction[i] = NULL;
             }
+            td->td_colormap_count = 0;
+            td->td_transferfunction_count = 0;
             TIFFClrFieldBit(tif, FIELD_COLORMAP);
             TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
             _TIFFfreeExt(tif, td->td_sminsamplevalue);
