@@ -73,6 +73,13 @@ tiff_public_test(field_info)
 tiff_public_test(custom_tags)
 tiff_public_test(query)
 tiff_public_test(size)
+# The library's default strip size is configurable (TIFF_DEFAULT_STRIP_SIZE);
+# tell the test the configured value.  When strip chopping is disabled the
+# variable is unset and the test falls back to the library's own 8192.
+if(STRIP_SIZE_DEFAULT)
+  target_compile_definitions(unit_size PRIVATE
+                             TIFFTEST_STRIP_SIZE_DEFAULT=${STRIP_SIZE_DEFAULT})
+endif()
 tiff_public_test(scanline_io)
 tiff_public_test(strip_io)
 tiff_public_test(tile_io)

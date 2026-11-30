@@ -108,6 +108,8 @@ unit_query_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_size_SOURCES = test_size.cpp
+unit_size_CPPFLAGS = $(AM_CPPFLAGS) \
+	-DTIFFTEST_STRIP_SIZE_DEFAULT=$(TIFF_TEST_STRIP_SIZE_DEFAULT)
 unit_size_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 

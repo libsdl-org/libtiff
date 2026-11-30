@@ -1118,6 +1118,8 @@ AC_ARG_WITH(default-strip-size,
 	    AS_HELP_STRING([--with-default-strip-size=SIZE],
 			   [default size of the strip in bytes (when strip chopping enabled) [[default=8192]]]),,)
 
+TIFF_TEST_STRIP_SIZE_DEFAULT=8192
+
 if test "$HAVE_STRIPCHOP" = "yes" \
 	-a "x$with_default_strip_size" != "xno"; then
   AC_DEFINE(STRIPCHOP_DEFAULT,TIFF_STRIPCHOP,[Support strip chopping (whether or not to convert single-strip uncompressed images to multiple strips of specified size to reduce memory usage)])
@@ -1129,7 +1131,13 @@ if test "$HAVE_STRIPCHOP" = "yes" \
 
   AC_DEFINE_UNQUOTED(STRIP_SIZE_DEFAULT,$with_default_strip_size,[Default size of the strip in bytes (when strip chopping enabled)])
 
+  TIFF_TEST_STRIP_SIZE_DEFAULT=$with_default_strip_size
+
 fi
+
+dnl The default strip size the built library uses, for the unit tests.
+dnl When STRIP_SIZE_DEFAULT is not defined, tiffiop.h falls back to 8192.
+AC_SUBST(TIFF_TEST_STRIP_SIZE_DEFAULT)
 
 dnl ---------------------------------------------------------------------------
 dnl Maximum number of TIFF directories that libtiff can browse through

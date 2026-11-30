@@ -57,11 +57,26 @@ constexpr uint64_t kTmsizeMax =
     static_cast<uint64_t>(std::numeric_limits<tmsize_t>::max());
 
 /*
- * The default strip size target (STRIP_SIZE_DEFAULT), which both build
- * systems set to 8192 bytes unless configured otherwise
- * (--with-default-strip-size, TIFF_DEFAULT_STRIP_SIZE).
+ * The default strip size target (STRIP_SIZE_DEFAULT).  The build systems
+ * pass the configured value (--with-default-strip-size,
+ * TIFF_DEFAULT_STRIP_SIZE) in TIFFTEST_STRIP_SIZE_DEFAULT; the fallback
+ * matches the library's own fallback in tiffiop.h.
  */
-constexpr uint32_t kStripSizeDefault = 8192;
+#ifndef TIFFTEST_STRIP_SIZE_DEFAULT
+#define TIFFTEST_STRIP_SIZE_DEFAULT 8192
+#endif
+constexpr uint32_t kStripSizeDefault = TIFFTEST_STRIP_SIZE_DEFAULT;
+
+/*
+ * The rows-per-strip heuristic of TIFFDefaultStripSize: as many whole
+ * scanlines as fit in the default strip size, and at least one.
+ */
+constexpr uint32_t defaultRowsFor(uint32_t scanlineBytes)
+{
+    return kStripSizeDefault / scanlineBytes > 0
+               ? kStripSizeDefault / scanlineBytes
+               : 1;
+}
 
 /* A position in the captured diagnostics, to look only at newer ones. */
 struct Mark
@@ -706,18 +721,18 @@ TEST_P(SizeTest, DefaultStripSizeTargetsDefaultStripBytes)
         uint32_t rows;
     };
     const Case cases[] = {
-        /* 1-byte scanline (8 px bilevel): 8192 / 1 = 8192 rows. */
-        {"bilevel 8 px", kBilevel, 8, kStripSizeDefault},
-        /* 10-byte scanline: 8192 / 10 = 819 rows (819 * 10 = 8190). */
-        {"grey8 10 px", kGrey8, 10, 819},
-        /* 300-byte scanline (100 px RGB): 8192 / 300 = 27 rows. */
-        {"rgb 100 px", kRgbContig, 100, 27},
-        /* Separate planes use the one-plane scanline: 8192 / 100 = 81. */
-        {"rgb separate 100 px", kRgbSeparate, 100, 81},
-        /* Exactly 8192 bytes per row: 1 row. */
-        {"grey8 8192 px", kGrey8, 8192, 1},
+        /* 1-byte scanline (8 px bilevel): the whole target in rows. */
+        {"bilevel 8 px", kBilevel, 8, defaultRowsFor(1)},
+        /* 10-byte scanline: the rows that fit, rounded down. */
+        {"grey8 10 px", kGrey8, 10, defaultRowsFor(10)},
+        /* 300-byte scanline (100 px RGB). */
+        {"rgb 100 px", kRgbContig, 100, defaultRowsFor(300)},
+        /* Separate planes use the one-plane scanline. */
+        {"rgb separate 100 px", kRgbSeparate, 100, defaultRowsFor(100)},
+        /* Exactly the target bytes per row: 1 row. */
+        {"grey8 target px", kGrey8, kStripSizeDefault, 1},
         /* A scanline larger than the target still gives 1 row, not 0. */
-        {"grey8 10000 px", kGrey8, 10000, 1},
+        {"grey8 target+1 px", kGrey8, kStripSizeDefault + 1, 1},
     };
     for (const auto &c : cases)
     {
@@ -744,10 +759,11 @@ TEST_P(SizeTest, DefaultStripSizeRequest)
     /*
      * Surprise: the request is tested as a signed int32, so a request of
      * 2**31 or more counts as "less than 1" and is replaced by the
-     * heuristic (819 rows of 10 bytes), rather than returned unchanged.
+     * heuristic (the default rows for the 10-byte scanline), rather than
+     * returned unchanged.
      */
-    EXPECT_EQ(TIFFDefaultStripSize(tif.get(), 0x80000000u), 819u);
-    EXPECT_EQ(TIFFDefaultStripSize(tif.get(), 0xFFFFFFFFu), 819u);
+    EXPECT_EQ(TIFFDefaultStripSize(tif.get(), 0x80000000u), defaultRowsFor(10));
+    EXPECT_EQ(TIFFDefaultStripSize(tif.get(), 0xFFFFFFFFu), defaultRowsFor(10));
     EXPECT_TRUE(cap_.errors().empty());
     EXPECT_TRUE(cap_.warnings().empty());
 }
