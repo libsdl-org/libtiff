@@ -727,6 +727,9 @@ TEST_F(CodecTest, MaxCompressionRatioForDeflate)
 
 TEST_F(CodecTest, MaxCompressionRatioForLZWAndPackBits)
 {
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW) &&
+        !TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+        GTEST_SKIP() << "neither LZW nor PackBits is configured";
     if (TIFFIsCODECConfigured(COMPRESSION_LZW))
     {
         uint64_t ratio = 99;
