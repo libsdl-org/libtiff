@@ -7,6 +7,10 @@
  * ColorMap and TransferFunction tables sized for the old BPS become
  * too small.  The fix invalidates them before the directory is written.
  *
+ * The directory writer writes as many entries as were stored, so without
+ * the fix the file gets a table whose count is wrong for BPS=8, which the
+ * reader then ignores.  The test therefore checks the written IFD itself.
+ *
  * Cases:
  *   tf-bps1:   TransferFunction with BPS=1, expected to be dropped
  *   tf-bps4:   TransferFunction with BPS=4, expected to be dropped
@@ -28,11 +32,51 @@
 
 static const char *fname = "test_pixarlog_stale_tags.tif";
 
+/* Scan the first IFD of a little-endian classic TIFF file for a tag.
+ * Return 1 if present, 0 if absent, -1 if the file cannot be parsed. */
+static int ifd_has_tag(const char *path, uint16_t tag)
+{
+    unsigned char hdr[8];
+    unsigned char entry[12];
+    uint32_t off;
+    uint16_t nentries;
+    int found = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    if (fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr) || hdr[0] != 'I' ||
+        hdr[1] != 'I' || hdr[2] != 42 || hdr[3] != 0)
+    {
+        fclose(f);
+        return -1;
+    }
+    off = (uint32_t)hdr[4] | ((uint32_t)hdr[5] << 8) |
+          ((uint32_t)hdr[6] << 16) | ((uint32_t)hdr[7] << 24);
+    if (fseek(f, (long)off, SEEK_SET) != 0 || fread(hdr, 1, 2, f) != 2)
+    {
+        fclose(f);
+        return -1;
+    }
+    nentries = (uint16_t)(hdr[0] | (hdr[1] << 8));
+    for (uint16_t i = 0; i < nentries; i++)
+    {
+        if (fread(entry, 1, sizeof(entry), f) != sizeof(entry))
+        {
+            fclose(f);
+            return -1;
+        }
+        if ((uint16_t)(entry[0] | (entry[1] << 8)) == tag)
+            found = 1;
+    }
+    fclose(f);
+    return found;
+}
+
 /* Return 0 on success, 1 on failure. */
 static int test_pixarlog_lowbps(int use_colormap, uint16_t bps)
 {
     const char *tag_name = use_colormap ? "cmap" : "tf";
-    TIFF *tif = TIFFOpen(fname, "w");
+    TIFF *tif = TIFFOpen(fname, "wl");
     if (!tif)
         return 1;
 
@@ -90,6 +134,16 @@ static int test_pixarlog_lowbps(int use_colormap, uint16_t bps)
                 "  %s-bps%u: TIFFWriteDirectory failed (expected on master "
                 "without fix)\n",
                 tag_name, bps);
+        return 1;
+    }
+
+    int in_ifd = ifd_has_tag(fname, use_colormap ? TIFFTAG_COLORMAP
+                                                 : TIFFTAG_TRANSFERFUNCTION);
+    if (in_ifd != 0)
+    {
+        fprintf(stderr, "  %s-bps%u: %s\n", tag_name, bps,
+                in_ifd < 0 ? "cannot parse the written IFD"
+                           : "table written although BPS changed to 8");
         return 1;
     }
 
