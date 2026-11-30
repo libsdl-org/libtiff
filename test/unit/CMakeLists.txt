@@ -84,8 +84,11 @@ tiff_public_test(codec)
 tiff_public_test(memory)
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.
+# check_api_pins.cmake is the portable port of check_api_pins.sh (which the
+# Autotools harness uses), so the check needs no shell on the host.
 add_test(NAME unit_api_pin_completeness
-         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/check_api_pins.sh
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../../libtiff/libtiff.map
-                 ${CMAKE_CURRENT_SOURCE_DIR}/test_api_signatures.cpp)
+         COMMAND ${CMAKE_COMMAND}
+                 -DMAP=${CMAKE_CURRENT_SOURCE_DIR}/../../libtiff/libtiff.map
+                 -DPINS=${CMAKE_CURRENT_SOURCE_DIR}/test_api_signatures.cpp
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/check_api_pins.cmake)
 set_tests_properties(unit_api_pin_completeness PROPERTIES LABELS unit)

@@ -155,9 +155,12 @@ symbols used by the tools (for example ``_TIFFMultiply32``) are pinned in a
 separate, marked section, which is the only place in the black-box tests
 where ``tiffiop.h`` is included.
 
-``test/unit/check_api_pins.sh``, registered as the
-``unit_api_pin_completeness`` test in both build systems, checks that
-every symbol in ``libtiff.map`` has a pin.  A merge request which exports a
+The ``unit_api_pin_completeness`` test checks that every symbol in
+``libtiff.map`` has a pin.  It is registered in both build systems, each
+using the tools it can rely on: CTest runs
+``test/unit/check_api_pins.cmake`` with ``cmake -P`` (no shell needed),
+and the Autotools harness runs the equivalent
+``test/unit/check_api_pins.sh``.  A merge request which exports a
 new symbol must therefore:
 
 - add a pin for it to ``test_api_signatures.cpp``, following the existing

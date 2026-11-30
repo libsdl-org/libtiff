@@ -15,6 +15,7 @@ AUTOMAKE_OPTIONS = 1.11 color-tests parallel-tests foreign
 
 EXTRA_DIST = \
 	CMakeLists.txt \
+	check_api_pins.cmake \
 	check_api_pins.sh \
 	tiff_test_support.h
 
