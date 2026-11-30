@@ -2331,6 +2331,7 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
 #endif
     uint64_t k = 0;
 
+    (void)sbc; /* unused when no raw-transcodable codec is configured */
     if (t2p->pdf_transcode == T2P_TRANSCODE_RAW)
     {
 #if defined(CCITT_SUPPORT) || defined(ZIP_SUPPORT)
@@ -2678,6 +2679,7 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
     const char mod[] = "t2p_readwrite_pdf_image()";
     tsize_t tsdummy = 0;
     (void)tsdummy;
+    (void)mod; /* unused when no raw-transcodable codec is configured */
 
     /* Fail if prior error (in particular, can't trust tiff_datasize) */
     if (t2p->t2p_error != T2P_ERR_OK)
@@ -3495,6 +3497,7 @@ tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
     const char mod[] = "t2p_readwrite_pdf_image_tile()";
     tsize_t tsdummy = 0;
     (void)tsdummy;
+    (void)mod; /* unused when no raw-transcodable codec is configured */
 
     /* Fail if prior error (in particular, can't trust tiff_datasize) */
     if (t2p->t2p_error != T2P_ERR_OK)
@@ -6490,10 +6493,15 @@ tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
 {
 
     tsize_t written = 0;
+#if defined(CCITT_SUPPORT) || defined(ZIP_SUPPORT)
     char buffer[32];
     int buflen = 0;
+#endif
     const char mod[] = "t2p_write_pdf_xobject_stream_filter()";
 
+#ifndef CCITT_SUPPORT
+    (void)tile; /* only needed for the CCITT Group 4 parameters */
+#endif
     if (t2p->pdf_compression == T2P_COMPRESS_NONE)
     {
         return (written);
