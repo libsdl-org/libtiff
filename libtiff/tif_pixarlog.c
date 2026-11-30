@@ -865,8 +865,7 @@ static int PixarLogSetupDecode(TIFF *tif)
                                                     : 1);
     tbuf_size = multiply_ms(tif, module, sp->stride, segment_width);
     tbuf_size = multiply_ms(tif, module, tbuf_size, segment_height);
-    tbuf_size =
-        multiply_ms(tif, module, tbuf_size, (tmsize_t)sizeof(uint16_t));
+    tbuf_size = multiply_ms(tif, module, tbuf_size, (tmsize_t)sizeof(uint16_t));
     /* add one more stride in case input ends mid-stride */
     tbuf_size =
         add_ms(tbuf_size, (tmsize_t)(sizeof(uint16_t) * (size_t)sp->stride));
