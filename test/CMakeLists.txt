@@ -455,6 +455,7 @@ if(tiff-tools)
   target_link_libraries(test_tiffmedian_samples PRIVATE tiff tiff_port)
   target_compile_definitions(test_tiffmedian_samples
                              PRIVATE TIFFMEDIAN_PATH="$<TARGET_FILE:tiffmedian>")
+  add_dependencies(test_tiffmedian_samples tiffmedian)
   list(APPEND simple_tests test_tiffmedian_samples)
 endif()
 

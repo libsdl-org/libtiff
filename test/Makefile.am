@@ -321,7 +321,7 @@ test_webp_separate_SOURCES = test_webp_separate.c
 test_webp_separate_LDADD = $(LIBTIFF)
 test_tiffmedian_samples_SOURCES = test_tiffmedian_samples.c
 test_tiffmedian_samples_LDADD = $(LIBTIFF)
-test_tiffmedian_samples_CPPFLAGS = -DTIFFMEDIAN_PATH=\"$(top_builddir)/tools/tiffmedian\"
+test_tiffmedian_samples_CPPFLAGS = $(AM_CPPFLAGS) -DTIFFMEDIAN_PATH=\"$(top_builddir)/tools/tiffmedian$(EXEEXT)\"
 custom_dir_SOURCES = custom_dir.c
 custom_dir_LDADD = $(LIBTIFF)
 thunder_decode_SOURCES = thunder_decode.c
