@@ -26,9 +26,8 @@
  * gtStripContig for YCbCr subsampled strips.
  *
  * Creates uncompressed YCbCr stripped images for each supported subsampling
- * pair except 4x4, writes them, then reads block-aligned crops via
- * TIFFRGBAImage and compares the result against a full-image reference.
- * 4x4 is not yet covered for strips: it is pending upstream issue #945.
+ * pair, writes them, then reads block-aligned crops via TIFFRGBAImage and
+ * compares the result against a full-image reference.
  */
 
 #include "tif_config.h"
@@ -49,7 +48,7 @@ typedef struct
 } SubsampPair;
 
 static const SubsampPair pairs[] = {
-    {1, 1}, {1, 2}, {2, 1}, {2, 2}, {4, 1}, {4, 2},
+    {1, 1}, {1, 2}, {2, 1}, {2, 2}, {4, 1}, {4, 2}, {4, 4},
 };
 static const int npairs = sizeof(pairs) / sizeof(pairs[0]);
 
@@ -158,9 +157,9 @@ static int test_subsamp(uint16_t ss_h, uint16_t ss_v)
 
     if (create_ycbcr_stripped(w, h, ss_h, ss_v) != 0)
     {
-        fprintf(stderr, "  SKIP: could not create %ux%u stripped image\n", ss_h,
+        fprintf(stderr, "  FAIL: could not create %ux%u stripped image\n", ss_h,
                 ss_v);
-        return 0;
+        return 1;
     }
 
     uint32_t *full = NULL;
