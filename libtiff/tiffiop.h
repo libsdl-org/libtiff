@@ -2319,6 +2319,25 @@ extern "C"
                                     const char *where);
 
     /**
+     * @brief Parse a decimal unsigned integer with a fallback value.
+     * @ingroup libtiff_private_arithmetic
+     *
+     * Accepts optional leading C whitespace and an optional '+', then one or
+     * more decimal digits and nothing else; trailing characters, including
+     * whitespace, are rejected. The value is accumulated with an overflow
+     * check against max_value. Used for environment-variable tuning limits.
+     * Does not allocate, retain str, use errno, or emit diagnostics.
+     *
+     * @param[in] str NUL-terminated text to parse, or NULL.
+     * @param[in] default_value Value returned when str is NULL, malformed, or
+     * out of range; it need not be at most max_value.
+     * @param[in] max_value Largest accepted value.
+     * @return The parsed value in [0, max_value], or default_value.
+     */
+    extern uint32_t _TIFFParseUInt32(const char *str, uint32_t default_value,
+                                     uint32_t max_value);
+
+    /**
      * @brief Multiply two unsigned values with an overflow check.
      * @ingroup libtiff_private_arithmetic
      *
@@ -2614,6 +2633,114 @@ extern "C"
                                           uint16_t bps, const char *where);
 
     /**
+     * @brief Release a handle-aware allocation and its payload charge.
+     * @ingroup libtiff_private_memory
+     *
+     * Use the same handle and accounting configuration for allocation,
+     * reallocation, and release. A cumulatively tracked block contains a
+     * private prefix and cannot be passed to _TIFFfree() or another handle's
+     * allocator. Release all such blocks before releasing their handle. NULL
+     * tif selects untracked allocation and is valid only with matching
+     * untracked blocks.
+     *
+     * NULL p is accepted. For a tracked block, reads its private prefix,
+     * subtracts the recorded payload size, and frees the underlying
+     * allocation. Invalidates all pointers into the block. There is no
+     * status result or direct diagnostic; debug assertions check accounting
+     * consistency. A wrong family/handle is not detected safely.
+     *
+     * @param[in,out] tif Matching live accounting handle, or NULL for an
+     * untracked block.
+     * @param[in] p Owned matching allocation, or NULL.
+     */
+    extern void _TIFFfreeExt(TIFF *tif, void *p);
+
+    /**
+     * @brief Allocate uninitialised bytes under a handle's allocation policy.
+     * @ingroup libtiff_private_memory
+     *
+     * Use the same handle and accounting configuration for allocation,
+     * reallocation, and release. A cumulatively tracked block contains a
+     * private prefix and cannot be passed to _TIFFfree() or another handle's
+     * allocator. Release all such blocks before releasing their handle. NULL
+     * tif selects untracked allocation and is valid only with matching
+     * untracked blocks.
+     *
+     * Positive configured limits are checked before allocation. Cumulative
+     * accounting tracks payload bytes and updates only after successful
+     * allocation; the prefix itself is not charged. Limit failures emit a
+     * diagnostic. Nonpositive size and ordinary allocator exhaustion return
+     * NULL without a direct diagnostic. Does not perform file I/O.
+     *
+     * @param[in,out] tif Live accounting handle, or NULL for untracked
+     * allocation.
+     * @param[in] s Requested payload byte count.
+     * @return An owned block for _TIFFfreeExt(tif, ...), or NULL for
+     * nonpositive size, a rejected limit/prefix check, or allocator failure.
+     */
+    extern void *_TIFFmallocExt(TIFF *tif, tmsize_t s) TIFF_ATTRIBUTE_MALLOC
+        TIFF_ATTRIBUTE_ALLOC_SIZE(2) TIFF_ATTRIBUTE_DEALLOC(_TIFFfreeExt, 2);
+
+    /**
+     * @brief Allocate a zero-filled array under a handle's allocation policy.
+     * @ingroup libtiff_private_memory
+     *
+     * Use the same handle and accounting configuration for allocation,
+     * reallocation, and release. A cumulatively tracked block contains a
+     * private prefix and cannot be passed to _TIFFfree() or another handle's
+     * allocator. Release all such blocks before releasing their handle. NULL
+     * tif selects untracked allocation and is valid only with matching
+     * untracked blocks.
+     *
+     * Checks signed-size product representability before allocating. Limit
+     * failures emit diagnostics; invalid/overflowing products and ordinary
+     * allocator failure have no direct diagnostic. Successful cumulative
+     * accounting charges only payload bytes. Does not retain inputs or
+     * perform file I/O.
+     *
+     * @param[in,out] tif Live accounting handle, or NULL for untracked
+     * allocation.
+     * @param[in] nmemb Requested element count.
+     * @param[in] siz Element size in bytes.
+     * @return An owned zero-filled block for _TIFFfreeExt(), or NULL for
+     * nonpositive operands, a product beyond TIFF_TMSIZE_T_MAX, limit/prefix
+     * rejection, or allocator failure.
+     */
+    extern void *_TIFFcallocExt(TIFF *tif, tmsize_t nmemb,
+                                tmsize_t siz) TIFF_ATTRIBUTE_MALLOC
+        TIFF_ATTRIBUTE_ALLOC_SIZE2(2, 3)
+            TIFF_ATTRIBUTE_DEALLOC(_TIFFfreeExt, 2);
+
+    /**
+     * @brief Resize a handle-aware block or release it for a nonpositive size.
+     * @ingroup libtiff_private_memory
+     *
+     * Use the same handle and accounting configuration for allocation,
+     * reallocation, and release. A cumulatively tracked block contains a
+     * private prefix and cannot be passed to _TIFFfree() or another handle's
+     * allocator. Release all such blocks before releasing their handle. NULL
+     * tif selects untracked allocation and is valid only with matching
+     * untracked blocks.
+     *
+     * Preserves the initial min(old size, s) bytes on success; the old
+     * pointer becomes invalid even if the address is unchanged. Grown bytes
+     * are uninitialised. Check through a temporary result pointer.
+     * Successful cumulative accounting replaces the old payload charge with
+     * the new one. Limit failures emit diagnostics; ordinary exhaustion does
+     * not directly report an error. Does not perform file I/O.
+     *
+     * @param[in,out] tif Matching live accounting handle, or NULL for an
+     * untracked block.
+     * @param[in] p Matching handle-aware allocation, or NULL.
+     * @param[in] s New payload byte count; a nonpositive value releases p.
+     * @return The owned replacement on positive-size success. NULL with
+     * positive s preserves p and its accounting; NULL with s <= 0 means p
+     * was released and is invalid.
+     */
+    extern void *_TIFFreallocExt(TIFF *tif, void *p, tmsize_t s)
+        TIFF_ATTRIBUTE_ALLOC_SIZE(3) TIFF_ATTRIBUTE_DEALLOC(_TIFFfreeExt, 2);
+
+    /**
      * @brief Allocate a checked array with an allocation-failure diagnostic.
      * @ingroup libtiff_private_memory
      *
@@ -2637,8 +2764,12 @@ extern "C"
      * @return An owned block on success, or NULL on invalid/overflowing
      * size, a policy limit, or allocator failure.
      */
+    /* Not marked TIFF_ATTRIBUTE_DEALLOC(_TIFFfreeExt, 2): the tools, which
+     * cannot call the unexported _TIFFfreeExt(), release the result with
+     * _TIFFfree(). */
     extern void *_TIFFCheckMalloc(TIFF *tif, tmsize_t nmemb, tmsize_t elem_size,
-                                  const char *what);
+                                  const char *what) TIFF_ATTRIBUTE_MALLOC
+        TIFF_ATTRIBUTE_ALLOC_SIZE2(2, 3);
 
     /**
      * @brief Resize a checked array with an allocation-failure diagnostic.
@@ -2668,7 +2799,8 @@ extern "C"
      * size, a policy limit, or allocator failure.
      */
     extern void *_TIFFCheckRealloc(TIFF *tif, void *buffer, tmsize_t nmemb,
-                                   tmsize_t elem_size, const char *what);
+                                   tmsize_t elem_size, const char *what)
+        TIFF_ATTRIBUTE_ALLOC_SIZE2(3, 4);
 
     /**
      * @brief Clamp a double to the finite float range before conversion.
@@ -3311,109 +3443,6 @@ extern "C"
     extern void TIFFCIELab16ToXYZ(TIFFCIELabToRGB *cielab, uint32_t l,
                                   int32_t a, int32_t b, float *X, float *Y,
                                   float *Z);
-
-    /**
-     * @brief Allocate uninitialised bytes under a handle's allocation policy.
-     * @ingroup libtiff_private_memory
-     *
-     * Use the same handle and accounting configuration for allocation,
-     * reallocation, and release. A cumulatively tracked block contains a
-     * private prefix and cannot be passed to _TIFFfree() or another handle's
-     * allocator. Release all such blocks before releasing their handle. NULL
-     * tif selects untracked allocation and is valid only with matching
-     * untracked blocks.
-     *
-     * Positive configured limits are checked before allocation. Cumulative
-     * accounting tracks payload bytes and updates only after successful
-     * allocation; the prefix itself is not charged. Limit failures emit a
-     * diagnostic. Nonpositive size and ordinary allocator exhaustion return
-     * NULL without a direct diagnostic. Does not perform file I/O.
-     *
-     * @param[in,out] tif Live accounting handle, or NULL for untracked
-     * allocation.
-     * @param[in] s Requested payload byte count.
-     * @return An owned block for _TIFFfreeExt(tif, ...), or NULL for
-     * nonpositive size, a rejected limit/prefix check, or allocator failure.
-     */
-    extern void *_TIFFmallocExt(TIFF *tif, tmsize_t s);
-
-    /**
-     * @brief Allocate a zero-filled array under a handle's allocation policy.
-     * @ingroup libtiff_private_memory
-     *
-     * Use the same handle and accounting configuration for allocation,
-     * reallocation, and release. A cumulatively tracked block contains a
-     * private prefix and cannot be passed to _TIFFfree() or another handle's
-     * allocator. Release all such blocks before releasing their handle. NULL
-     * tif selects untracked allocation and is valid only with matching
-     * untracked blocks.
-     *
-     * Checks signed-size product representability before allocating. Limit
-     * failures emit diagnostics; invalid/overflowing products and ordinary
-     * allocator failure have no direct diagnostic. Successful cumulative
-     * accounting charges only payload bytes. Does not retain inputs or
-     * perform file I/O.
-     *
-     * @param[in,out] tif Live accounting handle, or NULL for untracked
-     * allocation.
-     * @param[in] nmemb Requested element count.
-     * @param[in] siz Element size in bytes.
-     * @return An owned zero-filled block for _TIFFfreeExt(), or NULL for
-     * nonpositive operands, a product beyond TIFF_TMSIZE_T_MAX, limit/prefix
-     * rejection, or allocator failure.
-     */
-    extern void *_TIFFcallocExt(TIFF *tif, tmsize_t nmemb, tmsize_t siz);
-
-    /**
-     * @brief Resize a handle-aware block or release it for a nonpositive size.
-     * @ingroup libtiff_private_memory
-     *
-     * Use the same handle and accounting configuration for allocation,
-     * reallocation, and release. A cumulatively tracked block contains a
-     * private prefix and cannot be passed to _TIFFfree() or another handle's
-     * allocator. Release all such blocks before releasing their handle. NULL
-     * tif selects untracked allocation and is valid only with matching
-     * untracked blocks.
-     *
-     * Preserves the initial min(old size, s) bytes on success; the old
-     * pointer becomes invalid even if the address is unchanged. Grown bytes
-     * are uninitialised. Check through a temporary result pointer.
-     * Successful cumulative accounting replaces the old payload charge with
-     * the new one. Limit failures emit diagnostics; ordinary exhaustion does
-     * not directly report an error. Does not perform file I/O.
-     *
-     * @param[in,out] tif Matching live accounting handle, or NULL for an
-     * untracked block.
-     * @param[in] p Matching handle-aware allocation, or NULL.
-     * @param[in] s New payload byte count; a nonpositive value releases p.
-     * @return The owned replacement on positive-size success. NULL with
-     * positive s preserves p and its accounting; NULL with s <= 0 means p
-     * was released and is invalid.
-     */
-    extern void *_TIFFreallocExt(TIFF *tif, void *p, tmsize_t s);
-
-    /**
-     * @brief Release a handle-aware allocation and its payload charge.
-     * @ingroup libtiff_private_memory
-     *
-     * Use the same handle and accounting configuration for allocation,
-     * reallocation, and release. A cumulatively tracked block contains a
-     * private prefix and cannot be passed to _TIFFfree() or another handle's
-     * allocator. Release all such blocks before releasing their handle. NULL
-     * tif selects untracked allocation and is valid only with matching
-     * untracked blocks.
-     *
-     * NULL p is accepted. For a tracked block, reads its private prefix,
-     * subtracts the recorded payload size, and frees the underlying
-     * allocation. Invalidates all pointers into the block. There is no
-     * status result or direct diagnostic; debug assertions check accounting
-     * consistency. A wrong family/handle is not detected safely.
-     *
-     * @param[in,out] tif Matching live accounting handle, or NULL for an
-     * untracked block.
-     * @param[in] p Owned matching allocation, or NULL.
-     */
-    extern void _TIFFfreeExt(TIFF *tif, void *p);
 
 #if defined(__cplusplus)
 }

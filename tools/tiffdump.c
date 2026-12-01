@@ -516,7 +516,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
          * the values.
          * BTW: malloc() gets memory aligned for every data type.
          */
-        datamem = _TIFFmalloc((tmsize_t)datasize);
+        datamem = NULL;
+        if (datasize != 0)
+            datamem = _TIFFmalloc((tmsize_t)datasize);
         if (datamem)
         {
             if (!datafits)
