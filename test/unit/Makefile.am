@@ -35,7 +35,9 @@ check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_
 	unit_public_sanity unit_raw_tiff unit_api_signatures unit_open unit_open_options unit_error \
 	unit_get_set_field unit_field_info unit_custom_tags unit_query unit_size \
 	unit_scanline_io unit_strip_io unit_tile_io unit_directory \
-	unit_custom_directory unit_rgba unit_color unit_codec unit_codec_packbits unit_memory
+	unit_custom_directory unit_rgba unit_color unit_codec unit_codec_dumpmode \
+	unit_codec_fax unit_codec_lzw unit_codec_next unit_codec_packbits \
+	unit_codec_predict unit_codec_thunder unit_memory
 
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
@@ -152,8 +154,32 @@ unit_codec_SOURCES = test_codec.cpp
 unit_codec_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
+unit_codec_dumpmode_SOURCES = test_codec_dumpmode.cpp
+unit_codec_dumpmode_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_codec_fax_SOURCES = test_codec_fax.cpp
+unit_codec_fax_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_codec_lzw_SOURCES = test_codec_lzw.cpp
+unit_codec_lzw_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_codec_next_SOURCES = test_codec_next.cpp
+unit_codec_next_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
 unit_codec_packbits_SOURCES = test_codec_packbits.cpp
 unit_codec_packbits_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_codec_predict_SOURCES = test_codec_predict.cpp
+unit_codec_predict_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_codec_thunder_SOURCES = test_codec_thunder.cpp
+unit_codec_thunder_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_memory_SOURCES = test_memory.cpp
