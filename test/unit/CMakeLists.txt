@@ -105,6 +105,7 @@ tiff_public_test(codec_next)
 tiff_public_test(codec_packbits)
 tiff_public_test(codec_predict)
 tiff_public_test(codec_thunder)
+tiff_public_test(codec_zip)
 tiff_public_test(memory)
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.
