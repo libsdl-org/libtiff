@@ -275,7 +275,11 @@ static int check_padded_tile(const unsigned char *image, size_t imagesize)
             fclose(f);
         return 1;
     }
-    fclose(f);
+    if (fclose(f) != 0)
+    {
+        fprintf(stderr, "Cannot write %s\n", filename);
+        return 1;
+    }
 
     tif = TIFFOpen(filename, "r");
     if (tif == NULL)
@@ -376,7 +380,11 @@ int main(void)
             fclose(f);
         return 1;
     }
-    fclose(f);
+    if (fclose(f) != 0)
+    {
+        fprintf(stderr, "Cannot write %s\n", filename);
+        return 1;
+    }
 
     tif = TIFFOpen(filename, "r");
     if (tif == NULL)
