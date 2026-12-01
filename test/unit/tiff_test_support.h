@@ -75,6 +75,18 @@ class MemoryTiff
     uint64_t writeCalls() const { return writeCalls_; }
     uint64_t seekCalls() const { return seekCalls_; }
 
+    /**
+     * Provide a working memory-map procedure to subsequent open()
+     * calls, so that "rM" opens read through the mapping.  While a
+     * mapped handle is open the backing store must not grow or be
+     * reassigned: write through the handle only to an unmapped file.
+     */
+    void enableMap(bool enable) { mapEnabled_ = enable; }
+
+    /** Map and unmap procedure calls since construction. */
+    uint64_t mapCalls() const { return mapCalls_; }
+    uint64_t unmapCalls() const { return unmapCalls_; }
+
   private:
     static constexpr uint64_t kNoFault = UINT64_MAX;
 
@@ -86,12 +98,17 @@ class MemoryTiff
     uint64_t readFailAt_ = kNoFault;
     uint64_t writeFailAt_ = kNoFault;
     uint64_t seekFailAt_ = kNoFault;
+    bool mapEnabled_ = false;
+    uint64_t mapCalls_ = 0;
+    uint64_t unmapCalls_ = 0;
 
     static tmsize_t readProc(thandle_t h, void *buf, tmsize_t size);
     static tmsize_t writeProc(thandle_t h, void *buf, tmsize_t size);
     static toff_t seekProc(thandle_t h, toff_t off, int whence);
     static int closeProc(thandle_t h);
     static toff_t sizeProc(thandle_t h);
+    static int mapProc(thandle_t h, void **base, toff_t *size);
+    static void unmapProc(thandle_t h, void *base, toff_t size);
 };
 
 /**

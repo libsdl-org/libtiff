@@ -72,14 +72,29 @@ toff_t MemoryTiff::sizeProc(thandle_t h)
     return static_cast<MemoryTiff *>(h)->data_.size();
 }
 
+int MemoryTiff::mapProc(thandle_t h, void **base, toff_t *size)
+{
+    auto *m = static_cast<MemoryTiff *>(h);
+    m->mapCalls_++;
+    *base = m->data_.data();
+    *size = m->data_.size();
+    return 1;
+}
+
+void MemoryTiff::unmapProc(thandle_t h, void *, toff_t)
+{
+    static_cast<MemoryTiff *>(h)->unmapCalls_++;
+}
+
 TIFF *MemoryTiff::open(const char *mode, TIFFOpenOptions *opts)
 {
     pos_ = 0;
     if (mode[0] == 'w')
         data_.clear();
     return TIFFClientOpenExt("memory.tif", mode, this, readProc, writeProc,
-                             seekProc, closeProc, sizeProc, nullptr, nullptr,
-                             opts);
+                             seekProc, closeProc, sizeProc,
+                             mapEnabled_ ? mapProc : nullptr,
+                             mapEnabled_ ? unmapProc : nullptr, opts);
 }
 
 namespace

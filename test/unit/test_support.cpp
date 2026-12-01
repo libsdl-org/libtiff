@@ -240,6 +240,41 @@ TEST(MemoryTiffFaults, CallCountersObserveTraffic)
     EXPECT_GT(mem.readCalls(), readsBefore);
 }
 
+TEST(MemoryTiffMap, MappedOpenUsesTheMapping)
+{
+    tifftest::MemoryTiff mem;
+    const std::vector<uint8_t> pixels = makePixels();
+
+    TIFF *w = mem.open("w");
+    writeImage(w, pixels);
+    TIFFClose(w);
+
+    mem.enableMap(true);
+    TIFF *r = mem.open("rM");
+    ASSERT_NE(r, nullptr);
+    EXPECT_GT(mem.mapCalls(), 0u);
+    expectReadBack(r, pixels);
+    TIFFClose(r);
+    EXPECT_EQ(mem.unmapCalls(), mem.mapCalls());
+}
+
+TEST(MemoryTiffMap, NotMappedUnlessEnabled)
+{
+    tifftest::MemoryTiff mem;
+    const std::vector<uint8_t> pixels = makePixels();
+
+    TIFF *w = mem.open("w");
+    writeImage(w, pixels);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("rM");
+    expectReadBack(r, pixels);
+    if (r)
+        TIFFClose(r);
+    EXPECT_EQ(mem.mapCalls(), 0u);
+    EXPECT_EQ(mem.unmapCalls(), 0u);
+}
+
 TEST(ErrorCapture, CapturesError)
 {
     tifftest::MemoryTiff mem;
