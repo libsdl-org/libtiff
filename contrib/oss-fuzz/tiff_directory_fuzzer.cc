@@ -21,16 +21,20 @@
  *
  * The existing tiff_decode_fuzzer and tiff_read_rgba_fuzzer harnesses open
  * a single image; neither walks a multi-directory TIFF, and neither reaches
- * the EXIF/GPS sub-IFD readers or the directory printing code.  Malformed
- * directory chains, circular offsets and corrupted EXIF blocks have
- * historically caused infinite loops and heap overflows in libtiff.
+ * the tag-list or directory printing code.  Malformed directory chains,
+ * circular offsets and corrupted tag lists have historically caused
+ * infinite loops and heap overflows in libtiff.
  *
  * This harness drives:
  *   - TIFFNumberOfDirectories() / TIFFSetDirectory()
  *   - TIFFGetTagListCount() / TIFFGetTagListEntry()
  *   - TIFFPrintDirectory()      (format string / print paths)
- *   - TIFFReadEXIFDirectory()   (EXIF sub-IFD)
- *   - TIFFReadGPSDirectory()    (GPS sub-IFD)
+ *
+ * The EXIF and GPS custom directories are deliberately not read here; they
+ * are the subject of the dedicated tiff_read_exif_fuzzer.  Reading a custom
+ * directory leaves the handle positioned on it, where a TIFFGetField() for
+ * the next sub-IFD offset can match an anonymous field of a different type
+ * and write through a va_arg that was never supplied.
  *
  * Every loop is bounded so a single small input cannot run long.
  */
@@ -61,6 +65,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         return 0;
     }
 
+    /* Sink for TIFFPrintDirectory(), opened once per input: this exercises
+     * the format and print code paths.  A temporary file is used so that no
+     * platform specific path such as /dev/null has to be hardcoded. */
+    tiff_fuzz::FileHandle sink(std::tmpfile());
+
     /* Walk every IFD in the file. */
     tdir_t ndirs = TIFFNumberOfDirectories(tif.get());
     if (ndirs > kMaxDirectories)
@@ -86,31 +95,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             static_cast<void>(TIFFGetTagListEntry(tif.get(), t));
         }
 
-        /* Try printing the directory: this exercises the format and print
-         * code paths.  A temporary file is used as a sink so that no
-         * platform specific path such as /dev/null has to be hardcoded. */
-        tiff_fuzz::FileHandle sink(std::tmpfile());
         if (sink)
         {
             TIFFPrintDirectory(tif.get(), sink.get(), 0);
-        }
-
-        /* Try the EXIF sub-IFD. */
-        uint64_t exif_offset = 0;
-        if (TIFFGetField(tif.get(), TIFFTAG_EXIFIFD, &exif_offset) &&
-            exif_offset != 0)
-        {
-            static_cast<void>(TIFFReadEXIFDirectory(
-                tif.get(), static_cast<toff_t>(exif_offset)));
-        }
-
-        /* Try the GPS sub-IFD. */
-        uint64_t gps_offset = 0;
-        if (TIFFGetField(tif.get(), TIFFTAG_GPSIFD, &gps_offset) &&
-            gps_offset != 0)
-        {
-            static_cast<void>(TIFFReadGPSDirectory(
-                tif.get(), static_cast<toff_t>(gps_offset)));
         }
     }
 
