@@ -87,6 +87,17 @@ linux-cmake-make-old:
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Release
 
+# Build the OSS-Fuzz harnesses exactly as the production OSS-Fuzz build
+# does (contrib/oss-fuzz/build.sh) and run each one over its seed corpus,
+# so that a broken harness fails here instead of breaking OSS-Fuzz.
+linux-fuzzers:
+  stage: build
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  script:
+    - apt-get update && apt-get install -y clang nasm zip unzip curl
+    - sh build/gitlab-ci-fuzz
+
 gcc-cpp-compat:
   stage: compat
   rules:
