@@ -1630,6 +1630,8 @@ static int LogL16InitState(TIFF *tif)
     else
         sp->tbuflen =
             multiply_ms(tif, module, td->td_imagewidth, td->td_imagelength);
+    if (sp->tbuflen == 0)
+        return (0); /* already reported by multiply_ms() */
     if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(int16_t)) == 0 ||
         (sp->tbuf = (uint8_t *)_TIFFmallocExt(
              tif, (tmsize_t)((size_t)sp->tbuflen * sizeof(int16_t)))) == NULL)
@@ -1740,6 +1742,8 @@ static int LogLuvInitState(TIFF *tif)
     else
         sp->tbuflen =
             multiply_ms(tif, module, td->td_imagewidth, td->td_imagelength);
+    if (sp->tbuflen == 0)
+        return (0); /* already reported by multiply_ms() */
     if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(uint32_t)) ==
             0 ||
         (sp->tbuf = (uint8_t *)_TIFFmallocExt(

@@ -863,9 +863,14 @@ static int PixarLogSetupDecode(TIFF *tif)
     sp->stride =
         (td->td_planarconfig == PLANARCONFIG_CONTIG ? td->td_samplesperpixel
                                                     : 1);
+    /* multiply_ms() reports its own failures. Stop at the first one rather
+     * than pass its zero result on to be reported again. */
     tbuf_size = multiply_ms(tif, module, sp->stride, segment_width);
-    tbuf_size = multiply_ms(tif, module, tbuf_size, segment_height);
-    tbuf_size = multiply_ms(tif, module, tbuf_size, (tmsize_t)sizeof(uint16_t));
+    if (tbuf_size != 0)
+        tbuf_size = multiply_ms(tif, module, tbuf_size, segment_height);
+    if (tbuf_size != 0)
+        tbuf_size =
+            multiply_ms(tif, module, tbuf_size, (tmsize_t)sizeof(uint16_t));
     /* add one more stride in case input ends mid-stride */
     tbuf_size =
         add_ms(tbuf_size, (tmsize_t)(sizeof(uint16_t) * (size_t)sp->stride));
