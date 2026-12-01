@@ -13,7 +13,7 @@
 # links GTest::gtest through GTest::gtest_main, which resolves the support
 # code's references at final link, and listing the library twice draws a
 # duplicate-library warning from the Apple linker).
-add_library(tiff_test_support STATIC tiff_test_support.cpp)
+add_library(tiff_test_support STATIC tiff_test_support.cpp raw_tiff.cpp)
 target_include_directories(tiff_test_support PUBLIC
                            ${CMAKE_CURRENT_SOURCE_DIR}
                            $<TARGET_PROPERTY:tiff,INTERFACE_INCLUDE_DIRECTORIES>
@@ -68,6 +68,7 @@ tiff_unit_test(dirread_internals)
 tiff_unit_test(dirread)
 
 tiff_public_test(public_sanity)
+tiff_public_test(raw_tiff)
 tiff_public_test(api_signatures)
 tiff_public_test(open)
 tiff_public_test(open_options)

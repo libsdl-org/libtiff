@@ -17,6 +17,7 @@ EXTRA_DIST = \
 	CMakeLists.txt \
 	check_api_pins.cmake \
 	check_api_pins.sh \
+	raw_tiff.h \
 	tiff_test_support.h
 
 if TIFF_UNITTESTS
@@ -27,10 +28,11 @@ AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_builddir)/libtiff $(GTEST_CFLAGS)
 
 # Shared helpers (in-memory TIFF, diagnostic capture) linked into every test.
 check_LTLIBRARIES = libtifftestsupport.la
-libtifftestsupport_la_SOURCES = tiff_test_support.cpp tiff_test_support.h
+libtifftestsupport_la_SOURCES = tiff_test_support.cpp tiff_test_support.h \
+	raw_tiff.cpp raw_tiff.h
 
 check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals unit_dirread \
-	unit_public_sanity unit_api_signatures unit_open unit_open_options unit_error \
+	unit_public_sanity unit_raw_tiff unit_api_signatures unit_open unit_open_options unit_error \
 	unit_get_set_field unit_field_info unit_custom_tags unit_query unit_size \
 	unit_scanline_io unit_strip_io unit_tile_io unit_directory \
 	unit_custom_directory unit_rgba unit_color unit_codec unit_memory
@@ -73,6 +75,10 @@ unit_dirread_LDFLAGS = -static
 # Black-box tests of the public API link the regular (shared) library.
 unit_public_sanity_SOURCES = test_public_sanity.cpp
 unit_public_sanity_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_raw_tiff_SOURCES = test_raw_tiff.cpp
+unit_raw_tiff_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_api_signatures_SOURCES = test_api_signatures.cpp

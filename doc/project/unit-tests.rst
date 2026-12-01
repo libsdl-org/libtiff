@@ -244,6 +244,24 @@ available to both black-box and white-box tests:
 ``MemoryTiff``
     Creates and opens a TIFF file held entirely in memory, so that tests
     need no files on disk and can construct malformed files easily.
+    Deterministic I/O fault injection (``failReadsAfter()``,
+    ``failWritesAfter()``, ``failSeeksAfter()``, cleared with
+    ``resetFaults()``) lets the next *n* calls of a client procedure
+    succeed and fails every later one, so a test can fail a specific
+    internal read, write or seek; ``readCalls()``, ``writeCalls()`` and
+    ``seekCalls()`` observe the traffic.  ``enableMap(true)`` provides a
+    working memory-map procedure so that ``"rM"`` opens exercise the
+    memory-mapped read paths, observed with ``mapCalls()`` and
+    ``unmapCalls()``.
+
+``RawTiff`` (``raw_tiff.h``)
+    Hand-assembles a TIFF file byte by byte — header, data blocks and
+    IFDs, in either byte order, ClassicTIFF or BigTIFF — for reader
+    tests whose input the library's writer would refuse to produce:
+    unusual-but-valid layouts, unsorted or unlinked IFDs, directory
+    loops (``setNextIfd()``, ``setFirstIfd()``) and arbitrarily
+    inconsistent entries (``entryRaw()``).  Assign ``bytes()`` to
+    ``MemoryTiff::data()`` and open through the public API.
 
 ``ErrorCapture``
     Provides open options (``options()``) which install error and warning
