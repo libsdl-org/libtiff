@@ -1,0 +1,865 @@
+/*
+ * Black-box tests of the PixarLog codec (tif_pixarlog.c) through the
+ * public API.
+ *
+ * These tests characterise the current behaviour before any internal
+ * refactoring.  PixarLog compands its input (float, 16-bit or 8-bit
+ * linear samples) into an 11-bit log representation, horizontally
+ * differences it, and deflates the resulting 16-bit codewords with
+ * zlib.  The compressed byte stream is deliberately not pinned (it may
+ * vary between zlib builds); decoded pixel values and directory
+ * metadata are pinned instead.  Where behaviour is surprising or a
+ * filed issue is involved, it is pinned with a comment citing the
+ * issue (#1014, #1015) rather than asserting what might be preferable.
+ *
+ * The conversion is lossless for 8-bit data and lossy for 16-bit and
+ * float data; the tolerances asserted below are empirical, measured on
+ * this suite's ramps (see the comments at expectNear16/expectNearF).
+ */
+
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "raw_tiff.h"
+#include "tiff_test_support.h"
+#include "tiffio.h"
+
+using tifftest::ErrorCapture;
+using tifftest::isDiag;
+using tifftest::MemoryTiff;
+using tifftest::RawTiff;
+
+namespace
+{
+
+// Every test skips when the codec is not compiled in.
+class PixarLog : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        if (!TIFFIsCODECConfigured(COMPRESSION_PIXARLOG))
+            GTEST_SKIP() << "PixarLog codec not configured";
+    }
+};
+
+// Set the fields of a width x length contiguous PixarLog image.
+void setFields(TIFF *tif, uint32_t width, uint32_t length, uint16_t spp,
+               uint16_t bps, uint32_t rowsPerStrip)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, spp), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                           spp >= 3 ? PHOTOMETRIC_RGB : PHOTOMETRIC_MINISBLACK),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_PIXARLOG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+}
+
+// A 16-bit ramp covering the full range, 0 and 65535 included.
+std::vector<uint16_t> ramp16(size_t n)
+{
+    std::vector<uint16_t> v(n);
+    for (size_t i = 0; i < n; i++)
+        v[i] = static_cast<uint16_t>((i * 65535) / (n - 1));
+    return v;
+}
+
+// Write an 8-bit single-strip greyscale image and return the file.
+void writeGrey8(MemoryTiff &mem, const std::vector<uint8_t> &pixels,
+                uint32_t width, uint32_t length, const char *mode = "w")
+{
+    TIFF *w = mem.open(mode);
+    ASSERT_NE(w, nullptr);
+    setFields(w, width, length, 1, 8, length);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+}
+
+/*
+ * The 11-bit log representation quantizes with a nominal step ratio of
+ * 1.004 above a linear bottom segment, and 16-bit input additionally
+ * loses its two low bits on the way in.  Observed on the ramps used
+ * here: at most 4 out for values below 2048, at most 0.215% relative
+ * error above (129 at 65535).  0 and 65535 round-trip exactly.
+ */
+void expectNear16(const std::vector<uint16_t> &got,
+                  const std::vector<uint16_t> &want)
+{
+    ASSERT_EQ(got.size(), want.size());
+    for (size_t i = 0; i < want.size(); i++)
+    {
+        const int diff =
+            std::abs(static_cast<int>(got[i]) - static_cast<int>(want[i]));
+        if (want[i] < 2048)
+            EXPECT_LE(diff, 5) << "sample " << i << " in " << want[i];
+        else
+            EXPECT_LE(diff, want[i] * 0.0025) << "sample " << i;
+    }
+}
+
+/*
+ * Float tolerance, observed on a 0..2 ramp: absolute error at most
+ * 5.3e-5 below 0.02 (the linear segment), at most 0.32% relative
+ * above.  0.0 and 1.0 (the token for exactly 1.0) round-trip exactly.
+ */
+void expectNearF(const std::vector<float> &got, const std::vector<float> &want)
+{
+    ASSERT_EQ(got.size(), want.size());
+    for (size_t i = 0; i < want.size(); i++)
+    {
+        const double diff = std::fabs(static_cast<double>(got[i]) -
+                                      static_cast<double>(want[i]));
+        if (want[i] < 0.02f)
+            EXPECT_LE(diff, 1e-4) << "sample " << i << " in " << want[i];
+        else
+            EXPECT_LE(diff, want[i] * 0.004) << "sample " << i;
+    }
+}
+
+} // namespace
+
+TEST_F(PixarLog, CodecIsRegistered)
+{
+    const TIFFCodec *codec = TIFFFindCODEC(COMPRESSION_PIXARLOG);
+    ASSERT_NE(codec, nullptr);
+    EXPECT_STREQ(codec->name, "PixarLog");
+}
+
+TEST_F(PixarLog, MaxCompressionRatioIsPinned)
+{
+    MemoryTiff mem;
+    TIFF *tif = mem.open("w");
+    ASSERT_NE(tif, nullptr);
+    setFields(tif, 8, 1, 1, 8, 1);
+    /* The anti-decompression-bomb heuristic: four times the deflate
+     * maximum of 1032, "as I don't understand what this codec does". */
+    EXPECT_EQ(TIFFGetMaxCompressionRatio(tif), 4128u);
+    TIFFClose(tif);
+}
+
+TEST_F(PixarLog, WriterRewritesDirectoryToEightBit)
+{
+    /* Whatever the in-memory format, the writer rewrites BitsPerSample
+     * and SampleFormat on close so that the directory claims plain
+     * 8-bit unsigned data, "so the decode just works" for readers that
+     * know nothing of PixarLog.  The on-disk BitsPerSample therefore
+     * differs from what was written. */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 2;
+    const std::vector<uint16_t> pixels = ramp16(kWidth * kLength);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 1, 16, kLength);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_16BIT),
+              1);
+    /* Setting the data format rewrote the in-memory BitsPerSample. */
+    uint16_t bps = 0;
+    ASSERT_EQ(TIFFGetField(w, TIFFTAG_BITSPERSAMPLE, &bps), 1);
+    EXPECT_EQ(bps, 16);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint16_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size() * 2)),
+              static_cast<tmsize_t>(pixels.size() * 2));
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    bps = 0;
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_BITSPERSAMPLE, &bps), 1);
+    EXPECT_EQ(bps, 8);
+    uint16_t format = 0;
+    ASSERT_EQ(TIFFGetFieldDefaulted(r, TIFFTAG_SAMPLEFORMAT, &format), 1);
+    EXPECT_EQ(format, SAMPLEFORMAT_UINT);
+    /* Until the data format is chosen (or the first decode guesses it
+     * from the directory), the pseudo-tag reads back as the codec's
+     * internal "unknown" sentinel, -1, which has no public name. */
+    int datafmt = 99;
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_PIXARLOGDATAFMT, &datafmt), 1);
+    EXPECT_EQ(datafmt, -1);
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, DataFmtMustBeSetBeforeSizeQueries)
+{
+    /* Because the directory always claims 8-bit data, the size queries
+     * are computed for 8-bit samples until TIFFTAG_PIXARLOGDATAFMT is
+     * set: a reader wanting 16-bit or float output must set the format
+     * before sizing its buffers. */
+    constexpr uint32_t kWidth = 16;
+    constexpr uint32_t kLength = 4;
+    const std::vector<uint16_t> pixels = ramp16(kWidth * kLength);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 1, 16, kLength);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint16_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size() * 2)),
+              static_cast<tmsize_t>(pixels.size() * 2));
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    EXPECT_EQ(TIFFScanlineSize(r), static_cast<tmsize_t>(kWidth));
+    EXPECT_EQ(TIFFStripSize(r), static_cast<tmsize_t>(kWidth * kLength));
+    ASSERT_EQ(TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_16BIT),
+              1);
+    EXPECT_EQ(TIFFScanlineSize(r), static_cast<tmsize_t>(kWidth * 2));
+    EXPECT_EQ(TIFFStripSize(r), static_cast<tmsize_t>(kWidth * kLength * 2));
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, SixteenBitRgbRoundTripSingleStrip)
+{
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 4;
+    constexpr uint16_t kSpp = 3;
+    const std::vector<uint16_t> pixels = ramp16(kWidth * kLength * kSpp);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    /* No TIFFTAG_PIXARLOGDATAFMT: 16 bits per sample with no
+     * SampleFormat makes the encoder guess PIXARLOGDATAFMT_16BIT. */
+    setFields(w, kWidth, kLength, kSpp, 16, kLength);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint16_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size() * 2)),
+              static_cast<tmsize_t>(pixels.size() * 2));
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_16BIT),
+              1);
+    ASSERT_EQ(TIFFStripSize(r), static_cast<tmsize_t>(pixels.size() * 2));
+    std::vector<uint16_t> out(pixels.size(), 0xAAAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size() * 2)),
+              static_cast<tmsize_t>(out.size() * 2));
+    expectNear16(out, pixels);
+    /* The range endpoints are exact. */
+    EXPECT_EQ(out.front(), 0);
+    EXPECT_EQ(out.back(), 65535);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, SixteenBitMultiStripScanlineRoundTrip)
+{
+    constexpr uint32_t kWidth = 7;
+    constexpr uint32_t kLength = 5; /* 3 strips of 2, 2 and 1 rows */
+    constexpr uint32_t kRowsPerStrip = 2;
+    const std::vector<uint16_t> pixels = ramp16(kWidth * kLength);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 1, 16, kRowsPerStrip);
+    for (uint32_t y = 0; y < kLength; y++)
+    {
+        std::vector<uint16_t> row(&pixels[y * kWidth],
+                                  &pixels[y * kWidth] + kWidth);
+        ASSERT_EQ(TIFFWriteScanline(w, row.data(), y, 0), 1) << y;
+    }
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    EXPECT_EQ(TIFFNumberOfStrips(r), 3u);
+    ASSERT_EQ(TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_16BIT),
+              1);
+    std::vector<uint16_t> out(pixels.size(), 0xAAAA);
+    for (uint32_t y = 0; y < kLength; y++)
+        ASSERT_EQ(TIFFReadScanline(r, &out[y * kWidth], y, 0), 1) << y;
+    expectNear16(out, pixels);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, FloatRoundTripWithinTolerance)
+{
+    /* Float input covers 0..2: values above 1.0 ("hot" highlights) are
+     * representable up to about 25. */
+    constexpr uint32_t kWidth = 64;
+    constexpr uint32_t kLength = 4;
+    std::vector<float> pixels(kWidth * kLength);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = 2.0f * static_cast<float>(i) /
+                    static_cast<float>(pixels.size() - 1);
+    pixels[1] = 1.0f;
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    /* 32 bits per sample and SAMPLEFORMAT_IEEEFP make the encoder
+     * guess PIXARLOGDATAFMT_FLOAT without the pseudo-tag. */
+    setFields(w, kWidth, kLength, 1, 32, kLength);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_IEEEFP), 1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size() * 4)),
+              static_cast<tmsize_t>(pixels.size() * 4));
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_FLOAT),
+              1);
+    ASSERT_EQ(TIFFStripSize(r), static_cast<tmsize_t>(pixels.size() * 4));
+    std::vector<float> out(pixels.size(), -1.0f);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size() * 4)),
+              static_cast<tmsize_t>(out.size() * 4));
+    expectNearF(out, pixels);
+    /* 0.0 and 1.0 (the latter has an exact token) are exact. */
+    EXPECT_EQ(out[0], 0.0f);
+    EXPECT_EQ(out[1], 1.0f);
+    EXPECT_TRUE(capture.errors().empty());
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, SixteenBitFileReadsBackAsEightBit)
+{
+    /* Cross-format read: a file written from 16-bit data decoded with
+     * PIXARLOGDATAFMT_8BIT.  For inputs that are exact 8-bit multiples
+     * (k * 257) the 8-bit output is exact (observed: no deviation). */
+    constexpr uint32_t kWidth = 128;
+    constexpr uint32_t kLength = 2;
+    std::vector<uint16_t> pixels(kWidth * kLength);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint16_t>((i & 0xFF) * 257);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 1, 16, kLength);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size() * 2)),
+              static_cast<tmsize_t>(pixels.size() * 2));
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_8BIT),
+              1);
+    std::vector<uint8_t> out(pixels.size(), 0xAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    for (size_t i = 0; i < out.size(); i++)
+        EXPECT_EQ(out[i], pixels[i] / 257) << i;
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, ElevenBitLogExposesRawLogCodes)
+{
+    /* PIXARLOGDATAFMT_11BITLOG returns the internal 11-bit log codes in
+     * 16-bit containers.  For an 8-bit ramp the codes are monotone,
+     * bounded by the 11-bit code space, 0 maps to code 0, and 255
+     * (linear 1.0) maps to code 1250, the codec's exact token for 1.0. */
+    constexpr uint32_t kWidth = 256;
+    std::vector<uint8_t> pixels(kWidth);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint8_t>(i);
+
+    MemoryTiff mem;
+    writeGrey8(mem, pixels, kWidth, 1);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(
+        TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_11BITLOG), 1);
+    /* The format switch resized the strip to 16-bit samples. */
+    ASSERT_EQ(TIFFStripSize(r), static_cast<tmsize_t>(kWidth * 2));
+    std::vector<uint16_t> codes(kWidth, 0xAAAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, codes.data(),
+                                   static_cast<tmsize_t>(codes.size() * 2)),
+              static_cast<tmsize_t>(codes.size() * 2));
+    EXPECT_EQ(codes[0], 0);
+    EXPECT_EQ(codes[255], 1250);
+    for (size_t i = 1; i < codes.size(); i++)
+    {
+        EXPECT_LE(codes[i], 2047) << i;
+        EXPECT_GE(codes[i], codes[i - 1]) << i;
+    }
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, TwelveBitPicioDecodes)
+{
+    /* PIXARLOGDATAFMT_12BITPICIO scales linear 1.0 to 2048 and clamps
+     * at 3071, in 16-bit containers. */
+    constexpr uint32_t kWidth = 256;
+    std::vector<uint8_t> pixels(kWidth);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint8_t>(i);
+
+    MemoryTiff mem;
+    writeGrey8(mem, pixels, kWidth, 1);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(
+        TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_12BITPICIO),
+        1);
+    ASSERT_EQ(TIFFStripSize(r), static_cast<tmsize_t>(kWidth * 2));
+    std::vector<uint16_t> out(kWidth, 0xAAAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size() * 2)),
+              static_cast<tmsize_t>(out.size() * 2));
+    EXPECT_EQ(out[0], 0);
+    EXPECT_EQ(out[255], 2048);
+    for (size_t i = 1; i < out.size(); i++)
+    {
+        EXPECT_LE(out[i], 3071) << i;
+        EXPECT_GE(out[i], out[i - 1]) << i;
+    }
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, QualityPseudoTagAcceptedAndHarmless)
+{
+    /* TIFFTAG_PIXARLOGQUALITY is the zlib compression level.  The
+     * default reads back as -1 (Z_DEFAULT_COMPRESSION); setting it is
+     * accepted and does not affect the decoded pixels. */
+    constexpr uint32_t kWidth = 64;
+    std::vector<uint8_t> pixels(kWidth);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint8_t>((i * 7) & 0xFF);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, 1, 1, 8, 1);
+    int quality = 99;
+    ASSERT_EQ(TIFFGetField(w, TIFFTAG_PIXARLOGQUALITY, &quality), 1);
+    EXPECT_EQ(quality, -1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_PIXARLOGQUALITY, 9), 1);
+    ASSERT_EQ(TIFFGetField(w, TIFFTAG_PIXARLOGQUALITY, &quality), 1);
+    EXPECT_EQ(quality, 9);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(pixels.size(), 0xAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    /* 8-bit data round-trips losslessly, whatever the zlib level. */
+    EXPECT_EQ(out, pixels);
+    TIFFClose(r);
+}
+
+struct Format
+{
+    const char *name;
+    const char *mode;
+    bool fileLittleEndian;
+};
+
+void PrintTo(const Format &format, std::ostream *os) { *os << format.name; }
+
+class PixarLogFormat : public ::testing::TestWithParam<Format>
+{
+  protected:
+    void SetUp() override
+    {
+        if (!TIFFIsCODECConfigured(COMPRESSION_PIXARLOG))
+            GTEST_SKIP() << "PixarLog codec not configured";
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(Formats, PixarLogFormat,
+                         ::testing::Values(Format{"ClassicLE", "wl", true},
+                                           Format{"ClassicBE", "wb", false},
+                                           Format{"BigTiffLE", "w8l", true},
+                                           Format{"BigTiffBE", "w8b", false}),
+                         [](const ::testing::TestParamInfo<Format> &info)
+                         { return std::string(info.param.name); });
+
+TEST_P(PixarLogFormat, EightBitRoundTripPinsCrossEndianEncode)
+{
+    /* Pins #1014: the decoder byte-swaps the inflated codewords when
+     * the file byte order differs from the host, but the encoder never
+     * swaps, so a PixarLog image written into an opposite-endian file
+     * holds host-order codewords.  Reading such a file back "succeeds"
+     * - full strip size returned, no error, no warning - but yields
+     * garbage pixels.  Same-endian files round-trip losslessly.  If
+     * the opposite-endian cases below start matching the input, #1014
+     * has been fixed: flip this pin. */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 8;
+    std::vector<uint8_t> pixels(kWidth * kLength);
+    for (uint32_t y = 0; y < kLength; y++)
+        for (uint32_t x = 0; x < kWidth; x++)
+            pixels[y * kWidth + x] = static_cast<uint8_t>((x * 31 + y * 5));
+
+    MemoryTiff mem;
+    writeGrey8(mem, pixels, kWidth, kLength, GetParam().mode);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(pixels.size(), 0xAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    const bool hostLittleEndian = std::endian::native == std::endian::little;
+    if (GetParam().fileLittleEndian == hostLittleEndian)
+        EXPECT_EQ(out, pixels);
+    else
+        EXPECT_NE(out, pixels); /* #1014: silently corrupted */
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, AbgrReadOfRgbFileIsAlwaysRejected)
+{
+    /* Pins #1015: for PIXARLOGDATAFMT_8BITABGR the decoder counts
+     * nsamples in output bytes (4 per pixel) but limits them against a
+     * bound computed in decoded samples (3 per pixel), so the
+     * "Output buffer too small" guard fires for every buffer size and
+     * three-sample (RGB) PixarLog data cannot be read as ABGR at all.
+     * If these reads start succeeding, #1015 has been fixed: replace
+     * this pin with value checks (alpha 0, BGR order). */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 4;
+    std::vector<uint8_t> pixels(kWidth * kLength * 3);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint8_t>((i * 7) & 0xFF);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 3, 8, kLength);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    /* The whole expanded image (W*H*4) and one expanded row (W*4) are
+     * both rejected.  TIFFReadEncodedStrip() clamps the decode to the
+     * strip size (W*H*3: the directory still claims three 8-bit
+     * samples), so the failed decode zero-fills only that much of the
+     * buffer and leaves any excess untouched. */
+    for (const size_t occ : {static_cast<size_t>(kWidth) * kLength * 4,
+                             static_cast<size_t>(kWidth) * 4})
+    {
+        SCOPED_TRACE(occ);
+        ErrorCapture capture;
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        ASSERT_EQ(
+            TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_8BITABGR),
+            1);
+        const size_t stripSize = static_cast<size_t>(TIFFStripSize(r));
+        EXPECT_EQ(stripSize, static_cast<size_t>(kWidth) * kLength * 3);
+        std::vector<uint8_t> out(occ, 0xAA);
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                       static_cast<tmsize_t>(out.size())),
+                  static_cast<tmsize_t>(-1));
+        ASSERT_FALSE(capture.errors().empty());
+        EXPECT_TRUE(isDiag(capture.errors()[0], "PixarLogDecode",
+                           {"Output buffer too small"}));
+        for (size_t i = 0; i < out.size(); i++)
+            EXPECT_EQ(out[i], i < stripSize ? 0 : 0xAA) << i;
+        TIFFClose(r);
+    }
+}
+
+TEST_F(PixarLog, AbgrReadOfRgbaFileReversesChannelOrder)
+{
+    /* Four-sample (RGBA) data read as PIXARLOGDATAFMT_8BITABGR works,
+     * and reverses the channel order of each pixel exactly. */
+    constexpr uint32_t kWidth = 4;
+    constexpr uint32_t kLength = 2;
+    std::vector<uint8_t> pixels(kWidth * kLength * 4);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint8_t>((i * 7) & 0xFF);
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 4, 8, kLength);
+    const uint16_t extra[] = {EXTRASAMPLE_ASSOCALPHA};
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_EXTRASAMPLES, 1, extra), 1);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(
+        TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_8BITABGR), 1);
+    std::vector<uint8_t> out(pixels.size(), 0xAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    for (size_t pixel = 0; pixel < out.size() / 4; pixel++)
+        for (size_t channel = 0; channel < 4; channel++)
+            EXPECT_EQ(out[pixel * 4 + channel],
+                      pixels[pixel * 4 + (3 - channel)])
+                << pixel << "/" << channel;
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, TiledRoundTripWithPartialEdgeTile)
+{
+    /* Regression cover for tiled PixarLog (fixed on master by
+     * 40ae4dafd and fe4ee34d4): two 16x16 RGB tiles, the second only
+     * 4 pixels wide in the 20x12 image. */
+    constexpr uint32_t kWidth = 20;
+    constexpr uint32_t kLength = 12;
+    constexpr uint32_t kTileDim = 16;
+
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_IMAGELENGTH, kLength), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_COMPRESSION, COMPRESSION_PIXARLOG), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_TILEWIDTH, kTileDim), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_TILELENGTH, kTileDim), 1);
+
+    const tmsize_t tileSize = TIFFTileSize(w);
+    ASSERT_EQ(tileSize, static_cast<tmsize_t>(kTileDim * kTileDim * 3));
+    std::vector<uint8_t> tile0(static_cast<size_t>(tileSize));
+    std::vector<uint8_t> tile1(static_cast<size_t>(tileSize));
+    for (size_t i = 0; i < tile0.size(); i++)
+    {
+        tile0[i] = static_cast<uint8_t>(i & 0xFF);
+        tile1[i] = static_cast<uint8_t>(0x80 | (i & 0x7F));
+    }
+    ASSERT_EQ(TIFFWriteTile(w, tile0.data(), 0, 0, 0, 0), tileSize);
+    ASSERT_EQ(TIFFWriteTile(w, tile1.data(), kTileDim, 0, 0, 0), tileSize);
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    EXPECT_EQ(TIFFNumberOfTiles(r), 2u);
+    std::vector<uint8_t> out(static_cast<size_t>(tileSize), 0xAA);
+    ASSERT_EQ(TIFFReadTile(r, out.data(), 0, 0, 0, 0), tileSize);
+    EXPECT_EQ(out, tile0); /* 8-bit data: lossless */
+    ASSERT_EQ(TIFFReadTile(r, out.data(), kTileDim, 0, 0, 0), tileSize);
+    EXPECT_EQ(out, tile1);
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, GarbageStripFailsAndZeroFills)
+{
+    /* A strip that is not a zlib stream: the decode fails with a
+     * Z_DATA_ERROR diagnostic and the output buffer is zeroed, not
+     * left stale. */
+    const std::vector<uint8_t> garbage = {0xDE, 0xAD, 0xBE, 0xEF,
+                                          0x01, 0x02, 0x03, 0x04};
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(garbage.data(), garbage.size());
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {8}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {2}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_PIXARLOG}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {2}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                      {static_cast<uint32_t>(garbage.size())}),
+    });
+    MemoryTiff mem;
+    mem.data() = raw.bytes();
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(16, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    for (uint8_t byte : out)
+        EXPECT_EQ(byte, 0);
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(
+        isDiag(capture.errors()[0], "PixarLogDecode", {"Decoding error"}));
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, TruncatedStripFailsAndZeroFills)
+{
+    /* A valid zlib stream cut in half: inflate() runs out of input,
+     * the decode fails with a ZLib error and the buffer is zeroed. */
+    constexpr uint32_t kWidth = 64;
+    constexpr uint32_t kLength = 4;
+    std::vector<uint8_t> pixels(kWidth * kLength);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint8_t>((i * 13) & 0xFF);
+
+    MemoryTiff mem;
+    writeGrey8(mem, pixels, kWidth, kLength);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    const tmsize_t rawSize = TIFFRawStripSize(r, 0);
+    ASSERT_GT(rawSize, 2);
+    std::vector<uint8_t> rawStrip(static_cast<size_t>(rawSize));
+    ASSERT_EQ(TIFFReadRawStrip(r, 0, rawStrip.data(), rawSize), rawSize);
+    TIFFClose(r);
+
+    /* Rebuild the file around the truncated stream. */
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 1, 8, kLength);
+    ASSERT_EQ(TIFFWriteRawStrip(w, 0, rawStrip.data(), rawSize / 2),
+              rawSize / 2);
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(pixels.size(), 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    for (uint8_t byte : out)
+        EXPECT_EQ(byte, 0);
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "PixarLogDecode", {"ZLib error"}));
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, WriteFaultFailsEncodedStrip)
+{
+    /* PixarLog buffers deflate output and flushes it when the strip is
+     * finished; a failing client write surfaces as a failed
+     * TIFFWriteEncodedStrip().  After clearing the fault the same strip
+     * can be written again. */
+    constexpr uint32_t kWidth = 32;
+    std::vector<uint8_t> pixels(kWidth);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint8_t>(i * 3);
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, 1, 1, 8, 1);
+
+    mem.failWritesAfter(0);
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+
+    mem.resetFaults();
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(pixels.size(), 0xAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, pixels);
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, ReadFaultFailsEncodedStrip)
+{
+    constexpr uint32_t kWidth = 32;
+    std::vector<uint8_t> pixels(kWidth);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint8_t>(i * 5);
+
+    MemoryTiff mem;
+    writeGrey8(mem, pixels, kWidth, 1);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    mem.failReadsAfter(0);
+    std::vector<uint8_t> out(pixels.size(), 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+
+    mem.resetFaults();
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, pixels);
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, UnsupportedDepthOrFormatRejectedAtSetup)
+{
+    /* The encoder accepts only the depth/format combinations it can
+     * guess a data format for: 8/16-bit unsigned, 32-bit IEEE float
+     * (and the 11/12-bit special cases).  Everything else fails at
+     * encoder setup with a diagnostic naming the bit depth. */
+    struct Case
+    {
+        const char *name;
+        uint16_t bps;
+        uint16_t sampleFormat; /* 0: leave unset */
+    };
+    const std::vector<Case> cases = {
+        {"10-bit", 10, 0},
+        {"16-bit signed", 16, SAMPLEFORMAT_INT},
+        {"32-bit unsigned", 32, SAMPLEFORMAT_UINT},
+    };
+
+    for (const Case &c : cases)
+    {
+        SCOPED_TRACE(c.name);
+        MemoryTiff mem;
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setFields(w, 8, 1, 1, c.bps, 1);
+        if (c.sampleFormat != 0)
+            ASSERT_EQ(TIFFSetField(w, TIFFTAG_SAMPLEFORMAT, c.sampleFormat), 1);
+        std::vector<uint8_t> buffer(8 * 4, 0);
+        EXPECT_EQ(
+            TIFFWriteEncodedStrip(w, 0, buffer.data(),
+                                  static_cast<tmsize_t>(8 * ((c.bps + 7) / 8))),
+            static_cast<tmsize_t>(-1));
+        ASSERT_FALSE(capture.errors().empty());
+        EXPECT_TRUE(isDiag(capture.errors()[0], "PixarLogSetupEncode",
+                           {"can't handle", "bit linear encodings"}));
+        TIFFClose(w);
+    }
+}
