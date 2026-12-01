@@ -98,6 +98,7 @@ tiff_public_test(custom_directory)
 tiff_public_test(rgba)
 tiff_public_test(color)
 tiff_public_test(codec)
+tiff_public_test(codec_packbits)
 tiff_public_test(memory)
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.
