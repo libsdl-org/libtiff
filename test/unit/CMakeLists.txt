@@ -18,9 +18,9 @@ target_include_directories(tiff_test_support PUBLIC
                            ${CMAKE_CURRENT_SOURCE_DIR}
                            $<TARGET_PROPERTY:tiff,INTERFACE_INCLUDE_DIRECTORIES>
                            $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
-target_compile_features(tiff_test_support PUBLIC cxx_std_17)
+target_compile_features(tiff_test_support PUBLIC cxx_std_20)
 set_target_properties(tiff_test_support PROPERTIES
-                      CXX_STANDARD 17
+                      CXX_STANDARD 20
                       CXX_STANDARD_REQUIRED ON
                       UNITY_BUILD OFF)
 
@@ -33,9 +33,9 @@ function(tiff_unit_test name)
   # warns about.
   target_link_libraries(unit_${name} PRIVATE
                         tiff_test_support tiff_unit tiff_port GTest::gtest_main)
-  target_compile_features(unit_${name} PRIVATE cxx_std_17)
+  target_compile_features(unit_${name} PRIVATE cxx_std_20)
   set_target_properties(unit_${name} PROPERTIES
-                        CXX_STANDARD 17
+                        CXX_STANDARD 20
                         CXX_STANDARD_REQUIRED ON
                         UNITY_BUILD OFF)
   add_test(NAME unit_${name} COMMAND unit_${name})
@@ -50,9 +50,9 @@ function(tiff_public_test name)
   # As above: GTest::gtest comes through GTest::gtest_main.
   target_link_libraries(unit_${name} PRIVATE
                         tiff_test_support tiff GTest::gtest_main)
-  target_compile_features(unit_${name} PRIVATE cxx_std_17)
+  target_compile_features(unit_${name} PRIVATE cxx_std_20)
   set_target_properties(unit_${name} PROPERTIES
-                        CXX_STANDARD 17
+                        CXX_STANDARD 20
                         CXX_STANDARD_REQUIRED ON
                         UNITY_BUILD OFF)
   add_test(NAME unit_${name} COMMAND unit_${name})
