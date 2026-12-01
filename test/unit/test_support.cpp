@@ -53,6 +53,20 @@ void expectReadBack(TIFF *tif, const std::vector<uint8_t> &pixels)
     EXPECT_EQ(out, pixels);
 }
 
+// Set the fields of a minimal 8x4 8-bit greyscale single-strip image
+// without writing any data.
+void setImageFields(TIFF *tif)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kLength), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kLength), 1);
+}
+
 /* A recognisable global handler that ignores its message. */
 void sentinelHandler(const char *, const char *, va_list) {}
 
@@ -94,6 +108,136 @@ TEST(MemoryTiff, ReadsBigEndian)
     EXPECT_EQ(TIFFIsByteSwapped(r) != 0, !hostBigEndian);
     expectReadBack(r, pixels);
     TIFFClose(r);
+}
+
+TEST(MemoryTiffFaults, WriteFaultFailsTheWriteAndResetClears)
+{
+    tifftest::MemoryTiff mem;
+    const std::vector<uint8_t> pixels = makePixels();
+    tifftest::ErrorCapture capture;
+
+    TIFF *w = mem.open("w", capture.options());
+    setImageFields(w);
+
+    mem.failWritesAfter(0);
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+
+    mem.resetFaults();
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r");
+    expectReadBack(r, pixels);
+    if (r)
+        TIFFClose(r);
+}
+
+TEST(MemoryTiffFaults, ReadFaultFailsTheRead)
+{
+    tifftest::MemoryTiff mem;
+    const std::vector<uint8_t> pixels = makePixels();
+
+    TIFF *w = mem.open("w");
+    writeImage(w, pixels);
+    TIFFClose(w);
+
+    tifftest::ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    mem.failReadsAfter(0);
+    std::vector<uint8_t> out(pixels.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+    TIFFClose(r);
+
+    /* The file itself is intact once the fault is cleared. */
+    mem.resetFaults();
+    TIFF *again = mem.open("r");
+    expectReadBack(again, pixels);
+    if (again)
+        TIFFClose(again);
+}
+
+TEST(MemoryTiffFaults, SeekFaultFailsTheRead)
+{
+    tifftest::MemoryTiff mem;
+    const std::vector<uint8_t> pixels = makePixels();
+
+    TIFF *w = mem.open("w");
+    writeImage(w, pixels);
+    TIFFClose(w);
+
+    tifftest::ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    mem.failSeeksAfter(0);
+    std::vector<uint8_t> out(pixels.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    mem.resetFaults();
+    TIFFClose(r);
+}
+
+TEST(MemoryTiffFaults, FaultsAllowTheConfiguredNumberOfCalls)
+{
+    tifftest::MemoryTiff mem;
+    TIFF *tif = mem.open("w");
+    ASSERT_NE(tif, nullptr);
+
+    /* Drive the client procedures directly for call-exact checks. */
+    thandle_t h = TIFFClientdata(tif);
+    TIFFReadWriteProc writeProc = TIFFGetWriteProc(tif);
+    TIFFReadWriteProc readProc = TIFFGetReadProc(tif);
+    TIFFSeekProc seekProc = TIFFGetSeekProc(tif);
+    uint8_t buf[4] = {1, 2, 3, 4};
+
+    mem.failWritesAfter(2);
+    EXPECT_EQ(writeProc(h, buf, 4), 4);
+    EXPECT_EQ(writeProc(h, buf, 4), 4);
+    EXPECT_EQ(writeProc(h, buf, 4), -1);
+    EXPECT_EQ(writeProc(h, buf, 4), -1); /* stays failed */
+    mem.resetFaults();
+    EXPECT_EQ(writeProc(h, buf, 4), 4);
+
+    mem.failSeeksAfter(1);
+    EXPECT_NE(seekProc(h, 0, SEEK_SET), static_cast<toff_t>(-1));
+    EXPECT_EQ(seekProc(h, 0, SEEK_SET), static_cast<toff_t>(-1));
+
+    mem.failReadsAfter(0);
+    EXPECT_EQ(readProc(h, buf, 4), -1);
+
+    mem.resetFaults();
+    TIFFClose(tif);
+}
+
+TEST(MemoryTiffFaults, CallCountersObserveTraffic)
+{
+    tifftest::MemoryTiff mem;
+    EXPECT_EQ(mem.readCalls(), 0u);
+    EXPECT_EQ(mem.writeCalls(), 0u);
+    EXPECT_EQ(mem.seekCalls(), 0u);
+
+    const std::vector<uint8_t> pixels = makePixels();
+    TIFF *w = mem.open("w");
+    writeImage(w, pixels);
+    TIFFClose(w);
+    EXPECT_GT(mem.writeCalls(), 0u);
+    EXPECT_GT(mem.seekCalls(), 0u);
+
+    const uint64_t readsBefore = mem.readCalls();
+    TIFF *r = mem.open("r");
+    expectReadBack(r, pixels);
+    if (r)
+        TIFFClose(r);
+    EXPECT_GT(mem.readCalls(), readsBefore);
 }
 
 TEST(ErrorCapture, CapturesError)

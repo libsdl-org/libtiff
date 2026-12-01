@@ -14,6 +14,8 @@ namespace tifftest
 tmsize_t MemoryTiff::readProc(thandle_t h, void *buf, tmsize_t size)
 {
     auto *m = static_cast<MemoryTiff *>(h);
+    if (m->readCalls_++ >= m->readFailAt_)
+        return static_cast<tmsize_t>(-1);
     if (size <= 0 || m->pos_ >= m->data_.size())
         return 0;
     uint64_t avail = m->data_.size() - m->pos_;
@@ -28,6 +30,8 @@ tmsize_t MemoryTiff::readProc(thandle_t h, void *buf, tmsize_t size)
 tmsize_t MemoryTiff::writeProc(thandle_t h, void *buf, tmsize_t size)
 {
     auto *m = static_cast<MemoryTiff *>(h);
+    if (m->writeCalls_++ >= m->writeFailAt_)
+        return static_cast<tmsize_t>(-1);
     if (size <= 0)
         return 0;
     uint64_t end = m->pos_ + static_cast<uint64_t>(size);
@@ -41,6 +45,8 @@ tmsize_t MemoryTiff::writeProc(thandle_t h, void *buf, tmsize_t size)
 toff_t MemoryTiff::seekProc(thandle_t h, toff_t off, int whence)
 {
     auto *m = static_cast<MemoryTiff *>(h);
+    if (m->seekCalls_++ >= m->seekFailAt_)
+        return static_cast<toff_t>(-1);
     switch (whence)
     {
         case SEEK_SET:

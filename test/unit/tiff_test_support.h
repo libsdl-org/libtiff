@@ -51,9 +51,41 @@ class MemoryTiff
      */
     TIFF *open(const char *mode, TIFFOpenOptions *opts = nullptr);
 
+    /**
+     * Fault injection: let the next n calls of the given kind succeed,
+     * then fail every subsequent call until resetFaults().  A failing
+     * read or write returns -1 and a failing seek returns (toff_t)-1,
+     * as the POSIX I/O functions do.  Faults persist across open(), so
+     * they can also target the reads and seeks of the open itself.
+     */
+    void failReadsAfter(uint64_t n) { readFailAt_ = readCalls_ + n; }
+    void failWritesAfter(uint64_t n) { writeFailAt_ = writeCalls_ + n; }
+    void failSeeksAfter(uint64_t n) { seekFailAt_ = seekCalls_ + n; }
+
+    /** Clear every injected fault; all calls succeed again. */
+    void resetFaults()
+    {
+        readFailAt_ = kNoFault;
+        writeFailAt_ = kNoFault;
+        seekFailAt_ = kNoFault;
+    }
+
+    /** Procedure calls (failed ones included) since construction. */
+    uint64_t readCalls() const { return readCalls_; }
+    uint64_t writeCalls() const { return writeCalls_; }
+    uint64_t seekCalls() const { return seekCalls_; }
+
   private:
+    static constexpr uint64_t kNoFault = UINT64_MAX;
+
     std::vector<uint8_t> data_;
     uint64_t pos_ = 0;
+    uint64_t readCalls_ = 0;
+    uint64_t writeCalls_ = 0;
+    uint64_t seekCalls_ = 0;
+    uint64_t readFailAt_ = kNoFault;
+    uint64_t writeFailAt_ = kNoFault;
+    uint64_t seekFailAt_ = kNoFault;
 
     static tmsize_t readProc(thandle_t h, void *buf, tmsize_t size);
     static tmsize_t writeProc(thandle_t h, void *buf, tmsize_t size);
