@@ -38,7 +38,7 @@ check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_
 	unit_custom_directory unit_rgba unit_color unit_codec unit_codec_dumpmode \
 	unit_codec_fax unit_codec_luv unit_codec_lzw unit_codec_next \
 	unit_codec_packbits unit_codec_pixarlog unit_codec_predict \
-	unit_codec_thunder unit_codec_zip unit_memory
+	unit_codec_thunder unit_codec_zip unit_codec_zstd unit_memory
 
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
@@ -193,6 +193,10 @@ unit_codec_thunder_LDADD = libtifftestsupport.la \
 
 unit_codec_zip_SOURCES = test_codec_zip.cpp
 unit_codec_zip_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_codec_zstd_SOURCES = test_codec_zstd.cpp
+unit_codec_zstd_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_memory_SOURCES = test_memory.cpp
