@@ -102,7 +102,7 @@ zip -j tif.zip \
 # dictionary.  (write_fuzzer and tiff_packbits_fuzzer take raw non-TIFF
 # data, so they are deliberately not seeded from it.)
 for name in tiff_read_rgba_fuzzer tiff_decode_fuzzer tiff_read_strips_fuzzer \
-    tiff_custom_io_fuzzer tiff_directory_fuzzer; do
+    tiff_custom_io_fuzzer tiff_directory_fuzzer tiff_read_exif_fuzzer; do
     cp tif.zip "$OUT/${name}_seed_corpus.zip"
     cp "$SRC/tiff.dict" "$OUT/$name.dict"
 done
