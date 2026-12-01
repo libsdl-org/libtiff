@@ -1,0 +1,641 @@
+/*
+ * Black-box tests of the CCITT fax codecs (tif_fax3.c) through the
+ * public API: Group 3 (COMPRESSION_CCITTFAX3), Group 4
+ * (COMPRESSION_CCITTFAX4) and the modified-Huffman RLE variants
+ * (COMPRESSION_CCITTRLE and COMPRESSION_CCITTRLEW).
+ *
+ * These tests characterise the current behaviour before any internal
+ * refactoring.  Where behaviour is surprising, or a known defect is
+ * involved, it is pinned with a comment citing the issue (#989, #1012)
+ * rather than asserting what might be preferable.
+ *
+ * Decoder robustness is tested with hand-assembled strips (RawTiff),
+ * which the library's writer could not produce.  Every corrupt-strip
+ * decode uses a freshly opened handle: the fax decoder accumulates
+ * per-handle damage counters (see CheckReachedCounters), so the result
+ * of decoding a corrupt strip can depend on earlier decodes on the
+ * same handle (#981).
+ */
+
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "raw_tiff.h"
+#include "tiff_test_support.h"
+#include "tiffio.h"
+
+using tifftest::ErrorCapture;
+using tifftest::isDiag;
+using tifftest::MemoryTiff;
+using tifftest::RawTiff;
+
+namespace
+{
+
+/* The signature required of a TIFFTAG_FAXFILLFUNC value (tiff.h
+ * documents the tag; the typedef lives in the non-installed
+ * tif_fax3.h, so it is restated here). */
+using FaxFillFunc = void (*)(unsigned char *, uint32_t *, uint32_t *, uint32_t);
+
+constexpr uint16_t kAllSchemes[] = {
+    COMPRESSION_CCITTRLE,
+    COMPRESSION_CCITTFAX3,
+    COMPRESSION_CCITTFAX4,
+    COMPRESSION_CCITTRLEW,
+};
+
+/* All four schemes are provided by tif_fax3.c behind the single CCITT
+ * build option, but each fixture checks its own scheme regardless. */
+class Fax : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        for (uint16_t scheme : kAllSchemes)
+            if (!TIFFIsCODECConfigured(scheme))
+                GTEST_SKIP() << "CCITT codec " << scheme << " not configured";
+    }
+};
+
+class Fax3 : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX3))
+            GTEST_SKIP() << "CCITT Group 3 codec not configured";
+    }
+};
+
+class Fax4 : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX4))
+            GTEST_SKIP() << "CCITT Group 4 codec not configured";
+    }
+};
+
+class FaxRle : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        if (!TIFFIsCODECConfigured(COMPRESSION_CCITTRLE))
+            GTEST_SKIP() << "CCITT RLE codec not configured";
+    }
+};
+
+class FaxRlew : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        if (!TIFFIsCODECConfigured(COMPRESSION_CCITTRLEW))
+            GTEST_SKIP() << "CCITT RLE/W codec not configured";
+    }
+};
+
+size_t rowBytes(uint32_t width) { return (width + 7) / 8; }
+
+/* Mask for the pixel bits of a row's final byte; the remaining bits
+ * are padding that the decoder leaves untouched (see
+ * DecoderLeavesRowPaddingBitsUntouched). */
+uint8_t lastByteMask(uint32_t width)
+{
+    return width % 8 ? static_cast<uint8_t>(0xFF << (8 - width % 8)) : 0xFF;
+}
+
+/* Set the fields of a width x length bilevel fax image. */
+void setFaxFields(TIFF *tif, uint16_t compression, uint32_t width,
+                  uint32_t length, uint32_t rowsPerStrip)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, compression), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+}
+
+/* A recognisable pattern of alternating black/white runs (3 black,
+ * 4 white) shifted one pixel per row: it exercises horizontal,
+ * vertical and pass coding modes and never degenerates to all-white. */
+bool patternPixel(uint32_t x, uint32_t y) { return (x + y) % 7 < 3; }
+
+/* The pattern as packed MSB-first rows, padding bits zero. */
+std::vector<uint8_t> patternRows(uint32_t width, uint32_t length)
+{
+    const size_t stride = rowBytes(width);
+    std::vector<uint8_t> pixels(stride * length, 0);
+    for (uint32_t y = 0; y < length; y++)
+        for (uint32_t x = 0; x < width; x++)
+            if (patternPixel(x, y))
+                pixels[y * stride + x / 8] |=
+                    static_cast<uint8_t>(0x80 >> (x % 8));
+    return pixels;
+}
+
+/* Write `pixels` (packed rows) as a fax image of the given scheme. */
+void writeFaxImage(MemoryTiff &mem, uint16_t compression, uint32_t width,
+                   uint32_t length, uint32_t rowsPerStrip,
+                   const std::vector<uint8_t> &pixels,
+                   uint32_t group3options = 0)
+{
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFaxFields(w, compression, width, length, rowsPerStrip);
+    if (group3options != 0)
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_GROUP3OPTIONS, group3options), 1);
+    const size_t stride = rowBytes(width);
+    for (uint32_t y = 0; y < length; y++)
+        ASSERT_EQ(TIFFWriteScanline(
+                      w, const_cast<uint8_t *>(&pixels[y * stride]), y, 0),
+                  1)
+            << "row " << y;
+    TIFFClose(w);
+}
+
+/* Read the image back row by row and compare with `pixels`, masking
+ * the padding bits of each row's final byte, which do not round-trip
+ * (the decoder leaves them as they were in the caller's buffer). */
+void expectImage(MemoryTiff &mem, uint32_t width, uint32_t length,
+                 const std::vector<uint8_t> &pixels)
+{
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    const size_t stride = rowBytes(width);
+    const uint8_t mask = lastByteMask(width);
+    for (uint32_t y = 0; y < length; y++)
+    {
+        std::vector<uint8_t> row(stride, 0xAA);
+        ASSERT_EQ(TIFFReadScanline(r, row.data(), y, 0), 1) << "row " << y;
+        row.back() &= mask;
+        std::vector<uint8_t> want(pixels.begin() + y * stride,
+                                  pixels.begin() + (y + 1) * stride);
+        want.back() &= mask;
+        EXPECT_EQ(row, want) << "row " << y;
+    }
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+    TIFFClose(r);
+}
+
+/* Write and read back the pattern at non-byte-multiple and wide row
+ * widths; multi-row strips unless rowsPerStrip says otherwise. */
+void roundTripPattern(uint16_t compression, uint32_t rowsPerStrip,
+                      uint32_t group3options = 0)
+{
+    constexpr uint32_t kLength = 8;
+    for (uint32_t width : {5u, 13u, 31u, 133u})
+    {
+        SCOPED_TRACE("width " + std::to_string(width));
+        const std::vector<uint8_t> pixels = patternRows(width, kLength);
+        MemoryTiff mem;
+        writeFaxImage(mem, compression, width, kLength, rowsPerStrip, pixels,
+                      group3options);
+        expectImage(mem, width, kLength, pixels);
+    }
+}
+
+/* Build a one-IFD fax file around a hand-assembled strip. */
+void buildFaxFile(MemoryTiff &mem, uint16_t compression,
+                  const std::vector<uint8_t> &strip, uint32_t width,
+                  uint32_t length, uint32_t rowsPerStrip)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t data = raw.addData(strip.data(), strip.size());
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {width}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {length}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {1}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {compression}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISWHITE}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {rowsPerStrip}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                      {static_cast<uint32_t>(strip.size())}),
+    });
+    mem.data() = raw.bytes();
+}
+
+/* The encoded bytes of strip `strip` of the file held by `mem`. */
+std::vector<uint8_t> rawStripBytes(MemoryTiff &mem, uint32_t strip)
+{
+    TIFF *r = mem.open("r");
+    EXPECT_NE(r, nullptr);
+    if (r == nullptr)
+        return {};
+    const tmsize_t rawSize = TIFFRawStripSize(r, strip);
+    EXPECT_GT(rawSize, 0);
+    std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+    EXPECT_EQ(TIFFReadRawStrip(r, strip, raw.data(), rawSize), rawSize);
+    TIFFClose(r);
+    return raw;
+}
+
+} // namespace
+
+TEST_F(Fax, AllSchemesAreRegistered)
+{
+    struct Scheme
+    {
+        uint16_t compression;
+        const char *name;
+    };
+    const Scheme schemes[] = {
+        {COMPRESSION_CCITTRLE, "CCITT RLE"},
+        {COMPRESSION_CCITTRLEW, "CCITT RLE/W"},
+        {COMPRESSION_CCITTFAX3, "CCITT Group 3"},
+        {COMPRESSION_CCITTFAX4, "CCITT Group 4"},
+    };
+    for (const Scheme &s : schemes)
+    {
+        SCOPED_TRACE(s.name);
+        const TIFFCodec *codec = TIFFFindCODEC(s.compression);
+        ASSERT_NE(codec, nullptr);
+        EXPECT_STREQ(codec->name, s.name);
+    }
+}
+
+TEST_F(Fax, FaxModeDefaultsArePinned)
+{
+    /* The FAXMODE pseudo-tag default installed by each init routine:
+     * Class F (no RTC) for Group 3 (TIFFInitCCITTFax3), no RTC for
+     * Group 4 (TIFFInitCCITTFax4), and no RTC/EOL plus byte or word
+     * alignment for the RLE schemes (TIFFInitCCITTRLE[W]). */
+    struct Mode
+    {
+        uint16_t compression;
+        int faxmode;
+    };
+    const Mode modes[] = {
+        {COMPRESSION_CCITTFAX3, FAXMODE_CLASSF},
+        {COMPRESSION_CCITTFAX4, FAXMODE_NORTC},
+        {COMPRESSION_CCITTRLE,
+         FAXMODE_NORTC | FAXMODE_NOEOL | FAXMODE_BYTEALIGN},
+        {COMPRESSION_CCITTRLEW,
+         FAXMODE_NORTC | FAXMODE_NOEOL | FAXMODE_WORDALIGN},
+    };
+    for (const Mode &m : modes)
+    {
+        SCOPED_TRACE(m.compression);
+        MemoryTiff mem;
+        TIFF *w = mem.open("w");
+        ASSERT_NE(w, nullptr);
+        setFaxFields(w, m.compression, 8, 1, 1);
+        int mode = -1;
+        ASSERT_EQ(TIFFGetField(w, TIFFTAG_FAXMODE, &mode), 1);
+        EXPECT_EQ(mode, m.faxmode);
+        /* The pseudo-tag is settable and reads back. */
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_FAXMODE, FAXMODE_CLASSIC), 1);
+        ASSERT_EQ(TIFFGetField(w, TIFFTAG_FAXMODE, &mode), 1);
+        EXPECT_EQ(mode, FAXMODE_CLASSIC);
+        TIFFClose(w);
+    }
+}
+
+TEST_F(Fax3, FaxFillFuncDefaultIsSet)
+{
+    /* InitCCITTFax3 installs _TIFFFax3fillruns as the default fill
+     * routine; the pseudo-tag reads back non-null. */
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFaxFields(w, COMPRESSION_CCITTFAX3, 8, 1, 1);
+    FaxFillFunc fill = nullptr;
+    ASSERT_EQ(TIFFGetField(w, TIFFTAG_FAXFILLFUNC, &fill), 1);
+    EXPECT_NE(fill, nullptr);
+    TIFFClose(w);
+}
+
+TEST_F(Fax3, Group3OptionsRoundTripThroughFile)
+{
+    constexpr uint32_t kOptions = GROUP3OPT_2DENCODING | GROUP3OPT_FILLBITS;
+    constexpr uint32_t kWidth = 13;
+    constexpr uint32_t kLength = 4;
+    const std::vector<uint8_t> pixels = patternRows(kWidth, kLength);
+    MemoryTiff mem;
+    writeFaxImage(mem, COMPRESSION_CCITTFAX3, kWidth, kLength, kLength, pixels,
+                  kOptions);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    uint32_t options = 0;
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_GROUP3OPTIONS, &options), 1);
+    EXPECT_EQ(options, kOptions);
+    EXPECT_TRUE(capture.errors().empty());
+    TIFFClose(r);
+}
+
+TEST_F(Fax4, Group4OptionsRoundTripThroughFile)
+{
+    /* The only defined GROUP4OPT flag is UNCOMPRESSED, which the codec
+     * does not implement; a zero options word still persists. */
+    constexpr uint32_t kWidth = 13;
+    constexpr uint32_t kLength = 4;
+    const std::vector<uint8_t> pixels = patternRows(kWidth, kLength);
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFaxFields(w, COMPRESSION_CCITTFAX4, kWidth, kLength, kLength);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_GROUP4OPTIONS, 0u), 1);
+    const size_t stride = rowBytes(kWidth);
+    for (uint32_t y = 0; y < kLength; y++)
+        ASSERT_EQ(TIFFWriteScanline(
+                      w, const_cast<uint8_t *>(&pixels[y * stride]), y, 0),
+                  1);
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    uint32_t options = 1;
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_GROUP4OPTIONS, &options), 1);
+    EXPECT_EQ(options, 0u);
+    EXPECT_TRUE(capture.errors().empty());
+    TIFFClose(r);
+}
+
+TEST_F(Fax3, FaxReceivingParameterTagsPersist)
+{
+    /* BADFAXLINES, CLEANFAXDATA and CONSECUTIVEBADFAXLINES are real
+     * directory tags handled by Fax3VSetField/Fax3VGetField. */
+    constexpr uint32_t kWidth = 13;
+    constexpr uint32_t kLength = 4;
+    const std::vector<uint8_t> pixels = patternRows(kWidth, kLength);
+    MemoryTiff mem;
+    TIFF *w = mem.open("w");
+    ASSERT_NE(w, nullptr);
+    setFaxFields(w, COMPRESSION_CCITTFAX3, kWidth, kLength, kLength);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_BADFAXLINES, 7u), 1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_CLEANFAXDATA, CLEANFAXDATA_REGENERATED),
+              1);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_CONSECUTIVEBADFAXLINES, 3u), 1);
+
+    /* Set/get agree before the directory is written. */
+    uint32_t badlines = 0;
+    uint16_t clean = 0;
+    uint32_t badrun = 0;
+    ASSERT_EQ(TIFFGetField(w, TIFFTAG_BADFAXLINES, &badlines), 1);
+    EXPECT_EQ(badlines, 7u);
+    const size_t stride = rowBytes(kWidth);
+    for (uint32_t y = 0; y < kLength; y++)
+        ASSERT_EQ(TIFFWriteScanline(
+                      w, const_cast<uint8_t *>(&pixels[y * stride]), y, 0),
+                  1);
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_BADFAXLINES, &badlines), 1);
+    EXPECT_EQ(badlines, 7u);
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_CLEANFAXDATA, &clean), 1);
+    EXPECT_EQ(clean, CLEANFAXDATA_REGENERATED);
+    ASSERT_EQ(TIFFGetField(r, TIFFTAG_CONSECUTIVEBADFAXLINES, &badrun), 1);
+    EXPECT_EQ(badrun, 3u);
+    EXPECT_TRUE(capture.errors().empty());
+    TIFFClose(r);
+}
+
+TEST_F(Fax3, OneDimensionalRoundTrip)
+{
+    /* Group 3 1D (the default: no GROUP3OPT_2DENCODING). */
+    roundTripPattern(COMPRESSION_CCITTFAX3, 4);
+}
+
+TEST_F(Fax3, TwoDimensionalRoundTrip)
+{
+    /* Group 3 2D, selected through GROUP3OPTIONS. */
+    roundTripPattern(COMPRESSION_CCITTFAX3, 4, GROUP3OPT_2DENCODING);
+}
+
+TEST_F(Fax4, RoundTrip) { roundTripPattern(COMPRESSION_CCITTFAX4, 4); }
+
+TEST_F(FaxRle, RoundTrip) { roundTripPattern(COMPRESSION_CCITTRLE, 4); }
+
+TEST_F(FaxRlew, RoundTripOneRowPerStrip)
+{
+    /* One row per strip only: the RLE/W decoder misaligns rows within
+     * a strip and cannot read the multi-row-per-strip files libtiff
+     * itself writes (#989, pinned below). */
+    roundTripPattern(COMPRESSION_CCITTRLEW, 1);
+}
+
+TEST_F(FaxRlew, MultiRowStripFailsToRoundTrip)
+{
+    /* Pins #989: the encoder and decoder disagree about the word
+     * alignment of rows within a strip, so a multi-row RLE/W strip the
+     * library itself wrote does not read back.  Decoding loses sync
+     * partway in (here: at row 3 of 4), reports a "Bad code word"
+     * error for the misaligned row, leaves it white - and nonetheless
+     * returns the full strip size, as if the decode had succeeded. */
+    constexpr uint32_t kWidth = 13;
+    constexpr uint32_t kLength = 4;
+    const size_t stride = rowBytes(kWidth);
+    const uint8_t mask = lastByteMask(kWidth);
+    const std::vector<uint8_t> pixels = patternRows(kWidth, kLength);
+    MemoryTiff mem;
+    writeFaxImage(mem, COMPRESSION_CCITTRLEW, kWidth, kLength, kLength, pixels);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(stride * kLength, 0);
+    const tmsize_t size = static_cast<tmsize_t>(out.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(
+        isDiag(capture.errors()[0], "Fax3DecodeRLE", {"Bad code word"}));
+    ASSERT_FALSE(capture.warnings().empty());
+    EXPECT_TRUE(
+        isDiag(capture.warnings()[0], "Fax3DecodeRLE", {"Premature EOL"}));
+    /* The rows before the decoder lost sync are intact... */
+    for (uint32_t y = 0; y < kLength - 1; y++)
+    {
+        EXPECT_EQ(out[y * stride], pixels[y * stride]) << "row " << y;
+        EXPECT_EQ(out[y * stride + 1] & mask, pixels[y * stride + 1] & mask)
+            << "row " << y;
+    }
+    /* ...and the misaligned final row came back white, not as written
+     * (#989).  If this row round-trips, #989 has been fixed. */
+    const size_t last = (kLength - 1) * stride;
+    EXPECT_EQ(out[last], 0x00);
+    EXPECT_EQ(out[last + 1] & mask, 0x00);
+    EXPECT_NE(pixels[last], 0x00); /* the written row was not white */
+    TIFFClose(r);
+}
+
+TEST_F(Fax3, DecoderLeavesRowPaddingBitsUntouched)
+{
+    /* The run filler only writes the width's worth of bits in each
+     * row: the padding bits of the final byte keep whatever the
+     * caller's buffer held, so they do not round-trip. */
+    constexpr uint32_t kWidth = 5;              /* 3 padding bits per row */
+    const std::vector<uint8_t> pixels = {0xB0}; /* pixels 1,0,1,1,0 */
+    MemoryTiff mem;
+    writeFaxImage(mem, COMPRESSION_CCITTFAX3, kWidth, 1, 1, pixels);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    uint8_t out = 0xFF;
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, &out, 1), 1);
+    EXPECT_EQ(out, 0xB0 | 0x07); /* pixel bits decoded, padding kept */
+    EXPECT_TRUE(capture.errors().empty());
+    TIFFClose(r);
+}
+
+TEST_F(Fax3, GarbageStripDecodesWithWarningsOnly)
+{
+    /* Random bytes as a Group 3 1D strip.  A fresh handle is used, as
+     * in every corrupt-strip test here: decode results depend on the
+     * handle's accumulated damage counters (#981).
+     *
+     * Surprise: the 1D decoder's row-length recovery absorbs the
+     * garbage completely.  TIFFReadEncodedStrip reports a fully
+     * successful decode of the requested size, and the only trace of
+     * the damage is the warnings: the missing EOL is diagnosed first,
+     * then a per-row length mismatch. */
+    constexpr uint32_t kWidth = 31;
+    constexpr uint32_t kLength = 2;
+    const std::vector<uint8_t> garbage = {0xC5, 0x3A, 0x96, 0x5F, 0xE2, 0x1B,
+                                          0x77, 0x04, 0xD9, 0x6E, 0x31, 0x88};
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTFAX3, garbage, kWidth, kLength, kLength);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
+    const tmsize_t size = static_cast<tmsize_t>(out.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
+    EXPECT_TRUE(capture.errors().empty());
+    ASSERT_GE(capture.warnings().size(), 2u);
+    EXPECT_TRUE(isDiag(capture.warnings()[0], "Fax3Decode1D", {"without EOL"}));
+    EXPECT_TRUE(isDiag(capture.warnings()[1], "Fax3Decode1D",
+                       {"Line length mismatch"}));
+    TIFFClose(r);
+}
+
+TEST_F(Fax4, TruncatedStripReportsFullDecode)
+{
+    /* Pins #1012: once at least one row of a G4 strip has been
+     * decoded, Fax4Decode reports a truncated strip as fully decoded.
+     * TIFFReadEncodedStrip returns the full requested size, only
+     * warnings are emitted, and the rows after the truncation point
+     * are zero-filled rather than flagged as missing. */
+    constexpr uint32_t kWidth = 31;
+    constexpr uint32_t kLength = 6;
+    const size_t stride = rowBytes(kWidth);
+    const std::vector<uint8_t> pixels = patternRows(kWidth, kLength);
+    MemoryTiff mem;
+    writeFaxImage(mem, COMPRESSION_CCITTFAX4, kWidth, kLength, kLength, pixels);
+    std::vector<uint8_t> wire = rawStripBytes(mem, 0);
+    ASSERT_GT(wire.size(), 4u);
+    wire.resize(wire.size() / 2); /* truncate mid-strip */
+
+    MemoryTiff cut;
+    buildFaxFile(cut, COMPRESSION_CCITTFAX4, wire, kWidth, kLength, kLength);
+    ErrorCapture capture;
+    TIFF *r = cut.open("r", capture.options()); /* fresh handle (#981) */
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(stride * kLength, 0xAA);
+    const tmsize_t size = static_cast<tmsize_t>(out.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
+    EXPECT_TRUE(capture.errors().empty());
+    ASSERT_FALSE(capture.warnings().empty());
+    EXPECT_TRUE(isDiag(capture.warnings()[0], "Fax4Decode", {"Premature EOF"}));
+    /* The rows decoded before the truncation are intact... */
+    const uint8_t mask = lastByteMask(kWidth);
+    EXPECT_EQ(out[0], pixels[0]);
+    EXPECT_EQ(out[stride - 1] & mask, pixels[stride - 1] & mask);
+    /* ...and the final row was never decoded and is zero-filled. */
+    for (size_t i = stride * (kLength - 1); i < out.size(); i++)
+        EXPECT_EQ(out[i], 0) << "byte " << i;
+    TIFFClose(r);
+}
+
+TEST_F(Fax3, EmptyStripFailsAndOneByteStripDecodesWhite)
+{
+    constexpr uint32_t kWidth = 13;
+    const tmsize_t size = static_cast<tmsize_t>(rowBytes(kWidth));
+
+    {
+        /* A zero-length strip is rejected before the codec runs. */
+        MemoryTiff mem;
+        buildFaxFile(mem, COMPRESSION_CCITTFAX3, {}, kWidth, 1, 1);
+        ErrorCapture capture;
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(static_cast<size_t>(size), 0xAA);
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), -1);
+        ASSERT_FALSE(capture.errors().empty());
+        EXPECT_TRUE(isDiag(capture.errors()[0], "TIFFFillStrip",
+                           {"Invalid strip byte count"}));
+        TIFFClose(r);
+    }
+
+    {
+        /* Surprise: a single zero byte is not an error.  The decoder
+         * gives up hunting for the first EOL, retries in the
+         * no-EOL mode, decodes an all-white row from the zero-length
+         * run it finds, and reports a fully successful read; the
+         * truncation surfaces only as warnings. */
+        MemoryTiff mem;
+        buildFaxFile(mem, COMPRESSION_CCITTFAX3, {0x00}, kWidth, 1, 1);
+        ErrorCapture capture;
+        TIFF *r = mem.open("r", capture.options()); /* fresh handle (#981) */
+        ASSERT_NE(r, nullptr);
+        std::vector<uint8_t> out(static_cast<size_t>(size), 0xAA);
+        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
+        EXPECT_EQ(out[0], 0x00); /* all-white row */
+        EXPECT_EQ(out[1] & lastByteMask(kWidth), 0x00);
+        EXPECT_TRUE(capture.errors().empty());
+        ASSERT_GE(capture.warnings().size(), 2u);
+        EXPECT_TRUE(
+            isDiag(capture.warnings()[0], "Fax3Decode1D", {"without EOL"}));
+        EXPECT_TRUE(
+            isDiag(capture.warnings()[1], "Fax3Decode1D", {"Premature EOL"}));
+        TIFFClose(r);
+    }
+}
+
+TEST_F(Fax3, WriteFaultFailsEncodedStrip)
+{
+    constexpr uint32_t kWidth = 64;
+    constexpr uint32_t kLength = 2;
+    const std::vector<uint8_t> pixels = patternRows(kWidth, kLength);
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFaxFields(w, COMPRESSION_CCITTFAX3, kWidth, kLength, kLength);
+
+    mem.failWritesAfter(0);
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_FALSE(capture.errors().empty());
+
+    mem.resetFaults();
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, const_cast<uint8_t *>(pixels.data()),
+                                    static_cast<tmsize_t>(pixels.size())),
+              static_cast<tmsize_t>(pixels.size()));
+    TIFFClose(w);
+
+    expectImage(mem, kWidth, kLength, pixels);
+}
