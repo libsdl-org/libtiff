@@ -2026,8 +2026,8 @@ static int TIFFWriteDirectoryTagShort(TIFF *tif, uint32_t *ndir,
  * @param[in] count Number of elements in value.
  * @param[in,out] value Array of count uint16_t values; byte-swapped in place by
  * the emission pass when TIFF_SWAB is set.
- * @return One on success; zero if count exceeds UINT32_MAX/2 (no diagnostic),
- * or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/2 (reported as an
+ * error), or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagShortArray(TIFF *tif, uint32_t *ndir,
                                            TIFFDirEntry *dir, uint16_t tag,
@@ -2112,8 +2112,8 @@ static int TIFFWriteDirectoryTagShortPerSample(TIFF *tif, uint32_t *ndir,
  * @param[in] count Number of elements in value.
  * @param[in,out] value Array of count int16_t values; byte-swapped in place by
  * the emission pass when TIFF_SWAB is set.
- * @return One on success; zero if count exceeds UINT32_MAX/2 (no diagnostic),
- * or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/2 (reported as an
+ * error), or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagSshortArray(TIFF *tif, uint32_t *ndir,
                                             TIFFDirEntry *dir, uint16_t tag,
@@ -2434,8 +2434,8 @@ static int TIFFWriteDirectoryTagRational(TIFF *tif, uint32_t *ndir,
  * @param[in] tag Tag number; must not already be present in dir.
  * @param[in] count Number of elements in value.
  * @param[in] value Array of count float values; not modified.
- * @return One on success; zero if count exceeds UINT32_MAX/8 (no diagnostic),
- * on allocation failure, or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/8 (reported as an
+ * error), on allocation failure, or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagRationalArray(TIFF *tif, uint32_t *ndir,
                                               TIFFDirEntry *dir, uint16_t tag,
@@ -2468,8 +2468,8 @@ static int TIFFWriteDirectoryTagRationalArray(TIFF *tif, uint32_t *ndir,
  * @param[in] tag Tag number; must not already be present in dir.
  * @param[in] count Number of elements in value.
  * @param[in] value Array of count float values; not modified.
- * @return One on success; zero if count exceeds UINT32_MAX/8 (no diagnostic),
- * on allocation failure, or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/8 (reported as an
+ * error), on allocation failure, or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagSrationalArray(TIFF *tif, uint32_t *ndir,
                                                TIFFDirEntry *dir, uint16_t tag,
@@ -2503,8 +2503,8 @@ static int TIFFWriteDirectoryTagSrationalArray(TIFF *tif, uint32_t *ndir,
  * @param[in] tag Tag number; must not already be present in dir.
  * @param[in] count Number of elements in value.
  * @param[in] value Array of count double values; not modified.
- * @return One on success; zero if count exceeds UINT32_MAX/8 (no diagnostic),
- * on allocation failure, or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/8 (reported as an
+ * error), on allocation failure, or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagRationalDoubleArray(TIFF *tif, uint32_t *ndir,
                                                     TIFFDirEntry *dir,
@@ -2539,8 +2539,8 @@ static int TIFFWriteDirectoryTagRationalDoubleArray(TIFF *tif, uint32_t *ndir,
  * @param[in] tag Tag number; must not already be present in dir.
  * @param[in] count Number of elements in value.
  * @param[in] value Array of count double values; not modified.
- * @return One on success; zero if count exceeds UINT32_MAX/8 (no diagnostic),
- * on allocation failure, or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/8 (reported as an
+ * error), on allocation failure, or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagSrationalDoubleArray(TIFF *tif, uint32_t *ndir,
                                                      TIFFDirEntry *dir,
@@ -3537,8 +3537,8 @@ static int TIFFWriteDirectoryTagCheckedShort(TIFF *tif, uint32_t *ndir,
  * @param[in,out] value Array of count uint16_t values; byte-swapped in place by
  * the emission pass when TIFF_SWAB is set. Not accessed by the sizing pass. May
  * be NULL for sizing, as TIFFWriteDirectoryTagShortPerSample() passes.
- * @return One on success; zero if count exceeds UINT32_MAX/2 (no diagnostic),
- * or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/2 (reported as an
+ * error), or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagCheckedShortArray(TIFF *tif, uint32_t *ndir,
                                                   TIFFDirEntry *dir,
@@ -3586,8 +3586,8 @@ static int TIFFWriteDirectoryTagCheckedShortArray(TIFF *tif, uint32_t *ndir,
  * @param[in] count Number of elements in value.
  * @param[in,out] value Array of count int16_t values; byte-swapped in place by
  * the emission pass when TIFF_SWAB is set. Not accessed by the sizing pass.
- * @return One on success; zero if count exceeds UINT32_MAX/2 (no diagnostic),
- * or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/2 (reported as an
+ * error), or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagCheckedSshortArray(TIFF *tif, uint32_t *ndir,
                                                    TIFFDirEntry *dir,
@@ -3916,8 +3916,8 @@ static int TIFFWriteDirectoryTagCheckedRational(TIFF *tif, uint32_t *ndir,
  * @param[in] count Number of elements in value.
  * @param[in] value Array of count float values; not modified. Not accessed by
  * the sizing pass.
- * @return One on success; zero if count exceeds UINT32_MAX/8 (no diagnostic),
- * on allocation failure, or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/8 (reported as an
+ * error), on allocation failure, or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagCheckedRationalArray(TIFF *tif, uint32_t *ndir,
                                                      TIFFDirEntry *dir,
@@ -3986,8 +3986,8 @@ static int TIFFWriteDirectoryTagCheckedRationalArray(TIFF *tif, uint32_t *ndir,
  * @param[in] count Number of elements in value.
  * @param[in] value Array of count float values; not modified. Not accessed by
  * the sizing pass.
- * @return One on success; zero if count exceeds UINT32_MAX/8 (no diagnostic),
- * on allocation failure, or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/8 (reported as an
+ * error), on allocation failure, or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagCheckedSrationalArray(TIFF *tif, uint32_t *ndir,
                                                       TIFFDirEntry *dir,
@@ -4057,8 +4057,8 @@ static int TIFFWriteDirectoryTagCheckedSrationalArray(TIFF *tif, uint32_t *ndir,
  * @param[in] count Number of elements in value.
  * @param[in] value Array of count double values; not modified. Not accessed by
  * the sizing pass.
- * @return One on success; zero if count exceeds UINT32_MAX/8 (no diagnostic),
- * on allocation failure, or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/8 (reported as an
+ * error), on allocation failure, or on a size or I/O error during emission.
  */
 static int
 TIFFWriteDirectoryTagCheckedRationalDoubleArray(TIFF *tif, uint32_t *ndir,
@@ -4127,8 +4127,8 @@ TIFFWriteDirectoryTagCheckedRationalDoubleArray(TIFF *tif, uint32_t *ndir,
  * @param[in] count Number of elements in value.
  * @param[in] value Array of count double values; not modified. Not accessed by
  * the sizing pass.
- * @return One on success; zero if count exceeds UINT32_MAX/8 (no diagnostic),
- * on allocation failure, or on a size or I/O error during emission.
+ * @return One on success; zero if count exceeds UINT32_MAX/8 (reported as an
+ * error), on allocation failure, or on a size or I/O error during emission.
  */
 static int TIFFWriteDirectoryTagCheckedSrationalDoubleArray(
     TIFF *tif, uint32_t *ndir, TIFFDirEntry *dir, uint16_t tag, uint32_t count,

@@ -66,6 +66,10 @@ set(DOXYGEN_EXPAND_AS_DEFINED LOGLUV_PUBLIC SIZEOF_SIZE_T SIZEOF_WORDTYPE
     DECLAREContigPutFunc DECLARESepPutFunc EMSG_BUF_SIZE)
 set(DOXYGEN_PREDEFINED "TIFF_ATTRIBUTE(x)=" "TIFF_GCC_DEPRECATED="
     "TIFF_MSC_DEPRECATED=" "TIFF_COUNTED_BY_OR_NULL(n)="
+    # Allocation attributes would otherwise split declarations from their
+    # definitions.
+    "TIFF_ATTRIBUTE_MALLOC=" "TIFF_ATTRIBUTE_ALLOC_SIZE(n)="
+    "TIFF_ATTRIBUTE_ALLOC_SIZE2(n,m)=" "TIFF_ATTRIBUTE_DEALLOC(f,n)="
     # Include optional JBIG source contracts even without the dependency.
     "JBIG_SUPPORT=1"
     # Expose the IJG 9d compatibility helper independently of host headers.

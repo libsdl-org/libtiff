@@ -116,7 +116,8 @@ in a getter and invalidate borrowed array pointers. Failure behaviour matters:
 
 Short strile arrays can be padded with zero up to the expected logical count.
 The default expansion limit is one million elements and can be changed by
-`LIBTIFF_STRILE_ARRAY_MAX_RESIZE_COUNT`, parsed through atoi; this is an
+`LIBTIFF_STRILE_ARRAY_MAX_RESIZE_COUNT`, a decimal value; malformed or
+out-of-range values keep the default. This is an
 implementation recovery control, not a comprehensive resource quota. Additional
 size/file-extent checks apply. The lazy page helper accepts nonconforming
 SLONG8 storage by casting signed values to uint64_t, without the nonnegative

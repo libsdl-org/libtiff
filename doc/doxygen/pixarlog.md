@@ -12,7 +12,8 @@ so serialise table initialisation and float encoding across handles.
 The codec performs its own prediction and byte-order handling. Output format
 controls change directory depth/sample format and recompute cached sizes,
 without propagating every nested setter status. On close, initialised state
-changes advertised metadata to unsigned eight-bit samples. Input and on-disk
+changes advertised metadata to unsigned eight-bit samples, dropping ColorMap,
+TransferFunction and SMin/SMaxSampleValue when the depth changes. Input and on-disk
 representation are therefore distinct.
 
 Decode supports several output conversions; encode implements only float,

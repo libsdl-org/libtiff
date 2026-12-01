@@ -264,9 +264,9 @@ static int GetLercDataType(TIFF *tif)
  * Computes tile/truncated-strip dimensions and row-interleaved sample
  * bytes, resets staging offset and reserves margin for secondary
  * compression. Rejects an uncompressed size above UINT_MAX before narrowing
- * it. Requires all intermediate uint64_t products/sums, mask uint32_t
- * products and dependency size casts to be representable; these checks are
- * not comprehensive overflow validation.
+ * it. Mask-size products are checked and an overflow is diagnosed. Requires
+ * the intermediate uint64_t products/sums and dependency size casts to be
+ * representable; these checks are not comprehensive overflow validation.
  * Replaces owned uncompressed storage when growing and optionally grows
  * masks for alpha/NaN/per-band validity. Failure can release prior sample
  * storage and leave capacities/state changed, with the old mask allocation
@@ -414,9 +414,10 @@ static int SetupBuffers(TIFF *tif, LERCState *sp, const char *module)
  * dimensions, bands, size and masks, warning on unexpected version. Decodes
  * samples, expands binary alpha masks or restores invalid floating samples
  * as NaNs; supported multi-band mask layouts depend on LERC version.
- * Requires valid representable geometry/counts and raw extents within
- * dependency unsigned sizes. Buffers/dependency state can change on failure
- * and staged data must not be used after failure. Allocations remain
+ * Pixel-count and multiband byte-count products are checked and an overflow
+ * is diagnosed. Requires valid representable geometry/counts and raw extents
+ * within dependency unsigned sizes. Buffers/dependency state can change on
+ * failure and staged data must not be used after failure. Allocations remain
  * codec-owned until replacement/cleanup. Does not copy caller output,
  * consume it, or transfer ownership; dependency/validation errors diagnose.
  * Failure to allocate the compressed or multiband staging buffer returns
@@ -1074,9 +1075,10 @@ static int LERCEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * @ingroup libtiff_private_lerc
  *
  * Requires exact staged byte count, valid scalar/geometry arithmetic and
- * suitable masks. Compacts binary unassociated alpha into validity masks or
- * detects floating NaNs; per-band NaN masks require supported LERC
- * versions. Can allocate multiband/compressed storage, mutate staging,
+ * suitable masks; pixel-count and multiband byte-count products are checked
+ * and an overflow is diagnosed. Compacts binary unassociated alpha into
+ * validity masks or detects floating NaNs; per-band NaN masks require supported
+ * LERC versions. Can allocate multiband/compressed storage, mutate staging,
  * encode the selected version/error tolerance, then optionally compress
  * with Deflate/ZSTD. Temporarily replaces tif_rawdata and tif_rawdatasize
  * with the codec buffer and its size during flush and restores both

@@ -25,7 +25,8 @@ representable, sufficiently large allocation remain caller preconditions.
 
 Default getters clip the visible rectangle to the image after row/column
 offsets and place it at the requested raster corner. Excess raster area is
-unchanged. Packed sub-byte column offsets must align to a byte boundary.
+unchanged. Packed sub-byte column offsets must align to a byte boundary, and
+contiguous subsampled YCbCr column offsets to the horizontal subsampling.
 Strip wrappers require the first row of a strip and return only actual rows
 for the last strip. Tile wrappers require the upper-left tile coordinate;
 edge tiles occupy a complete tile allocation with zero padding. Padding fixup

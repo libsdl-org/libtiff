@@ -2919,19 +2919,21 @@ extern "C"
      *
      * An existing *buf delegates to the normal decoder. A NULL slot first loads
      * raw data and applies selected compression-ratio/size sanity checks, then
-     * allocates zeroed matching Ext storage. On success the caller owns it and
-     * must use _TIFFfreeExt(tif,...); keep the matching handle/accounting
-     * context alive. Later decode failure retains that allocation and partial
-     * output in *buf for the caller to release. The separate allocation-size
-     * and decode-size parameters are caller-established invariants, not an
-     * automatic capacity check. Tile coordinate wrapper checks coordinates
-     * before delegating. May allocate or replace handle-owned raw/strile
-     * buffers, load deferred metadata, seek/read/write client I/O, and invoke
-     * codec/tag/diagnostic callbacks. No handle or caller-buffer ownership
-     * transfers. Failure is not transactional: buffers, codec progress,
-     * indices, flags, metadata, file position, or file bytes can already have
-     * changed; disregard partial decoded output unless a codec explicitly
-     * documents otherwise. No errno, rollback, or durability guarantee. See
+     * allocates zeroed matching Ext storage. An uncompressed tile must have
+     * a recorded byte count equal to the tile size. On success the caller owns
+     * it and must use _TIFFfreeExt(tif,...); keep the matching
+     * handle/accounting context alive. Later decode failure retains that
+     * allocation and partial output in *buf for the caller to release. The
+     * separate allocation-size and decode-size parameters are
+     * caller-established invariants, not an automatic capacity check. Tile
+     * coordinate wrapper checks coordinates before delegating. May allocate or
+     * replace handle-owned raw/strile buffers, load deferred metadata,
+     * seek/read/write client I/O, and invoke codec/tag/diagnostic callbacks. No
+     * handle or caller-buffer ownership transfers. Failure is not
+     * transactional: buffers, codec progress, indices, flags, metadata, file
+     * position, or file bytes can already have changed; disregard partial
+     * decoded output unless a codec explicitly documents otherwise. No errno,
+     * rollback, or durability guarantee. See
      * @ref image_transfers.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry

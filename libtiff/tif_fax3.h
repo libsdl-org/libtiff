@@ -92,6 +92,8 @@ extern "C"
      * Requires nonoverlapping valid row/run storage and representable run
      * arithmetic. Appends a zero run for odd count, clips overlong runs in
      * place, clears white bits and sets black bits using aligned bulk stores.
+     * A trailing partial byte is zeroed first, so its padding bits beyond
+     * lastx are always zero.
      * Asserts final row width; does not validate every allocation bound. No
      * allocation, I/O, diagnostics, retained pointers or ownership transfer.
      *

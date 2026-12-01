@@ -2297,9 +2297,10 @@ static tmsize_t multiply_ms(TIFF *tif, const char *module, tmsize_t m1,
  * Requires PHOTOMETRIC_LOGL and fresh/released translation storage.
  * Validates one sample, infers format if needed, sets pixel_size and
  * chooses tile or bounded-strip pixel capacity. Checked multiplication
- * guards allocation extent; Ext allocation becomes codec-owned. Failure
- * diagnoses after cached state can change. Repeated success can overwrite
- * an unreleased tbuf. No payload I/O or caller ownership transfer.
+ * guards allocation extent and reports an overflow once; Ext allocation becomes
+ * codec-owned. Failure diagnoses after cached state can change. Repeated
+ * success can overwrite an unreleased tbuf. No payload I/O or caller ownership
+ * transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -2434,9 +2435,10 @@ static int LogLuvGuessDataFmt(TIFFDirectory *td)
  *
  * Requires PHOTOMETRIC_LOGLUV, contiguous layout and fresh/released
  * translation storage. Infers supported XYZ/Luv48/raw/RGB format, caches
- * pixel bytes and allocates checked tile/bounded-strip uint32_t staging.
- * Failure diagnoses after state can change; repeated setup can overwrite
- * unreleased storage. No payload I/O or caller ownership transfer.
+ * pixel bytes and allocates checked tile/bounded-strip uint32_t staging; an
+ * extent overflow is reported once. Failure diagnoses after state can change;
+ * repeated setup can overwrite unreleased storage. No payload I/O or caller
+ * ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.

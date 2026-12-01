@@ -18,7 +18,8 @@ Void-style wrappers report one when the dependency call returns without a
 fatal jump and discard any dependency Boolean result. Row wrappers preserve
 counts and use minus one for trapped errors; header/finish queries have their
 own status conventions. Progress monitoring uses a default scan limit of 100
-and an unvalidated atoi environment override.
+and a decimal environment override; malformed or out-of-range values keep
+the default.
 
 Raw managers borrow handle buffers. Input exhaustion can warn and substitute
 a synthetic EOI rather than reading more client bytes. Table output replaces

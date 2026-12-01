@@ -1141,10 +1141,10 @@ static int PixarLogFixupTags(TIFF *tif)
  * swapping, derives positive sample stride, sizes tile/strip staging with
  * an extra stride through checked size helpers, allocates Ext storage,
  * guesses user format if needed and calls inflateInit. Detected
- * format/dependency errors diagnose; some extent/allocation rejections have
- * no explicit diagnostic. Failure can change postdecode/stride and releases
- * staging on specified format/dependency paths; no rollback or caller
- * ownership transfer.
+ * format/dependency errors and extent multiplication overflow diagnose; an
+ * add overflow and ordinary allocation failure have no explicit diagnostic.
+ * Failure can change postdecode/stride and releases staging on specified
+ * format/dependency paths; no rollback or caller ownership transfer.
  *
  * @param[in,out] tif Non-NULL live PixarLog handle with valid
  * state/geometry; serialise handle operations.
@@ -2164,7 +2164,11 @@ static int PixarLogPostEncode(TIFF *tif)
  * @ingroup libtiff_private_pixarlog
  *
  * When PLSTATE_INIT is set, directly changes BitsPerSample to eight and
- * SampleFormat to unsigned before lifecycle directory writing. This changes
+ * SampleFormat to unsigned before lifecycle directory writing. If
+ * BitsPerSample was not already eight, first releases and clears ColorMap
+ * and TransferFunction (sized by 1<<BitsPerSample) and SMinSampleValue and
+ * SMaxSampleValue (no longer describing the stored samples), so they are not
+ * written. This changes
  * the advertised format regardless of application input representation.
  * Does not free state, emit/flush payload, close the handle or return
  * status; no ownership transfer.

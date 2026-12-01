@@ -19,8 +19,8 @@ valid follows from a recovery status.
 
 Run-fill callbacks borrow row/run storage synchronously and can mutate runs.
 Only a callback explicitly supporting it can accept NULL output. Default
-filling emits MSB-first white-zero/black-one rows, clips runs and asserts the
-final width. State-machine macros can update caller locals, branch to caller
+filling emits MSB-first white-zero/black-one rows with zero padding bits in a
+trailing partial byte, clips runs and asserts the final width. State-machine macros can update caller locals, branch to caller
 labels, diagnose or return from the enclosing decoder; they are not ordinary
 functions with independent error state.
 

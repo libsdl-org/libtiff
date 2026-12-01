@@ -1030,10 +1030,11 @@ static int TIFFjpeg_has_multiple_scans(JPEGState *sp)
  * sp->exit_jmpbuf. A fatal libjpeg error is reported by TIFFjpeg_error_exit(),
  * which aborts the libjpeg object and longjmps back here; work done before the
  * error (allocations, buffer and manager state, I/O) is not rolled back.
- * Installs a scan-count progress guard defaulting to 100, overridden with atoi
- * of LIBTIFF_JPEG_MAX_ALLOWED_SCAN_NUMBER; the override is not separately
- * validated. TIFFjpeg_progress_monitor() also reports an error and longjmps
- * here once the scan limit is reached.
+ * Installs a scan-count progress guard defaulting to 100, overridden by a
+ * decimal LIBTIFF_JPEG_MAX_ALLOWED_SCAN_NUMBER of at most INT_MAX; a
+ * malformed or out-of-range value keeps the default.
+ * TIFFjpeg_progress_monitor() also reports an error and longjmps here once the
+ * scan limit is reached.
  *
  * @param[in,out] sp Borrowed live JPEGState with cinfo at offset zero,
  * valid dependency mode and saved handle context.

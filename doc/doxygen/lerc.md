@@ -6,9 +6,10 @@ The @ref libtiff_private_lerc group covers complete frame preparation, staging,
 scalar-type mapping, dependency transfers, variadic tags and state ownership.
 Buffers use Ext allocation; optional libdeflate objects use dependency frees.
 Supported input includes signed/unsigned 8/16/32-bit integers and IEEE
-32/64-bit floating samples. Geometry products, mask products and dependency
-size conversions must remain representable; a final allocation check alone
-does not establish every intermediate arithmetic precondition.
+32/64-bit floating samples. Pixel, mask and multiband byte-count products are
+checked and diagnosed on overflow. Other geometry products and dependency size
+conversions must remain representable; a final allocation check alone does not
+establish every intermediate arithmetic precondition.
 
 Predecode decompresses the full strile into owned staging before byte-copy
 callbacks serve the caller. Masks reconstruct binary alpha or invalid floating

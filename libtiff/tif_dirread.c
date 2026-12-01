@@ -9599,7 +9599,8 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
  * Reads at most nstrips values into newly owned host-order uint64_t
  * storage; excess entries are ignored. A short array warns and is zero-padded
  * to nstrips when nstrips is within LIBTIFF_STRILE_ARRAY_MAX_RESIZE_COUNT
- * (default one million, parsed through atoi); otherwise an error is reported
+ * (default one million; a malformed or out-of-range value keeps the
+ * default); otherwise an error is reported
  * and zero is returned. A padded array larger than 100 MiB that also exceeds
  * the file size is refused with a warning and zero is returned. Does not free
  * prior *lpp; provide an empty slot. On failure frees new temporary data;

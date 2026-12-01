@@ -1043,13 +1043,13 @@ static int checkColOffsetByteAligned(TIFFRGBAImage *img, const char *module,
  * within a tile is computed in whole subsampling blocks
  * (horizontal*vertical luma samples plus two chroma samples per block), so
  * cropped or offset reads stay within the decoded tile; zero subsampling is
- * diagnosed and rejected. Temporary storage is released on normal completion
- * and read-error exits; early arithmetic rejection paths need not undo prior
- * state. Requires selected
- * callbacks and valid positive raster geometry. stoponerr zero can continue
- * after failed reads when storage exists, using partial or retained bytes.
- * Reader/codec state, raster and file position can change before failure;
- * no rollback or output ownership transfer.
+ * diagnosed and rejected, as is a column offset that is not a multiple of
+ * the horizontal subsampling. Temporary storage is released on normal
+ * completion and read-error exits; early arithmetic rejection paths need not
+ * undo prior state. Requires selected callbacks and valid positive raster
+ * geometry. stoponerr zero can continue after failed reads when storage exists,
+ * using partial or retained bytes. Reader/codec state, raster and file position
+ * can change before failure; no rollback or output ownership transfer.
  *
  * @param[in,out] img Non-NULL caller-owned RGBA state; its borrowed handle
  * must remain live.
@@ -1515,13 +1515,16 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
  * YCbCr subsampling is diagnosed and rejected. For subsampled YCbCr data that
  * the codec does not upsample, the read offset within a strip is computed in
  * whole subsampling blocks, so cropped or offset reads stay within the
- * decoded strip. Temporary storage is released
- * on normal completion and read-error exits, but the per-strip integer-overflow
- * rejection returns without releasing a buffer allocated in an earlier
- * iteration (it leaks). Requires selected callbacks and valid positive raster
- * geometry. stoponerr zero can continue after failed reads when storage exists,
- * using partial or retained bytes. Reader/codec state, raster and file position
- * can change before failure; no rollback or output ownership transfer.
+ * decoded strip; a column offset that is not a multiple of the horizontal
+ * subsampling is diagnosed and rejected. Each strip read requests
+ * TIFFVStripSize() of the rows needed, which accounts for subsampled
+ * YCbCr packing. Temporary storage is released on normal completion and
+ * read-error exits, but rejection of an invalid per-strip read size returns
+ * without releasing a buffer allocated in an earlier iteration (it leaks).
+ * Requires selected callbacks and valid positive raster geometry. stoponerr
+ * zero can continue after failed reads when storage exists, using partial or
+ * retained bytes. Reader/codec state, raster and file position can change
+ * before failure; no rollback or output ownership transfer.
  *
  * @param[in,out] img Non-NULL caller-owned RGBA state; its borrowed handle
  * must remain live.
