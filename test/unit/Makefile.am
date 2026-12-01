@@ -36,10 +36,10 @@ check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_
 	unit_get_set_field unit_field_info unit_custom_tags unit_query unit_size \
 	unit_scanline_io unit_strip_io unit_tile_io unit_directory \
 	unit_custom_directory unit_rgba unit_color unit_codec unit_codec_dumpmode \
-	unit_codec_fax unit_codec_luv unit_codec_lzma unit_codec_lzw \
-	unit_codec_next unit_codec_packbits unit_codec_pixarlog \
-	unit_codec_predict unit_codec_thunder unit_codec_webp \
-	unit_codec_zip unit_codec_zstd unit_memory
+	unit_codec_fax unit_codec_jpeg unit_codec_luv unit_codec_lzma \
+	unit_codec_lzw unit_codec_next unit_codec_packbits \
+	unit_codec_pixarlog unit_codec_predict unit_codec_thunder \
+	unit_codec_webp unit_codec_zip unit_codec_zstd unit_memory
 
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
@@ -162,6 +162,10 @@ unit_codec_dumpmode_LDADD = libtifftestsupport.la \
 
 unit_codec_fax_SOURCES = test_codec_fax.cpp
 unit_codec_fax_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_codec_jpeg_SOURCES = test_codec_jpeg.cpp
+unit_codec_jpeg_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_codec_luv_SOURCES = test_codec_luv.cpp
