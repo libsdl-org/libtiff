@@ -412,7 +412,7 @@ static int TIFFjpeg_start_decompress(JPEGState *sp)
     sz_max_allowed_scan_number = getenv("LIBTIFF_JPEG_MAX_ALLOWED_SCAN_NUMBER");
     if (sz_max_allowed_scan_number)
         sp->otherSettings.max_allowed_scan_number =
-            atoi(sz_max_allowed_scan_number);
+            (int)_TIFFParseUInt32(sz_max_allowed_scan_number, 100, INT_MAX);
 
     return CALLVJPEG(sp, jpeg_start_decompress(&sp->cinfo.d));
 }

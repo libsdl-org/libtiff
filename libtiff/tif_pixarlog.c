@@ -801,9 +801,10 @@ static int PixarLogGuessDataFmt(TIFFDirectory *td)
     return guess;
 }
 
-static tmsize_t multiply_ms(tmsize_t m1, tmsize_t m2)
+static tmsize_t multiply_ms(TIFF *tif, const char *module, tmsize_t m1,
+                            tmsize_t m2)
 {
-    return _TIFFMultiplySSize(NULL, m1, m2, NULL);
+    return _TIFFMultiplySSize(tif, m1, m2, module);
 }
 
 static tmsize_t add_ms(tmsize_t m1, tmsize_t m2)
@@ -862,9 +863,14 @@ static int PixarLogSetupDecode(TIFF *tif)
     sp->stride =
         (td->td_planarconfig == PLANARCONFIG_CONTIG ? td->td_samplesperpixel
                                                     : 1);
-    tbuf_size = multiply_ms(
-        multiply_ms(multiply_ms(sp->stride, segment_width), segment_height),
-        sizeof(uint16_t));
+    /* multiply_ms() reports its own failures. Stop at the first one rather
+     * than pass its zero result on to be reported again. */
+    tbuf_size = multiply_ms(tif, module, sp->stride, segment_width);
+    if (tbuf_size != 0)
+        tbuf_size = multiply_ms(tif, module, tbuf_size, segment_height);
+    if (tbuf_size != 0)
+        tbuf_size =
+            multiply_ms(tif, module, tbuf_size, (tmsize_t)sizeof(uint16_t));
     /* add one more stride in case input ends mid-stride */
     tbuf_size =
         add_ms(tbuf_size, (tmsize_t)(sizeof(uint16_t) * (size_t)sp->stride));
@@ -1668,20 +1674,17 @@ static void PixarLogClose(TIFF *tif)
 
     if (sp->state & PLSTATE_INIT)
     {
-        /* We test the state to avoid an issue such as in
-         * http://bugzilla.maptools.org/show_bug.cgi?id=2604
-         * The directory writer emits ColorMap and TransferFunction with
-         * the counts recorded when they were set, which follow the
-         * application's BitsPerSample.  Once we force BitsPerSample to 8,
-         * those counts no longer match it and the tags would be written
-         * with the wrong size, so cancel them.  We must use direct
-         * assignment here (not TIFFSetField) because OkToChangeTag()
-         * blocks BitsPerSample changes after TIFF_BEENWRITING is set.
-         * See LogLuvClose for the same class of issue.
-         */
-        if (td->td_bitspersample != 8 &&
-            (TIFFFieldSet(tif, FIELD_COLORMAP) ||
-             TIFFFieldSet(tif, FIELD_TRANSFERFUNCTION)))
+        /* Invalidate BPS-dependent tags before changing BitsPerSample.
+         * ColorMap and TransferFunction have 1<<BPS entries per plane;
+         * increasing BPS to 8 causes an OOB read in the directory writer
+         * (see bugzilla 2604).  SMin/SMaxSampleValue are double arrays
+         * sized by SamplesPerPixel, not BPS, but are invalidated because
+         * the codec also forces SampleFormat to UINT and stores 8-bit
+         * data, so the old extrema no longer describe the samples.
+         * We cannot use TIFFSetField() here because OkToChangeTag()
+         * blocks BPS changes after TIFF_BEENWRITING.
+         * See LogLuvClose for the same class of issue. */
+        if (td->td_bitspersample != 8)
         {
             for (int i = 0; i < 3; i++)
             {
@@ -1695,6 +1698,12 @@ static void PixarLogClose(TIFF *tif)
             td->td_transferfunction_count = 0;
             TIFFClrFieldBit(tif, FIELD_COLORMAP);
             TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);
+            _TIFFfreeExt(tif, td->td_sminsamplevalue);
+            td->td_sminsamplevalue = NULL;
+            TIFFClrFieldBit(tif, FIELD_SMINSAMPLEVALUE);
+            _TIFFfreeExt(tif, td->td_smaxsamplevalue);
+            td->td_smaxsamplevalue = NULL;
+            TIFFClrFieldBit(tif, FIELD_SMAXSAMPLEVALUE);
         }
         td->td_bitspersample = 8;
         td->td_sampleformat = SAMPLEFORMAT_UINT;

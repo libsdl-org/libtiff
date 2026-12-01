@@ -244,6 +244,12 @@ if(NOT BUILD_SHARED_LIBS)
   set_target_properties(test_overflow_ext PROPERTIES LINKER_LANGUAGE CXX)
   target_link_libraries(test_overflow_ext PRIVATE tiff tiff_port)
   list(APPEND simple_tests test_overflow_ext)
+
+  add_executable(test_parse_uint32 ../placeholder.h)
+  target_sources(test_parse_uint32 PRIVATE test_parse_uint32.c)
+  set_target_properties(test_parse_uint32 PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_parse_uint32 PRIVATE tiff)
+  list(APPEND simple_tests test_parse_uint32)
 endif()
 
 add_executable(custom_dir_EXIF_231 ../placeholder.h)
@@ -399,6 +405,12 @@ set_target_properties(test_colormap_bitspersample PROPERTIES LINKER_LANGUAGE CXX
 target_link_libraries(test_colormap_bitspersample PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_colormap_bitspersample)
 
+add_executable(test_ycbcr_rgba_strip_read_size ../placeholder.h)
+target_sources(test_ycbcr_rgba_strip_read_size PRIVATE test_ycbcr_rgba_strip_read_size.c)
+set_target_properties(test_ycbcr_rgba_strip_read_size PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_ycbcr_rgba_strip_read_size PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_ycbcr_rgba_strip_read_size)
+
 add_executable(test_RGBAImage ../placeholder.h)
 target_sources(test_RGBAImage PRIVATE test_RGBAImage.c)
 set_target_properties(test_RGBAImage PROPERTIES LINKER_LANGUAGE CXX)
@@ -443,6 +455,29 @@ target_sources(test_logluv_stale_tags PRIVATE test_logluv_stale_tags.c)
 set_target_properties(test_logluv_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_logluv_stale_tags PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_logluv_stale_tags)
+
+add_executable(test_fax3_padding_bits ../placeholder.h)
+target_sources(test_fax3_padding_bits PRIVATE test_fax3_padding_bits.c)
+set_target_properties(test_fax3_padding_bits PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_fax3_padding_bits PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_fax3_padding_bits)
+
+if(tiff-tools)
+  add_executable(test_tiffmedian_samples ../placeholder.h)
+  target_sources(test_tiffmedian_samples PRIVATE test_tiffmedian_samples.c)
+  set_target_properties(test_tiffmedian_samples PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_tiffmedian_samples PRIVATE tiff tiff_port)
+  target_compile_definitions(test_tiffmedian_samples
+                             PRIVATE TIFFMEDIAN_PATH="$<TARGET_FILE:tiffmedian>")
+  add_dependencies(test_tiffmedian_samples tiffmedian)
+  list(APPEND simple_tests test_tiffmedian_samples)
+endif()
+
+add_executable(test_RGBAImageYCbCrOffsets ../placeholder.h)
+target_sources(test_RGBAImageYCbCrOffsets PRIVATE test_RGBAImageYCbCrOffsets.c)
+set_target_properties(test_RGBAImageYCbCrOffsets PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_RGBAImageYCbCrOffsets PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_RGBAImageYCbCrOffsets)
 
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})

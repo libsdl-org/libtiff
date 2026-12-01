@@ -149,11 +149,11 @@ Bug fixes:
 * TIFFSetField(TIFFTAG_TRANSFERFUNCTION): report a missing curve and keep the
   previous value
 
-* PixarLog, SGILog: do not write a ColorMap or TransferFunction (and for SGILog
-  SMinSampleValue and SMaxSampleValue) that no longer matches the BitsPerSample
-  or SamplesPerPixel the codec forces when the directory is written. In
-  particular, files written with SGILog LogL FLOAT data no longer keep
-  SMinSampleValue and SMaxSampleValue
+* PixarLog, SGILog: do not write a ColorMap, TransferFunction,
+  SMinSampleValue or SMaxSampleValue that no longer matches the
+  BitsPerSample, SampleFormat or SamplesPerPixel the codec forces when the
+  directory is written. In particular, files written with SGILog LogL FLOAT
+  data no longer keep SMinSampleValue and SMaxSampleValue
 
 * SGILog: check the result of the tag changes made when setting
   TIFFTAG_SGILOGDATAFMT
