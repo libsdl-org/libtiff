@@ -1029,11 +1029,12 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 ret = 0;
                 break;
             }
-            /* The put routines read from buf + pos inside the tile buffer
-             * of size bufsize. Compute pos in 64-bit so that 32-bit builds
-             * cannot wrap this arithmetic; the check below then keeps pos
-             * inside the buffer. */
-            uint32_t trow = ((uint32_t)row + (uint32_t)img->row_offset) % th;
+            /* Compute the tile-internal start offset in 64-bit so that it
+             * cannot wrap on 32-bit builds, and reject a start offset that
+             * lies outside the tile buffer. This only validates where the
+             * put routine starts reading, not how far it reads. */
+            const uint32_t trow =
+                ((uint32_t)row + (uint32_t)img->row_offset) % th;
             uint64_t pos64;
             if (ycbcr_subsampled)
             {
@@ -1042,8 +1043,8 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             }
             else
             {
-                tmsize_t trowsize = TIFFTileRowSize(tif);
-                if (trowsize < 0)
+                const tmsize_t trowsize = TIFFTileRowSize(tif);
+                if (trowsize <= 0)
                 {
                     ret = 0;
                     break;
@@ -1053,10 +1054,10 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                          img->bitspersample) /
                             8;
             }
-            if (pos64 > (uint64_t)bufsize)
+            if (pos64 >= (uint64_t)bufsize)
             {
                 TIFFErrorExtR(tif, TIFFFileName(tif),
-                              "Integer overflow in gtTileContig");
+                              "gtTileContig: tile offset out of range");
                 ret = 0;
                 break;
             }
@@ -1278,15 +1279,24 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
 
             /* For SEPARATE the pos-offset is per sample and should not be
              * multiplied by img->samplesperpixel. */
-            /* Same 64-bit safety net as in gtTileContig(). */
-            uint32_t trow = (uint32_t)((int32_t)row + img->row_offset) % th;
-            tmsize_t trowsize = TIFFTileRowSize(tif);
-            uint64_t pos64 = ((uint64_t)trow * (uint64_t)trowsize) +
-                             (((uint64_t)fromskew * img->bitspersample) / 8);
-            if (trowsize < 0 || pos64 > (uint64_t)bufsize)
+            /* Compute the tile-internal start offset in 64-bit as in
+             * gtTileContig(). Each sample plane is tilesize bytes, so the
+             * offset must lie within one plane. */
+            const uint32_t trow =
+                (uint32_t)((int32_t)row + img->row_offset) % th;
+            const tmsize_t trowsize = TIFFTileRowSize(tif);
+            if (trowsize <= 0)
+            {
+                ret = 0;
+                break;
+            }
+            const uint64_t pos64 =
+                (uint64_t)trow * (uint64_t)trowsize +
+                ((uint64_t)(uint32_t)fromskew * img->bitspersample) / 8;
+            if (pos64 >= (uint64_t)tilesize)
             {
                 TIFFErrorExtR(tif, TIFFFileName(tif),
-                              "Integer overflow in gtTileSeparate");
+                              "gtTileSeparate: tile offset out of range");
                 ret = 0;
                 break;
             }
