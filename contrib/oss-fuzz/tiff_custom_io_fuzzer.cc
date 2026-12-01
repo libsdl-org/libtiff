@@ -26,8 +26,8 @@
  * Two opens are made per input so that error injection does not prevent
  * valid files from also being parsed normally:
  *   - open 1: clean reads, full directory/strip walk
- *   - open 2: error injection controlled by the LAST input byte, opened
- *     through TIFFOpenOptions with allocation caps set
+ *   - open 2: error injection controlled by the LAST input byte
+ * Both opens go through TIFFOpenOptions with allocation caps set.
  */
 
 #include <algorithm>
@@ -140,13 +140,13 @@ static int fuzz_map(thandle_t, void **, toff_t *) { return 0; }
 
 static void fuzz_unmap(thandle_t, void *, toff_t) {}
 
-/* Open through TIFFClientOpen and walk every directory, reading one
+/* Open through TIFFClientOpenExt and walk every directory, reading one
  * strip or tile per directory to mix codec and I/O error paths. */
-static void WalkImage(FuzzIO *io)
+static void WalkImage(FuzzIO *io, TIFFOpenOptions *opts)
 {
-    tiff_fuzz::TiffHandle tif(TIFFClientOpen(
+    tiff_fuzz::TiffHandle tif(TIFFClientOpenExt(
         "fuzz", "r", reinterpret_cast<thandle_t>(io), fuzz_read, fuzz_write,
-        fuzz_seek, fuzz_close, fuzz_size, fuzz_map, fuzz_unmap));
+        fuzz_seek, fuzz_close, fuzz_size, fuzz_map, fuzz_unmap, opts));
     if (!tif)
     {
         return;
@@ -197,24 +197,26 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     FuzzIO clean = {data, size - 1, 0, 0, 0};
     FuzzIO flaky = {data, size - 1, 0, error_rate, 0};
 
-    /* Open 1: no error injection. */
-    WalkImage(&clean);
-
-    /* Open 2: fuzz-controlled error injection through TIFFOpenOptions,
-     * with libtiff-side allocation limits set. */
+    /* Both opens set libtiff-side allocation limits, so that adversarial
+     * size fields cannot make the library itself allocate without bound. */
     OpenOptionsHandle opts(TIFFOpenOptionsAlloc());
-    if (opts)
+    if (!opts)
     {
-        TIFFOpenOptionsSetMaxSingleMemAlloc(opts.get(), kMaxAlloc);
-        TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts.get(), kMaxAlloc);
-        tiff_fuzz::TiffHandle tif(
-            TIFFClientOpenExt("fuzz", "r", reinterpret_cast<thandle_t>(&flaky),
-                              fuzz_read, fuzz_write, fuzz_seek, fuzz_close,
-                              fuzz_size, fuzz_map, fuzz_unmap, opts.get()));
-        if (tif)
-        {
-            TIFFNumberOfDirectories(tif.get());
-        }
+        return 0;
+    }
+    TIFFOpenOptionsSetMaxSingleMemAlloc(opts.get(), kMaxAlloc);
+    TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts.get(), kMaxAlloc);
+
+    /* Open 1: no error injection. */
+    WalkImage(&clean, opts.get());
+
+    /* Open 2: fuzz-controlled error injection. */
+    tiff_fuzz::TiffHandle tif(TIFFClientOpenExt(
+        "fuzz", "r", reinterpret_cast<thandle_t>(&flaky), fuzz_read, fuzz_write,
+        fuzz_seek, fuzz_close, fuzz_size, fuzz_map, fuzz_unmap, opts.get()));
+    if (tif)
+    {
+        TIFFNumberOfDirectories(tif.get());
     }
 
     return 0;
