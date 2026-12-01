@@ -115,15 +115,25 @@ static int test_pixarlog_lowbps(int use_colormap, uint16_t bps)
         return 1;
     }
 
-    tmsize_t sz = TIFFStripSize(tif);
-    unsigned char *buf = (unsigned char *)calloc(1, (size_t)(sz > 0 ? sz : 1));
+    /* PIXARLOGDATAFMT_8BIT input is one byte per sample, independent of
+     * the low BitsPerSample tag, which TIFFStripSize() would use. */
+    tmsize_t sz = (tmsize_t)w * h;
+    unsigned char *buf = (unsigned char *)calloc(1, (size_t)sz);
     if (!buf)
     {
         TIFFClose(tif);
         return 1;
     }
-    TIFFWriteEncodedStrip(tif, 0, buf, sz);
+    tmsize_t written = TIFFWriteEncodedStrip(tif, 0, buf, sz);
     free(buf);
+    if (written != sz)
+    {
+        fprintf(stderr,
+                "  %s-bps%u: TIFFWriteEncodedStrip wrote %lld of %lld bytes\n",
+                tag_name, bps, (long long)written, (long long)sz);
+        TIFFClose(tif);
+        return 1;
+    }
 
     int wd = TIFFWriteDirectory(tif);
     TIFFClose(tif);
