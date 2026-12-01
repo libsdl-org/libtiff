@@ -839,7 +839,6 @@ static int calcCopyToRasterParameter(TIFFRGBAImage *img, uint32_t *raster,
             break;
         default: /* NOTREACHED */
             return 0;
-            break;
     }
 
     /* Set increment (toskew) to next or previous line in raster.
@@ -1032,19 +1031,17 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             }
             if (ycbcr_subsampled)
             {
-                uint32_t rit =
-                    ((uint32_t)row + (uint32_t)img->row_offset) % th;
+                uint32_t rit = ((uint32_t)row + (uint32_t)img->row_offset) % th;
                 pos = (tmsize_t)(rit / ycbcr_ss_v) * ycbcr_bpr * ycbcr_bsz +
                       (tmsize_t)(fromskew / ycbcr_ss_h) * ycbcr_bsz;
             }
             else
             {
-                pos =
-                    (((uint32_t)row + (uint32_t)img->row_offset) % th) *
-                        TIFFTileRowSize(tif) +
-                    (((tmsize_t)fromskew * img->samplesperpixel *
-                      img->bitspersample) /
-                     8);
+                pos = (((uint32_t)row + (uint32_t)img->row_offset) % th) *
+                          TIFFTileRowSize(tif) +
+                      (((tmsize_t)fromskew * img->samplesperpixel *
+                        img->bitspersample) /
+                       8);
             }
             if (tocol + this_tw > wcpy)
             {
@@ -1369,8 +1366,7 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                           &subsamplingver);
     if (subsamplinghor == 0 || subsamplingver == 0)
     {
-        TIFFErrorExtR(tif, TIFFFileName(tif),
-                      "Invalid YCbCr subsampling");
+        TIFFErrorExtR(tif, TIFFFileName(tif), "Invalid YCbCr subsampling");
         return 0;
     }
     if (img->photometric == PHOTOMETRIC_YCBCR && !isUpSampled(tif) &&
@@ -1464,13 +1460,12 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         }
         else
         {
-            pos =
-                (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) %
-                           rowsperstrip) *
-                    scanline +
-                (((tmsize_t)img->col_offset * img->samplesperpixel *
-                  img->bitspersample) /
-                 8);
+            pos = (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) %
+                             rowsperstrip) *
+                      scanline +
+                  (((tmsize_t)img->col_offset * img->samplesperpixel *
+                    img->bitspersample) /
+                   8);
         }
         /* roffset = offset into raster, where to write. */
         tmsize_t roffset = (tmsize_t)y * rwidth;
