@@ -241,6 +241,34 @@ Bug fixes:
 
 * tif_extension: check allocation failures (:issue:`872`)
 
+* TIFFRGBAImage: use TIFFVStripSize() for packed subsampled YCbCr strips, so a
+  strip whose scanline size rounds down no longer under-reads the last
+  sampling rows (:issue:`945`)
+
+* TIFFRGBAImage: reject a start column that falls inside a YCbCr sampling
+  block instead of silently returning pixels shifted to the block boundary
+
+* _TIFFReadEncodedTileAndAllocBuffer(): check the tile's byte count rather
+  than the raw buffer size in uncompressed mode, which wrongly rejected valid
+  tiles
+
+* TIFFWriteDirectory(): report the rejected count and the maximum allowed
+  when a custom tag count overflows the directory entry size
+
+* CCITT fax: zero the unused padding bits in the final byte of each decoded
+  row when the width is not divisible by eight, instead of leaving them
+  dependent on the caller buffer
+
+* SGILog, PixarLog: report buffer size multiplication overflows through the
+  TIFF handle's error handler instead of the global one, and stop after the
+  first failure
+
+* LERC: harden the segment size computations with checked multiplication
+
+* Parse the LIBTIFF_STRILE_ARRAY_MAX_RESIZE_COUNT and
+  LIBTIFF_JPEGMAXALLOWEDSCANNUMBER environment variables strictly, rejecting
+  malformed and negative values
+
 Other changes:
 
 * The memory used to track directories now counts against the per-handle memory
@@ -250,6 +278,11 @@ Other changes:
   specification
 
 * LZWEncode(): remove the _WINDOWS-specific hash entry handling
+
+* Declare the memory allocation functions in tiffio.h with allocation
+  attributes, so compilers can diagnose mismatched deallocation and misused
+  sizes; the deallocator attribute form is skipped on Intel and NVIDIA
+  compilers (:issue:`880`)
 
 Documentation
 -------------
@@ -289,6 +322,11 @@ Bug fixes:
 
 * tiff2pdf: fix the build without CCITT support
 
+* tiff2pdf, tiffdump: do not call _TIFFmalloc() with a zero size
+
+* tiffmedian: refuse 16-bit input and skip extra samples, which were read as
+  colour data and produced a palette image that did not match the input
+
 Changes to contributed and unsupported tools
 --------------------------------------------
 
@@ -304,6 +342,9 @@ Changes to contributed and unsupported tools
 
 * addtiffo: remove a redundant byte swap in TIFFWriteOvrRow() that corrupted
   multi-byte overview data (:issue:`978`)
+
+* addtiffo: clamp the strip height to ImageLength, fixing a heap over-read
+  with ``-r average`` on strips taller than the image
 
 * oss-fuzz: add fuzzers for TIFF decoding and the PackBits decoder, and update
   the decode and read_rgba fuzzers
