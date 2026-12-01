@@ -17,7 +17,9 @@ set -e
 set -x
 
 LIBTIFF="$(pwd)"
-FUZZBASE="$(pwd)/fuzz-ci"
+# $FUZZBASE must live outside the checkout: $SRC/libtiff is a symlink to
+# the checkout, so a $FUZZBASE inside it would create a directory cycle.
+FUZZBASE="${FUZZBASE:-$(mktemp -d)}"
 
 mkdir -p "$FUZZBASE/src" "$FUZZBASE/work" "$FUZZBASE/out"
 
@@ -53,10 +55,11 @@ if ! curl -fsSL --max-time 60 -o "$SRC/afl_testcases.tgz" \
     tar czf "$SRC/afl_testcases.tgz" -C "$LIBTIFF/test" images
 fi
 
-cd "$SRC/libtiff"
-# Run with the same options as the build.sh shebang (OSS-Fuzz's compile
-# driver also runs it under bash -eu); invoking it as "bash script" would
-# silently drop them.
+# Run from the real checkout, not through the $SRC/libtiff symlink, so
+# that CMake sees consistent source paths.  Run with the same options as
+# the build.sh shebang (OSS-Fuzz's compile driver also runs it under
+# bash -eu); invoking it as "bash script" would silently drop them.
+cd "$LIBTIFF"
 bash -eu contrib/oss-fuzz/build.sh
 
 # Every *fuzzer.cc must have produced a binary: build.sh runs under -eu so
