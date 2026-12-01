@@ -35,25 +35,19 @@
  * input, a surface the current fuzzers do not reach.
  */
 
+#include <cstdarg>
 #include <cstdint>
-#include <sstream>
-#include <string>
 
 #include <tiffio.h>
-#include <tiffio.hxx>
+
+#include "tiff_handle.h"
+#include "tiff_memory_reader.h"
 
 /* Bound the number of main directories walked, mirroring tiff_decode_fuzzer.cc,
  * so a crafted deep/looping IFD chain cannot turn into a timeout. */
 static const uint16_t MAX_DIRS = 16;
 
-extern "C" void handle_error(const char *unused, const char *unused2,
-                             va_list unused3)
-{
-    (void)unused;
-    (void)unused2;
-    (void)unused3;
-    return;
-}
+extern "C" void handle_error(const char *, const char *, va_list) {}
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
 {
@@ -62,12 +56,18 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
     TIFFSetWarningHandler(handle_error);
 #endif
 
-    std::istringstream s(std::string(Data, Data + Size));
-    TIFF *tif = TIFFStreamOpen("MemTIFF", &s);
-    if (!tif)
+    /* The memory reader keeps short reads from poisoning later seeks (a
+     * failed std::istream read sets a persistent failbit, which would end
+     * the walk at the first truncated EXIF directory), and it sets 64 MiB
+     * single and cumulative allocation limits. */
+    TIFFMemoryReader reader;
+    tiff_fuzz::TiffHandle handle(
+        TIFFOpenMemory("MemTIFF", Data, Size, &reader));
+    if (!handle)
     {
         return 0;
     }
+    TIFF *tif = handle.get();
 
     for (uint16_t dirIndex = 0; dirIndex < MAX_DIRS; dirIndex++)
     {
@@ -100,6 +100,5 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
         }
     }
 
-    TIFFClose(tif);
     return 0;
 }
