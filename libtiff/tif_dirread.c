@@ -7125,15 +7125,85 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
         TIFFReadDirectoryFindFieldInfo(tif, dp->tdir_tag, &fii);
         if (fii == FAILED_FII)
         {
-            if (tif->tif_warn_about_unknown_tags)
+            /* Before creating an anonymous field, check whether this
+             * tag is defined in the default TIFF field array.  Tags
+             * like GPSIFD or EXIFIFD have known scalar types there
+             * (e.g. TIFF_SETGET_UINT64 with passcount=FALSE) that
+             * must be preserved; an anonymous field would change their
+             * get/set convention to the passcount (count+pointer)
+             * form, causing va_arg mismatches in callers that expect
+             * the documented convention.
+             *
+             * Only FIELD_CUSTOM descriptors are usable here.  The
+             * other descriptors rely on specialised handling in
+             * TIFFReadDirectory() and _TIFFVSetField() that custom
+             * directories do not provide: ColorMap and
+             * TransferFunction (TIFF_SETGET_OTHER) would trigger an
+             * assertion abort inside TIFFFetchNormalTag();
+             * StripOffsets and StripByteCounts
+             * (TIFF_SETGET_UNDEFINED) would report an error instead
+             * of being read; FIELD_IGNORE entries would be silently
+             * discarded; and Compression would call
+             * TIFFSetCompressionScheme() while reading a custom
+             * directory.  Such tags keep using the anonymous path,
+             * as before.
+             *
+             * Also verify that the on-disk type is compatible with
+             * the definition.  EXIFIFD/GPSIFD are defined as
+             * TIFF_LONG8 but appear as TIFF_LONG or TIFF_IFD in
+             * ClassicTIFF files; the TIFFReadDirEntry*() functions
+             * already promote within the LONG/IFD family, so those
+             * types are accepted as mutually compatible. */
+            const TIFFFieldArray *default_fields = _TIFFGetFields();
+            const TIFFField *fld = NULL;
+            for (uint32_t k = 0; k < default_fields->count; k++)
             {
-                TIFFWarningExtR(tif, module,
-                                "Unknown field with tag %" PRIu16 " (0x%" PRIx16
-                                ") encountered",
-                                dp->tdir_tag, dp->tdir_tag);
+                const TIFFField *candidate = &default_fields->fields[k];
+                if (candidate->field_tag != (uint32_t)dp->tdir_tag)
+                    continue;
+                if (candidate->field_bit != FIELD_CUSTOM)
+                    continue;
+                if (candidate->set_get_field_type == TIFF_SETGET_OTHER ||
+                    candidate->set_get_field_type == TIFF_SETGET_UNDEFINED)
+                    continue;
+                /* Check type compatibility: TIFF_ANY matches
+                 * everything; otherwise the on-disk type must match
+                 * the definition, or both must be in the IFD/LONG
+                 * family (LONG, IFD, LONG8, IFD8). */
+                if (candidate->field_type != TIFF_ANY &&
+                    candidate->field_type != dp->tdir_type)
+                {
+                    if ((candidate->field_type == TIFF_LONG ||
+                         candidate->field_type == TIFF_IFD ||
+                         candidate->field_type == TIFF_LONG8 ||
+                         candidate->field_type == TIFF_IFD8) &&
+                        (dp->tdir_type == TIFF_LONG ||
+                         dp->tdir_type == TIFF_IFD ||
+                         dp->tdir_type == TIFF_LONG8 ||
+                         dp->tdir_type == TIFF_IFD8))
+                    {
+                        /* IFD-family types are compatible */
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                }
+                fld = candidate;
+                break;
             }
-            const TIFFField *fld = _TIFFCreateAnonField(
-                tif, dp->tdir_tag, (TIFFDataType)dp->tdir_type);
+            if (fld == NULL)
+            {
+                if (tif->tif_warn_about_unknown_tags)
+                {
+                    TIFFWarningExtR(tif, module,
+                                    "Unknown field with tag %" PRIu16
+                                    " (0x%" PRIx16 ") encountered",
+                                    dp->tdir_tag, dp->tdir_tag);
+                }
+                fld = _TIFFCreateAnonField(tif, dp->tdir_tag,
+                                           (TIFFDataType)dp->tdir_type);
+            }
             if (fld == NULL || !_TIFFMergeFields(tif, fld, 1))
             {
                 if (tif->tif_warn_about_unknown_tags)
@@ -7159,9 +7229,19 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
                 dp->tdir_ignore = TRUE;
             else
             {
-                /* check data type */
+                /* check data type - IFD-family types (LONG, IFD,
+                 * LONG8, IFD8) are mutually compatible because the
+                 * TIFFReadDirEntry*() functions promote them. */
                 while ((fip->field_type != TIFF_ANY) &&
-                       (fip->field_type != dp->tdir_type))
+                       (fip->field_type != dp->tdir_type) &&
+                       !((fip->field_type == TIFF_LONG ||
+                          fip->field_type == TIFF_IFD ||
+                          fip->field_type == TIFF_LONG8 ||
+                          fip->field_type == TIFF_IFD8) &&
+                         (dp->tdir_type == TIFF_LONG ||
+                          dp->tdir_type == TIFF_IFD ||
+                          dp->tdir_type == TIFF_LONG8 ||
+                          dp->tdir_type == TIFF_IFD8)))
                 {
                     fii++;
                     if ((fii == tif->tif_nfields) ||
