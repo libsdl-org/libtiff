@@ -960,14 +960,32 @@ static char *cpEncodeByteString(const uint8_t *raw_data, uint16_t value_count)
  */
 static void cpExifWarnMakerNote(TIFF *in)
 {
-    uint16_t value_count = 0;
+    const TIFFField *fip = TIFFFieldWithTag(in, EXIFTAG_MAKERNOTE);
+    uint32_t value_count = 0;
     uint16_t shown_count = 0;
     uint8_t *value_data = NULL;
     char *encoded = NULL;
+    int have_value = 0;
 
-    if (TIFFGetField(in, EXIFTAG_MAKERNOTE, &value_count, &value_data))
+    /* TIFFGetField() writes the count at the width given by the field's
+     * read count: 32 bits for TIFF_VARIABLE2 and 16 bits otherwise. */
+    if (fip != NULL && TIFFFieldReadCount(fip) == TIFF_VARIABLE2)
     {
-        shown_count = value_count < 128 ? value_count : 128;
+        uint32_t count32 = 0;
+
+        have_value = TIFFGetField(in, EXIFTAG_MAKERNOTE, &count32, &value_data);
+        value_count = count32;
+    }
+    else
+    {
+        uint16_t count16 = 0;
+
+        have_value = TIFFGetField(in, EXIFTAG_MAKERNOTE, &count16, &value_data);
+        value_count = count16;
+    }
+    if (have_value)
+    {
+        shown_count = value_count < 128 ? (uint16_t)value_count : 128;
         encoded = cpEncodeByteString(value_data, shown_count);
     }
     if (encoded != NULL)
