@@ -12,8 +12,8 @@ autoconf_build()
 
     mkdir autoconf-build
     cd autoconf-build
-    echo "Running ../configure --prefix=$(pwd)/../autoconf-install) ${opts}"
-    CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install ${opts}
+    echo "Running ../configure --prefix=$(pwd)/../autoconf-install) --enable-unit-tests ${opts}"
+    CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install --enable-unit-tests ${opts}
     make
     make install
     make check
@@ -29,8 +29,8 @@ autoconf_build_minimal()
 
     mkdir autoconf-build
     cd autoconf-build
-    echo "Running ../configure --prefix=$(pwd)/../autoconf-install) ${opts}"
-    CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install ${opts}
+    echo "Running ../configure --prefix=$(pwd)/../autoconf-install) --enable-unit-tests ${opts}"
+    CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install --enable-unit-tests ${opts}
     make
     make install
     make check
@@ -45,7 +45,10 @@ cmake_build()
     fi
     mkdir cmake-build
     cd cmake-build
-    opts="-Dfatal-warnings=ON -Dextra-warnings=ON -Dcxx-compat-warnings=ON"
+    # The unit tests are a hard requirement in CI: a configuration that
+    # cannot find GoogleTest must fail loudly rather than silently
+    # running a reduced test suite.
+    opts="-Dfatal-warnings=ON -Dextra-warnings=ON -Dcxx-compat-warnings=ON -Dunit-tests:BOOL=ON"
     para3=`echo "$3" | tr '[:upper:]' '[:lower:]'`
     if [ "$para3" = "static" ]; then
         opts2="-DBUILD_SHARED_LIBS:BOOL=OFF"
@@ -58,7 +61,7 @@ cmake_build()
     elif [ "$para3" = "coverage" ]; then
         # Build with coverage instrumentation, run the unit tests and the
         # regular test suite, then report coverage with gcovr.
-        opts2="-Dunit-tests:BOOL=ON -Dcoverage:BOOL=ON"
+        opts2="-Dcoverage:BOOL=ON"
     else
         opts2=""
     fi

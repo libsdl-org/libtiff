@@ -145,7 +145,10 @@ function Invoke-CMakeConfigure {
             "-DCMAKE_UNITY_BUILD=ON",
             "-Dfatal-warnings=ON",
             "-Dextra-warnings=ON",
-            "-Dcxx-compat-warnings=ON"
+            "-Dcxx-compat-warnings=ON",
+            # The unit tests are a hard requirement in CI; fail loudly
+            # without GoogleTest.
+            "-Dunit-tests:BOOL=ON"
         )
 
         # Add vcpkg toolchain if available

@@ -52,6 +52,8 @@ gcc --version || { echo "gcc not found in Cygwin"; exit 1; }
 
 # Configure CMake options
 CMAKE_OPTS="-Dfatal-warnings=ON -Dextra-warnings=ON -Dcxx-compat-warnings=ON"
+# The unit tests are a hard requirement in CI; fail loudly without GoogleTest.
+CMAKE_OPTS="$CMAKE_OPTS -Dunit-tests:BOOL=ON"
 CMAKE_OPTS="$CMAKE_OPTS -DCMAKE_UNITY_BUILD=ON"
 
 # Disable docs due to potential Sphinx issues on Cygwin
