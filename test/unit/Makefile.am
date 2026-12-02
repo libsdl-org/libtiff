@@ -18,7 +18,8 @@ EXTRA_DIST = \
 	check_api_pins.cmake \
 	check_api_pins.sh \
 	raw_tiff.h \
-	tiff_test_support.h
+	tiff_test_support.h \
+	tool_runner.h
 
 if TIFF_UNITTESTS
 
@@ -47,6 +48,12 @@ check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_
 # The C++ stream interface (TIFFStreamOpen) lives in the tiffxx library.
 if HAVE_CXX
 check_PROGRAMS += unit_stream
+endif
+
+# The tool subprocess suites drive the command-line tools as child
+# processes, so they need the tools to be built.
+if TIFF_TOOLS
+check_PROGRAMS += unit_tool_tiffinfo
 endif
 
 unit_sanity_SOURCES = test_sanity.cpp
@@ -259,6 +266,12 @@ unit_memory_LDADD = libtifftestsupport.la \
 unit_stream_SOURCES = test_stream.cpp
 unit_stream_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiffxx.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_tool_tiffinfo_SOURCES = test_tool_tiffinfo.cpp tool_runner.h
+unit_tool_tiffinfo_CPPFLAGS = $(AM_CPPFLAGS) \
+	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
+unit_tool_tiffinfo_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 # Check that every symbol in the linker map has a pin in
