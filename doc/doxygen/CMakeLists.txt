@@ -15,7 +15,7 @@ if(NOT doxygen)
 endif()
 
 # An explicit request must not silently succeed without the required tool.
-find_package(Doxygen 1.9.1 REQUIRED COMPONENTS doxygen OPTIONAL_COMPONENTS dot)
+find_package(Doxygen 1.9.8 REQUIRED COMPONENTS doxygen OPTIONAL_COMPONENTS dot)
 # CMAKE_DISABLE_FIND_PACKAGE_Doxygen diagnoses REQUIRED without loading the
 # module. Avoid secondary errors from undefined commands in that case.
 if(NOT Doxygen_FOUND)

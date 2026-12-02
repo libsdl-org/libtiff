@@ -95,7 +95,7 @@ cmake_build()
 # Static-analysis with coverity
 coverity_build()
 {
-    # The libtiff-ci-ubuntu24.04-coverity image provides the Coverity
+    # The libtiff-ci-ubuntu26.04-coverity image provides the Coverity
     # analysis tools in /opt/coverity.  Only download them if they are not
     # already installed (e.g. when running this script by hand).
     COVERITY_DIR="${COVERITY_DIR:-/opt/coverity}"

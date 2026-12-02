@@ -1,6 +1,6 @@
 default:
   tags: [linux,docker]
-  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu26.04:latest
   # Allow jobs from a superseded pipeline on the same ref to be cancelled
   # when a new commit is pushed, so that stale merge request pipelines do
   # not hold the (slow, low-concurrency) Windows runners.
@@ -65,12 +65,12 @@ doxygen-check:
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
 
-# Oldest supported Doxygen (Ubuntu 22.04 provides 1.9.1)
+# Oldest supported Doxygen (Ubuntu 24.04 provides 1.9.8)
 doxygen-check-old:
   extends: .doxygen-check
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
-  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu22.04:latest
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
 
 # All jobs below only run on the main libtiff/libtiff repository
 # Forks will only run the basic-build-fork and doxygen-check-fork jobs above
@@ -92,7 +92,7 @@ linux-ac-old:
   stage: build
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
-  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu22.04:latest
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
   script:
     - sh build/gitlab-ci autoconf-minimal
   after_script:
@@ -146,7 +146,7 @@ linux-cmake-make-old:
   stage: build
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
-  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu22.04:latest
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Release
 
@@ -158,7 +158,10 @@ linux-fuzzers:
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   script:
-    - apt-get update && apt-get install -y clang nasm zip unzip curl
+    # libclang-rt-dev provides the sanitizer and libFuzzer runtimes; it is
+    # only a recommendation of clang, so name it explicitly.
+    - apt-get update && apt-get install -y clang libclang-rt-dev nasm zip
+      unzip curl
     # The OSS-Fuzz container has none of these optional codecs, and
     # build.sh's link line does not list them, so remove them to build the
     # same libtiff configuration that OSS-Fuzz builds.
@@ -309,7 +312,7 @@ coverity:
   interruptible: false
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && $CI_COMMIT_BRANCH == "master"'
-  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04-coverity:latest
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu26.04-coverity:latest
   script:
     - sh build/gitlab-ci coverity "Ninja" Debug
 

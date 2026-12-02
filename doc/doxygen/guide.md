@@ -6,8 +6,8 @@ The Sphinx manual and man pages remain maintained alongside it. See
 
 ## Building and installing
 
-CMake 3.20 or later and Doxygen 1.9.1 or later are required. CI checks the
-reference with Doxygen 1.9.1 and 1.9.8, and it has also been checked with
+CMake 3.20 or later and Doxygen 1.9.8 or later are required. CI checks the
+reference with Doxygen 1.9.8 and 1.15.0, and it has also been checked with
 Doxygen 1.18.0. Graphviz `dot` is optional. The Autotools build distributes
 these sources but does not build the reference. CMake's standard
 `FindDoxygen` module discovers both tools and `doxygen_add_docs()` generates
@@ -168,8 +168,8 @@ reference is generated, and fails on any Doxygen warning other than a Graphviz
 graph size limit, or on any issue reported by the XML checks described in
 @ref documentation_completion. This covers undocumented declarations, unknown
 commands, misnamed parameters, missing parameter directions and missing return
-contracts. CI runs these checks with Graphviz on Doxygen 1.9.8 (Ubuntu 24.04,
-also for merge requests from forks) and 1.9.1 (Ubuntu 22.04); documentation
+contracts. CI runs these checks with Graphviz on Doxygen 1.15.0 (Ubuntu 26.04,
+also for merge requests from forks) and 1.9.8 (Ubuntu 24.04); documentation
 changes must pass them:
 
 ```sh
