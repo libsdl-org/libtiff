@@ -44,6 +44,11 @@ check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_
 	unit_codec_pixarlog unit_codec_predict unit_codec_thunder \
 	unit_codec_webp unit_codec_zip unit_codec_zstd unit_memory
 
+# The C++ stream interface (TIFFStreamOpen) lives in the tiffxx library.
+if HAVE_CXX
+check_PROGRAMS += unit_stream
+endif
+
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
@@ -249,6 +254,11 @@ unit_codec_zstd_LDADD = libtifftestsupport.la \
 
 unit_memory_SOURCES = test_memory.cpp
 unit_memory_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_stream_SOURCES = test_stream.cpp
+unit_stream_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiffxx.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 # Check that every symbol in the linker map has a pin in

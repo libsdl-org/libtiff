@@ -121,6 +121,11 @@ tiff_public_test(codec_webp)
 tiff_public_test(codec_zip)
 tiff_public_test(codec_zstd)
 tiff_public_test(memory)
+# The C++ stream interface (TIFFStreamOpen) lives in the tiffxx library.
+if(CXX_SUPPORT)
+  tiff_public_test(stream)
+  target_link_libraries(unit_stream PRIVATE tiffxx)
+endif()
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.
 # check_api_pins.cmake is the portable port of check_api_pins.sh (which the
