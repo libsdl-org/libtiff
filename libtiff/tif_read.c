@@ -618,7 +618,7 @@ int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
 
         if (e > 0)
         {
-            e = _TIFFCheckPostDecodeLenght(tif, tif->tif_postdecode,
+            e = _TIFFCheckPostDecodeLength(tif, tif->tif_postdecode,
                                            tif->tif_dir.td_scanlinesize,
                                            "TIFFReadScanline");
             if (e)
@@ -734,7 +734,7 @@ tmsize_t TIFFReadEncodedStrip(TIFF *tif, uint32_t strip, void *buf,
             (tif->tif_flags & TIFF_NOBITREV) == 0)
             TIFFReverseBits((uint8_t *)buf, stripsize);
 
-        if (!_TIFFCheckPostDecodeLenght(tif, tif->tif_postdecode, stripsize,
+        if (!_TIFFCheckPostDecodeLength(tif, tif->tif_postdecode, stripsize,
                                         module))
             return ((tmsize_t)(-1));
         (*tif->tif_postdecode)(tif, (uint8_t *)buf, stripsize);
@@ -753,7 +753,7 @@ tmsize_t TIFFReadEncodedStrip(TIFF *tif, uint32_t strip, void *buf,
     }
     if ((*tif->tif_decodestrip)(tif, (uint8_t *)buf, stripsize, plane) <= 0)
         return ((tmsize_t)(-1));
-    if (!_TIFFCheckPostDecodeLenght(tif, tif->tif_postdecode, stripsize,
+    if (!_TIFFCheckPostDecodeLength(tif, tif->tif_postdecode, stripsize,
                                     module))
         return ((tmsize_t)(-1));
     (*tif->tif_postdecode)(tif, (uint8_t *)buf, stripsize);
@@ -820,7 +820,7 @@ tmsize_t _TIFFReadEncodedStripAndAllocBuffer(TIFF *tif, uint32_t strip,
     if ((*tif->tif_decodestrip)(tif, (uint8_t *)*buf, this_stripsize, plane) <=
         0)
         return ((tmsize_t)(-1));
-    if (!_TIFFCheckPostDecodeLenght(tif, tif->tif_postdecode, this_stripsize,
+    if (!_TIFFCheckPostDecodeLength(tif, tif->tif_postdecode, this_stripsize,
                                     "_TIFFReadEncodedStripAndAllocBuffer"))
         return ((tmsize_t)(-1));
     (*tif->tif_postdecode)(tif, (uint8_t *)*buf, this_stripsize);
@@ -1313,7 +1313,7 @@ tmsize_t TIFFReadEncodedTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
             (tif->tif_flags & TIFF_NOBITREV) == 0)
             TIFFReverseBits((uint8_t *)buf, tilesize);
 
-        if (!_TIFFCheckPostDecodeLenght(tif, tif->tif_postdecode, tilesize,
+        if (!_TIFFCheckPostDecodeLength(tif, tif->tif_postdecode, tilesize,
                                         module))
             return ((tmsize_t)(-1));
         (*tif->tif_postdecode)(tif, (uint8_t *)buf, tilesize);
@@ -1334,7 +1334,7 @@ tmsize_t TIFFReadEncodedTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
     if ((*tif->tif_decodetile)(tif, (uint8_t *)buf, size,
                                (uint16_t)(tile / td->td_stripsperimage)) <= 0)
         return ((tmsize_t)(-1));
-    if (!_TIFFCheckPostDecodeLenght(tif, tif->tif_postdecode, size, module))
+    if (!_TIFFCheckPostDecodeLength(tif, tif->tif_postdecode, size, module))
         return ((tmsize_t)(-1));
     (*tif->tif_postdecode)(tif, (uint8_t *)buf, size);
     return (size);
@@ -1449,7 +1449,7 @@ tmsize_t _TIFFReadEncodedTileAndAllocBuffer(TIFF *tif, uint32_t tile,
     if ((*tif->tif_decodetile)(tif, (uint8_t *)*buf, size_to_read,
                                (uint16_t)(tile / td->td_stripsperimage)) <= 0)
         return ((tmsize_t)(-1));
-    if (!_TIFFCheckPostDecodeLenght(tif, tif->tif_postdecode, size_to_read,
+    if (!_TIFFCheckPostDecodeLength(tif, tif->tif_postdecode, size_to_read,
                                     module))
         return ((tmsize_t)(-1));
     (*tif->tif_postdecode)(tif, (uint8_t *)*buf, size_to_read);
@@ -2171,10 +2171,11 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
     }
     if (ret)
     {
-        if (!_TIFFCheckPostDecodeLenght(tif, tif->tif_postdecode, outsize,
-                                        module))
-            return ((tmsize_t)(-1));
-        (*tif->tif_postdecode)(tif, (uint8_t *)outbuf, outsize);
+        if (_TIFFCheckPostDecodeLength(tif, tif->tif_postdecode, outsize,
+                                       module))
+            (*tif->tif_postdecode)(tif, (uint8_t *)outbuf, outsize);
+        else
+            ret = 0;
     }
 
     if (!isFillOrder(tif, td->td_fillorder) &&
@@ -2212,10 +2213,9 @@ void _TIFFNoPostDecode(TIFF *tif, uint8_t *buf, tmsize_t cc)
 
 void _TIFFSwab16BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 {
-    (void)tif;
     if ((cc & 1) != 0)
         TIFFWarningExtR(tif, "_TIFFSwab16BitData()",
-                        "Number of bytes to swap %" TIFF_SIZE_FORMAT
+                        "Number of bytes to swap %" TIFF_SSIZE_FORMAT
                         " is odd. Result might be incorrect",
                         cc);
     TIFFSwabArrayOfShort((uint16_t *)buf, cc / 2);
@@ -2223,10 +2223,9 @@ void _TIFFSwab16BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 
 void _TIFFSwab24BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 {
-    (void)tif;
     if ((cc % 3) != 0)
         TIFFWarningExtR(tif, "_TIFFSwab24BitData()",
-                        "Number of bytes to swap %" TIFF_SIZE_FORMAT
+                        "Number of bytes to swap %" TIFF_SSIZE_FORMAT
                         " is not a multiple of 3. Result might be incorrect",
                         cc);
     TIFFSwabArrayOfTriples((uint8_t *)buf, cc / 3);
@@ -2234,10 +2233,9 @@ void _TIFFSwab24BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 
 void _TIFFSwab32BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 {
-    (void)tif;
     if ((cc & 3) != 0)
         TIFFWarningExtR(tif, "_TIFFSwab32BitData()",
-                        "Number of bytes to swap %" TIFF_SIZE_FORMAT
+                        "Number of bytes to swap %" TIFF_SSIZE_FORMAT
                         " is not a multiple of 4. Result might be incorrect",
                         cc);
     TIFFSwabArrayOfLong((uint32_t *)buf, cc / 4);
@@ -2245,18 +2243,19 @@ void _TIFFSwab32BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 
 void _TIFFSwab64BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
 {
-    (void)tif;
     if ((cc & 7) != 0)
         TIFFWarningExtR(tif, "_TIFFSwab64BitData()",
-                        "Number of bytes to swap %" TIFF_SIZE_FORMAT
+                        "Number of bytes to swap %" TIFF_SSIZE_FORMAT
                         " is not a multiple of 8. Result might be incorrect",
                         cc);
     TIFFSwabArrayOfDouble((double *)buf, cc / 8);
 }
 
-/* Checks if provided number of bytes to be swapped conforms with a given
- * postdecode function. */
-int _TIFFCheckPostDecodeLenght(TIFF *tif, TIFFPostMethod tif_postdecode,
+/* Checks that the byte count passed to a byte-swapping postdecode function
+ * is a multiple of the sample size. Returns 1 if the count is acceptable
+ * and 0 otherwise, in which case the caller must fail the operation
+ * instead of swapping. */
+int _TIFFCheckPostDecodeLength(TIFF *tif, TIFFPostMethod tif_postdecode,
                                tmsize_t cc, const char *modulename)
 {
     int idx = -1;
@@ -2274,10 +2273,9 @@ int _TIFFCheckPostDecodeLenght(TIFF *tif, TIFFPostMethod tif_postdecode,
     else
         return 1;
 
-    TIFFWarningExtR(tif, modulename,
-                    "Number of bytes (%" TIFF_SIZE_FORMAT
-                    ") to swap with %s"
-                    " is not a multiple of %d. Result might be incorrect",
-                    cc, postdecodename[idx], multiplenumber[idx]);
+    TIFFErrorExtR(tif, modulename,
+                  "Number of bytes (%" TIFF_SSIZE_FORMAT
+                  ") to swap with %s is not a multiple of %d; rejected",
+                  cc, postdecodename[idx], multiplenumber[idx]);
     return 0;
 }

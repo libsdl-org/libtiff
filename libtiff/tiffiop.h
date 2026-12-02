@@ -1757,7 +1757,7 @@ extern "C"
      * left unswapped in release builds.
      */
     extern void _TIFFSwab64BitData(TIFF *tif, uint8_t *buf, tmsize_t cc);
-    extern int _TIFFCheckPostDecodeLenght(TIFF *tif,
+    extern int _TIFFCheckPostDecodeLength(TIFF *tif,
                                           TIFFPostMethod tif_postdecode,
                                           tmsize_t cc, const char *modulename);
     /**
