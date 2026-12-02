@@ -538,6 +538,11 @@ if(tiff-tools)
   add_dependencies(test_tiffcp_multibyte_separate tiffcp)
   list(APPEND simple_tests test_tiffcp_multibyte_separate)
 endif()
+add_executable(test_exif_custom_ifd ../placeholder.h)
+target_sources(test_exif_custom_ifd PRIVATE test_exif_custom_ifd.c)
+set_target_properties(test_exif_custom_ifd PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_exif_custom_ifd PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_exif_custom_ifd)
 
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
