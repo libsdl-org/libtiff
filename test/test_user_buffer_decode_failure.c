@@ -183,8 +183,9 @@ static int read_cut_as_tile(const TestCase *tc, unsigned char *raw,
     tif = TIFFOpen(TRUNC_NAME, "r");
     if (!tif)
         return -1;
-    /* Without stop_on_error a failed decode into the newly allocated tile
-     * buffer is not reported, and the zeroed buffer is converted. */
+    /* Pass stop_on_error so that a failed decode is reported as a zero
+     * return and can be compared with the reference. Without it the failure
+     * is not reported, and the zeroed tile buffer is converted instead. */
     *rgba = TIFFReadRGBATileExt(tif, 0, 0, raster, 1) ? 1 : 0;
     TIFFClose(tif);
     return 0;
