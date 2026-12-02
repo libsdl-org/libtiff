@@ -165,6 +165,10 @@ if(tiff-tools)
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcp>")
   # The suite also drives tiffsplit (split/join pipeline) and thumbnail.
   add_dependencies(unit_tool_tiffcp tiffcp tiffsplit thumbnail)
+  tiff_public_test(tool_tiffdump)
+  target_compile_definitions(unit_tool_tiffdump PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffdump>")
+  add_dependencies(unit_tool_tiffdump tiffdump)
   tiff_public_test(tool_tiffinfo)
   target_compile_definitions(unit_tool_tiffinfo PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffinfo>")

@@ -30,6 +30,7 @@
 #include <gtest/gtest.h>
 
 #include "raw_tiff.h"
+#include "tiff_image_compare.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
 #include "tool_runner.h"
@@ -1010,6 +1011,55 @@ TEST(TiffinfoRobustness, CorruptStripStopsUnlessIgnoreOptionGiven)
         << continued.errors;
     EXPECT_NE(continued.errors.find("strip 1"), std::string::npos)
         << continued.errors;
+}
+
+/* ====================================================================
+ * Distributed reader files (ported from tiffinfo.sh and the CMake
+ * add_reader_test invocations)
+ * =================================================================== */
+
+TEST(TiffinfoReader, FullFlagsOnExifGpsFile)
+{
+    const ToolResult result =
+        runTiffinfo({"-c", "-D", "-d", "-j", "-s",
+                     tifftest::imagePath("custom_dir_EXIF_GPS.tiff")});
+    EXPECT_EQ(result.exitCode, 0) << result.errors;
+    /* The EXIF and GPS custom directories are found and listed. */
+    expectInOrder(result.output, {
+                                     "EXIFIFDOffset: 738",
+                                     "GPSIFDOffset: 444",
+                                     "--- EXIF directory within directory 0",
+                                     "TIFF Directory at offset 0x2e2 (738)",
+                                     "--- GPS directory within directory 0",
+                                     "TIFF Directory at offset 0x1bc (444)",
+                                 });
+}
+
+TEST(TiffinfoReader, FullFlagsOnSixteenBitGreyscale)
+{
+    const ToolResult result =
+        runTiffinfo({"-c", "-D", "-d", "-j", "-s",
+                     tifftest::imagePath("minisblack-1c-16b.tiff")});
+    EXPECT_EQ(result.exitCode, 0) << result.errors;
+    expectInOrder(result.output, {
+                                     "Bits/Sample: 16",
+                                     "Strip ",
+                                 });
+}
+
+TEST(TiffinfoReader, SubIfdChainsAreTraversed)
+{
+    const ToolResult result =
+        runTiffinfo({tifftest::imagePath("tiff_with_subifd_chain.tif")});
+    EXPECT_EQ(result.exitCode, 0) << result.errors;
+    expectInOrder(result.output,
+                  {
+                      "SubIFD Offsets:  1800  1324",
+                      "--- SubIFD image descriptor tag within TIFF directory 0 "
+                      "with array of 2 SubIFD chains ---",
+                      "--- SubIFD 0 of chain 0 at offset 0x708 (1800):",
+                      "--- SubIFD 0 of chain 1 at offset 0x52c (1324):",
+                  });
 }
 
 } // namespace
