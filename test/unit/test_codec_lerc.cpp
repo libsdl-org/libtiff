@@ -810,10 +810,11 @@ TEST_F(Lerc, OversizeTileIsRejectedBeforeAllocation)
     /* A 65536x65536 tile needs a 4 GiB uncompressed buffer, which does
      * not fit the codec's unsigned int size accounting.  SetupBuffers()
      * computes the size at 64 bits and refuses anything over UINT_MAX
-     * before allocating.  (See lerc-overflow.md for the analysis of the
-     * remaining 32-bit products in tif_lerc.c; those sit behind this
-     * check or require a >4G-pixel segment, so they cannot be exercised
-     * safely through the public API with modest allocations.) */
+     * before allocating.  The other 32-bit size products in tif_lerc.c
+     * (the pixel count, the mask size and the per-band buffer sizes) are
+     * either bounded by this check or need a segment of more than 4G
+     * pixels, so they cannot be exercised safely through the public API
+     * with modest allocations. */
     RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
     const uint8_t stub[16] = {0};
     const uint64_t data = raw.addData(stub, sizeof(stub));
