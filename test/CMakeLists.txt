@@ -710,6 +710,8 @@ endforeach()
 # the test's message instead.
 set_tests_properties(test_packbits_small_write_buffer PROPERTIES
   SKIP_REGULAR_EXPRESSION "PackBits compression support is not configured: skipped")
+set_tests_properties(logluv_fractional_rows PROPERTIES
+  SKIP_REGULAR_EXPRESSION "SGILog compression support is not configured: skipped")
 
 if(tiff-tools)
   # PPM
