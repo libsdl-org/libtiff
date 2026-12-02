@@ -198,16 +198,21 @@ uint64_t TIFFTileRowSize64(TIFF *tif)
     }
     /* Packed YCbCr data hold one Cb+Cr pair for every
      * HorizontalSampling*VerticalSampling Y values, so the size of one tile
-     * row is not simply tilewidth*bps*spp/8.  Mirror the subsample-aware
-     * computation already used by TIFFScanlineSize64() and
-     * _TIFFStrileSize64() so that the invariant
+     * row is not simply tilewidth*bps*spp/8.  Mirror TIFFScanlineSize64():
+     * compute the size of one row of sampling blocks, which covers
+     * VerticalSampling image rows, and divide by VerticalSampling, so that
+     * the invariant
      *     TIFFTileSize(tif) == TIFFTileRowSize(tif) * td_tilelength
-     * holds for subsampled YCbCr as it does for every other layout.  Without
-     * this, a consumer that allocates TIFFTileSize and strides rows by
-     * TIFFTileRowSize walks past the end of its buffer. */
+     * holds for subsampled YCbCr as it does for every other layout (tile
+     * dimensions are multiples of 16, so the division is exact for the
+     * supported sampling factors).  Without this, a consumer that allocates
+     * TIFFTileSize and strides rows by TIFFTileRowSize walks past the end
+     * of its buffer.  As with TIFFScanlineSize64(), the result is not the
+     * byte size of one visual row of interleaved pixels; it only makes
+     * sense multiplied by a multiple of VerticalSampling. */
     if ((td->td_planarconfig == PLANARCONFIG_CONTIG) &&
-        (td->td_photometric == PHOTOMETRIC_YCBCR) && (td->td_samplesperpixel == 3) &&
-        (!isUpSampled(tif)))
+        (td->td_photometric == PHOTOMETRIC_YCBCR) &&
+        (td->td_samplesperpixel == 3) && (!isUpSampled(tif)))
     {
         uint16_t ycbcrsubsampling[2];
         uint16_t samplingblock_samples;
@@ -228,11 +233,14 @@ uint64_t TIFFTileRowSize64(TIFF *tif)
         }
         samplingblock_samples =
             (uint16_t)(ycbcrsubsampling[0] * ycbcrsubsampling[1] + 2);
-        samplingblocks_hor = TIFFhowmany_32(td->td_tilewidth, ycbcrsubsampling[0]);
+        samplingblocks_hor =
+            TIFFhowmany_32(td->td_tilewidth, ycbcrsubsampling[0]);
         samplingrow_samples = _TIFFMultiply64(tif, samplingblocks_hor,
                                               samplingblock_samples, module);
-        tilerowsize = TIFFhowmany8_64(_TIFFMultiply64(
-            tif, samplingrow_samples, td->td_bitspersample, module));
+        tilerowsize =
+            TIFFhowmany8_64(_TIFFMultiply64(tif, samplingrow_samples,
+                                            td->td_bitspersample, module)) /
+            ycbcrsubsampling[1];
         if (tilerowsize == 0)
         {
             TIFFErrorExtR(tif, module, "Computed tile row size is zero");

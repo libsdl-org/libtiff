@@ -115,7 +115,23 @@ static int PredictorSetup(TIFF *tif)
      * Calculate the scanline/tile-width size in bytes.
      */
     if (isTiled(tif))
-        sp->rowsize = TIFFTileRowSize(tif);
+    {
+        /* The differencing row of a tile has always been the full
+         * interleaved tile width, including for downsampled YCbCr data,
+         * where TIFFTileRowSize() now reports the subsample-aware
+         * TIFFTileSize() / TileLength quotient instead. Keep the
+         * historical length here, computed locally, so that existing
+         * Predictor files keep decoding bit-for-bit and the layouts whose
+         * tile size is not a whole number of differencing rows keep being
+         * rejected at encode time. */
+        uint64_t rowsize64 = _TIFFMultiply64(tif, td->td_bitspersample,
+                                             td->td_tilewidth, module);
+        if (td->td_planarconfig == PLANARCONFIG_CONTIG)
+            rowsize64 =
+                _TIFFMultiply64(tif, rowsize64, td->td_samplesperpixel, module);
+        sp->rowsize =
+            _TIFFCastUInt64ToSSize(tif, TIFFhowmany8_64(rowsize64), module);
+    }
     else
         sp->rowsize = TIFFScanlineSize(tif);
     if (sp->rowsize == 0)
