@@ -158,7 +158,10 @@ linux-fuzzers:
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   script:
-    - apt-get update && apt-get install -y clang nasm zip unzip curl
+    # libclang-rt-dev provides the sanitizer and libFuzzer runtimes; it is
+    # only a recommendation of clang, so name it explicitly.
+    - apt-get update && apt-get install -y clang libclang-rt-dev nasm zip
+      unzip curl
     # The OSS-Fuzz container has none of these optional codecs, and
     # build.sh's link line does not list them, so remove them to build the
     # same libtiff configuration that OSS-Fuzz builds.
