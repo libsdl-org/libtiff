@@ -116,35 +116,6 @@ extern void TIFFCvtIEEEFloatToNative(TIFF *tif, uint32_t n, float *fp);
 extern void TIFFCvtIEEEDoubleToNative(TIFF *tif, uint32_t n, double *dp);
 #endif
 
-/**
- * @brief Classify directory-entry decoding failures.
- * @ingroup libtiff_private_ifd_reading
- *
- * Ok is zero; nonzero values distinguish malformed counts/types, I/O,
- * range, per-sample inconsistency, size ceilings, and allocation failure.
- * Most low-level converters return these for their caller to diagnose. The
- * code alone does not guarantee unchanged outputs or handle state.
- */
-enum TIFFReadDirEntryErr
-{
-    /** @brief Successful or accepted empty conversion. */
-    TIFFReadDirEntryErrOk = 0,
-    /** @brief Unsupported or inconsistent element count. */
-    TIFFReadDirEntryErrCount = 1,
-    /** @brief Unsupported source file data type. */
-    TIFFReadDirEntryErrType = 2,
-    /** @brief Mapped extent, seek, or read failure. */
-    TIFFReadDirEntryErrIo = 3,
-    /** @brief Value cannot be represented by the target integer type. */
-    TIFFReadDirEntryErrRange = 4,
-    /** @brief Per-sample values differ where uniform values are required. */
-    TIFFReadDirEntryErrPsdif = 5,
-    /** @brief Source or target array exceeds the configured sanity ceiling. */
-    TIFFReadDirEntryErrSizesan = 6,
-    /** @brief Allocation, policy, or large-request/file-size rejection. */
-    TIFFReadDirEntryErrAlloc = 7,
-};
-
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryByte(TIFF *tif, TIFFDirEntry *direntry, uint8_t *value);
 static enum TIFFReadDirEntryErr
@@ -216,9 +187,6 @@ TIFFReadDirEntryCheckedLong8(TIFF *tif, TIFFDirEntry *direntry,
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryCheckedSlong8(TIFF *tif, TIFFDirEntry *direntry,
                               int64_t *value);
-static enum TIFFReadDirEntryErr
-TIFFReadDirEntryCheckedRational(TIFF *tif, TIFFDirEntry *direntry,
-                                double *value);
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryCheckedSrational(TIFF *tif, TIFFDirEntry *direntry,
                                  double *value);
@@ -1363,7 +1331,7 @@ TIFFReadDirEntryFloat(TIFF *tif, TIFFDirEntry *direntry, float *value)
         case TIFF_RATIONAL:
         {
             double m;
-            err = TIFFReadDirEntryCheckedRational(tif, direntry, &m);
+            err = _TIFFReadDirEntryCheckedRational(tif, direntry, &m);
             if (err != TIFFReadDirEntryErrOk)
                 return (err);
             *value = (float)m;
@@ -1494,7 +1462,7 @@ TIFFReadDirEntryDouble(TIFF *tif, TIFFDirEntry *direntry, double *value)
             return (TIFFReadDirEntryErrOk);
         }
         case TIFF_RATIONAL:
-            err = TIFFReadDirEntryCheckedRational(tif, direntry, value);
+            err = _TIFFReadDirEntryCheckedRational(tif, direntry, value);
             return (err);
         case TIFF_SRATIONAL:
             err = TIFFReadDirEntryCheckedSrational(tif, direntry, value);
@@ -4454,30 +4422,9 @@ TIFFReadDirEntryCheckedSlong8(TIFF *tif, TIFFDirEntry *direntry, int64_t *value)
     return (TIFFReadDirEntryErrOk);
 }
 
-/**
- * @brief Read a prevalidated rational value.
- * @ingroup libtiff_private_ifd_reading
- *
- * Caller must already validate single-element count and type. In BigTIFF
- * copies the eight inline entry bytes; in classic TIFF reads eight bytes from
- * the file at the entry offset with TIFFReadDirEntryData() (seeking unless
- * memory-mapped). Byte-swaps when TIFF_SWAB is set. Performs no allocation,
- * range validation, diagnostics, or ownership transfer. Divides the unsigned
- * numerator by the denominator in double precision; a zero numerator or
- * denominator gives zero. The output is written only on success.
- *
- * @param[in,out] tif Non-NULL live handle with matching schema/state;
- * serialise access externally.
- * @param[in] direntry Non-NULL parsed entry with host-order tag/type/count
- * and raw offset/inline bytes; borrowed only for this call.
- * @param[out] value Non-NULL caller-owned output slot of the matching
- * representation.
- * @return TIFFReadDirEntryErrOk on success, otherwise an I/O error; use
- * output only on success.
- */
-static enum TIFFReadDirEntryErr
-TIFFReadDirEntryCheckedRational(TIFF *tif, TIFFDirEntry *direntry,
-                                double *value)
+enum TIFFReadDirEntryErr
+_TIFFReadDirEntryCheckedRational(TIFF *tif, TIFFDirEntry *direntry,
+                                 double *value)
 {
     UInt64Aligned_t m;
 

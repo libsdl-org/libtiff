@@ -51,12 +51,7 @@ set(tiff_private_HEADERS
         ${CMAKE_CURRENT_BINARY_DIR}/tif_config.h)
 
 
-add_library(tiff ${TIFF_BUILD_LIB_VALUE} libtiff.def)
-add_library(TIFF::tiff ALIAS tiff)
-
-target_sources(tiff PRIVATE
-        ${tiff_public_HEADERS}
-        ${tiff_private_HEADERS}
+set(tiff_lib_SOURCES
         tif_aux.c
         tif_close.c
         tif_codec.c
@@ -100,6 +95,14 @@ target_sources(tiff PRIVATE
         tif_zip.c
         tif_zstd.c)
 
+add_library(tiff ${TIFF_BUILD_LIB_VALUE} libtiff.def)
+add_library(TIFF::tiff ALIAS tiff)
+
+target_sources(tiff PRIVATE
+        ${tiff_public_HEADERS}
+        ${tiff_private_HEADERS}
+        ${tiff_lib_SOURCES})
+
 if (CMAKE_VERSION VERSION_GREATER_EQUAL 3.16)
   set_property(SOURCE tif_jpeg.c tif_jpeg12.c PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 endif ()
@@ -137,6 +140,8 @@ if (WIN32)
 endif ()
 
 
+# NOTE: tiff_unit copies the LINK_LIBRARIES of tiff after this block; link
+# dependencies added to tiff below it will not reach tiff_unit.
 set(tiff_libs_private_list "") # cmake list
 set(tiff_requires_private "") # cmake string
 
@@ -187,6 +192,40 @@ endif()
 if(CMath_LIBRARY)
   target_link_libraries(tiff PRIVATE ${CMath_LIBRARIES})
   list(APPEND tiff_libs_private_list "${CMath_LIBRARIES}")
+endif()
+
+# Static archive of the library sources, for the unit tests only.  Internal
+# symbols are hidden from the shared library, so the tests link this instead.
+# It is neither installed nor part of the default build.
+if(TIFF_BUILD_UNITTESTS)
+  add_library(tiff_unit STATIC EXCLUDE_FROM_ALL
+              ${tiff_private_HEADERS}
+              ${tiff_lib_SOURCES})
+  if(USE_WIN32_FILEIO)
+    target_sources(tiff_unit PRIVATE tif_win32.c)
+  else()
+    target_sources(tiff_unit PRIVATE tif_unix.c)
+  endif()
+  tiff_target_compile_as_cxx(tiff_unit)
+  target_compile_definitions(tiff_unit PRIVATE TIFF_DO_NOT_USE_NON_EXT_ALLOC_FUNCTIONS)
+  target_include_directories(tiff_unit
+      PUBLIC
+          $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+          $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+      PRIVATE
+          ${TIFF_INCLUDES}
+  )
+  # NOTE: LINK_LIBRARIES of tiff are copied here, so link dependencies added
+  # to the tiff target after this point will not reach tiff_unit.
+  get_target_property(tiff_link_libraries tiff LINK_LIBRARIES)
+  if(tiff_link_libraries)
+    target_link_libraries(tiff_unit PRIVATE ${tiff_link_libraries})
+  endif()
+  if(JPEG_SUPPORT AND JPEG_DUAL_MODE_8_12 AND NOT HAVE_JPEGTURBO_DUAL_MODE_8_12)
+    # The libraries are carried over with LINK_LIBRARIES above.
+    target_include_directories(tiff_unit PRIVATE ${JPEG12_INCLUDE_DIR})
+  endif()
+  set_target_properties(tiff_unit PROPERTIES UNITY_BUILD OFF)
 endif()
 
 set(tiff_libs_private_list "${tiff_libs_private_list}" PARENT_SCOPE)

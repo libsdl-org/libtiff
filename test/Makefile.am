@@ -25,6 +25,8 @@
 
 AUTOMAKE_OPTIONS = 1.11 color-tests parallel-tests foreign
 
+SUBDIRS = . unit
+
 LIBTIFF = $(top_builddir)/libtiff/libtiff.la
 
 # Environment parameters to be used during tests

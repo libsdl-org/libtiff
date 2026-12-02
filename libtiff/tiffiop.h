@@ -3465,6 +3465,61 @@ extern "C"
                                   int32_t a, int32_t b, float *X, float *Y,
                                   float *Z);
 
+    /**
+     * @brief Classify directory-entry decoding failures.
+     * @ingroup libtiff_private_ifd_reading
+     *
+     * Ok is zero; nonzero values distinguish malformed counts/types, I/O,
+     * range, per-sample inconsistency, size ceilings, and allocation failure.
+     * Most low-level converters return these for their caller to diagnose. The
+     * code alone does not guarantee unchanged outputs or handle state.
+     */
+    enum TIFFReadDirEntryErr
+    {
+        /** @brief Successful or accepted empty conversion. */
+        TIFFReadDirEntryErrOk = 0,
+        /** @brief Unsupported or inconsistent element count. */
+        TIFFReadDirEntryErrCount = 1,
+        /** @brief Unsupported source file data type. */
+        TIFFReadDirEntryErrType = 2,
+        /** @brief Mapped extent, seek, or read failure. */
+        TIFFReadDirEntryErrIo = 3,
+        /** @brief Value cannot be represented by the target integer type. */
+        TIFFReadDirEntryErrRange = 4,
+        /** @brief Per-sample values differ where uniform values are required. */
+        TIFFReadDirEntryErrPsdif = 5,
+        /** @brief Source or target array exceeds the configured sanity ceiling. */
+        TIFFReadDirEntryErrSizesan = 6,
+        /** @brief Allocation, policy, or large-request/file-size rejection. */
+        TIFFReadDirEntryErrAlloc = 7,
+    };
+
+    /**
+     * @brief Read a prevalidated rational value.
+     * @ingroup libtiff_private_ifd_reading
+     *
+     * Caller must already validate single-element count and type. In BigTIFF
+     * copies the eight inline entry bytes; in classic TIFF reads eight bytes
+     * from the file at the entry offset (seeking unless memory-mapped).
+     * Byte-swaps when TIFF_SWAB is set. Performs no allocation, range
+     * validation, diagnostics, or ownership transfer. Divides the unsigned
+     * numerator by the denominator in double precision; a zero numerator or
+     * denominator gives zero rather than an error. The output is written only
+     * on success.
+     *
+     * @param[in,out] tif Non-NULL live handle with matching schema/state;
+     * serialise access externally.
+     * @param[in] direntry Non-NULL parsed entry with host-order tag/type/count
+     * and raw offset/inline bytes; borrowed only for this call.
+     * @param[out] value Non-NULL caller-owned output slot for the quotient.
+     * @return TIFFReadDirEntryErrOk on success, or TIFFReadDirEntryErrIo if
+     * the eight bytes at the entry offset cannot be read; the output is valid
+     * only on success. No other enumerator is returned.
+     */
+    extern enum TIFFReadDirEntryErr
+    _TIFFReadDirEntryCheckedRational(TIFF *tif, TIFFDirEntry *direntry,
+                                     double *value);
+
 #if defined(__cplusplus)
 }
 #endif

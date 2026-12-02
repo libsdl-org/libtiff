@@ -56,6 +56,7 @@ rst_sources = \
 	project/acknowledgements.rst \
 	project/bugs.rst \
 	project/labels.rst \
+	project/unit-tests.rst \
 	project/ai-policy.rst \
 	project/mailinglist.rst \
 	project/psc.rst \

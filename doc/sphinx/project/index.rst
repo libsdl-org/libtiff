@@ -24,6 +24,7 @@ Questions should be sent to the :doc:`mailinglist`.
     mailinglist
     bugs
     labels
+    unit-tests
     ai-policy
     psc
     acknowledgements

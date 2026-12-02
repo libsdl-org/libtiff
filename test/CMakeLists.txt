@@ -891,3 +891,7 @@ if(tiff-tools)
            ${tiff_test_extra_args}
            -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffcropTiledBilevelTest.cmake")
 endif()
+
+if(TIFF_BUILD_UNITTESTS)
+  add_subdirectory(unit)
+endif()
