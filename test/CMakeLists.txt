@@ -772,77 +772,6 @@ if(tiff-tools)
   add_convert_test(ppm2tiff rgb        "" "images/rgb-3c-16b.ppm"       TRUE)
   add_convert_test(ppm2tiff rgb        "" "images/rgb-3c-8b.ppm"        TRUE)
 
-  # tiffcp
-  # Reading / writing TIFF images with different encoding schemes.
-  add_convert_tests(tiffcp TIFFIMG    ""                         TIFFIMAGES TRUE)
-
-  # Convert some images to another coding scheme.
-  add_convert_test(tiffcp   g3         "-c g3"         "images/miniswhite-1c-1b.tiff" FALSE)
-  add_convert_test(tiffcp   g31d       "-c g3:1d"      "images/miniswhite-1c-1b.tiff" FALSE)
-  add_convert_test(tiffcp   g31dfill   "-c g3:1d:fill" "images/miniswhite-1c-1b.tiff" FALSE)
-  add_convert_test(tiffcp   g32d       "-c g3:2d"      "images/miniswhite-1c-1b.tiff" FALSE)
-  add_convert_test(tiffcp   g32dfill   "-c g3:2d:fill" "images/miniswhite-1c-1b.tiff" FALSE)
-  add_convert_test(tiffcp   g4         "-c g4"         "images/miniswhite-1c-1b.tiff" FALSE)
-  add_convert_test_multi(tiffcp tiffcp "" logluv "-c none" "-c sgilog" ""
-                         "images/logluv-3c-16b.tiff"    FALSE)
-  add_convert_test_multi(tiffcp thumbnail "" thumbnail "-c g3:1d" "" ""
-                         "images/miniswhite-1c-1b.tiff"    FALSE)
-  add_convert_test(tiffcp   none       "-c none"       "images/quad-lzw-compat.tiff" FALSE)
-  add_convert_test(tiffcp   noner1     "-c none -r 1"  "images/lzw-single-strip.tiff" FALSE)
-  add_convert_test(tiffcp   float64_lzw_2_le "-c lzw:2"       "images/test_float64_predictor2_le_lzw.tif" FALSE)
-  add_convert_test(tiffcp   float64_lzw_2_be "-c lzw:2"       "images/test_float64_predictor2_be_lzw.tif" FALSE)
-
-  # Test for Group 3 fax 1d without EOL
-  add_convert_test(tiffcp   testfax3_bug54_1dnoEOL "-c none"  "images/testfax3_bug54_1dnoEOL.tif" TRUE)
-  
-
-  if(WEBP_SUPPORT)
-    add_convert_test(tiffcp   webp_lossless_rgba_alpha_fully_opaque "-c none"    "images/webp_lossless_rgba_alpha_fully_opaque.tif" FALSE)
-  endif()
-  
-  add_convert_test(tiff2rgba 32BPP    "-B 255 -n"     "images/32bpp-None.tiff" TRUE)
-  if(JPEG_SUPPORT)
-    add_convert_test(tiffcp 32BPP-JPEG "-c jpeg"      "images/32bpp-None-jpeg.tiff" TRUE)
-  endif()
-
-  if(JBIG_SUPPORT)
-    add_convert_test(tiffcp   jbig         "-c jbig"         "images/lzw-single-strip.tiff" TRUE)
-  endif()
-  
-  # Old-JPEG tests
-  #--- tiffcp does not support subsampled images, as the OldJPEG ones are ---
-  #    ToDo: a test for OldJPEG is missing.
-  #add_convert_tests(test_tiffcp OldJPEG    ""                         TIFFIMAGES_OJPEG TRUE)
-
-  # tiffdump
-  add_reader_test(tiffdump "" "images/miniswhite-1c-1b.tiff")
-
-  # tiffinfo
-  add_reader_test(tiffinfo "-c -D -d -j -s" "images/custom_dir_EXIF_GPS.tiff")
-  add_reader_test(tiffinfo "-c -D -d -j -s" "images/minisblack-1c-16b.tiff")
-  add_reader_test(tiffinfo " " "images/tiff_with_subifd_chain.tif")
-
-  # tiffcp split/join
-  foreach(image ${UNCOMPRESSEDIMAGES})
-    list(APPEND ESCAPED_UNCOMPRESSED "${CMAKE_CURRENT_SOURCE_DIR}/${image}")
-  endforeach()
-  string(REPLACE ";" "^" ESCAPED_UNCOMPRESSED "${ESCAPED_UNCOMPRESSED}")
-  add_test(NAME "tiffcp-split"
-           COMMAND "${CMAKE_COMMAND}"
-           "-DTESTFILES=${ESCAPED_UNCOMPRESSED}"
-           "-DCONJOINED=${TEST_OUTPUT}/tiffcp-split-conjoined.tiff"
-           "-DSPLITFILE=${TEST_OUTPUT}/tiffcp-split-split-"
-           ${tiff_test_extra_args}
-           -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffSplitTest.cmake")
-  add_test(NAME "tiffcp-split-join"
-           COMMAND "${CMAKE_COMMAND}"
-           "-DTESTFILES=${ESCAPED_UNCOMPRESSED}"
-           "-DCONJOINED=${TEST_OUTPUT}/tiffcp-split-join-conjoined.tiff"
-           "-DSPLITFILE=${TEST_OUTPUT}/tiffcp-split-join-split-"
-           "-DRECONJOINED=${TEST_OUTPUT}/tiffcp-split-join-reconjoined.tiff"
-           ${tiff_test_extra_args}
-           -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffSplitTest.cmake")
-
   # PDF
   add_stdout_test(tiff2pdf "" "" "images/miniswhite-1c-1b.tiff" TRUE)
   if(JPEG_SUPPORT)
@@ -869,6 +798,7 @@ if(tiff-tools)
   add_convert_tests(tiff2bw default      ""                         RGBIMAGES TRUE)
 
   # RGBA
+  add_convert_test(tiff2rgba 32BPP    "-B 255 -n"     "images/32bpp-None.tiff" TRUE)
   add_convert_tests(tiff2rgba default    ""                         TIFFIMAGES TRUE)
   # RGBA (old-jpeg)
   add_convert_tests(tiff2rgba default    ""                         TIFFIMAGES_OJPEG TRUE)

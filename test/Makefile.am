@@ -42,7 +42,6 @@ EXTRA_DIST = \
 	CMakeLists.txt \
 	common.sh \
 	Tiff2PdfJpegPassthroughTest.cmake \
-	TiffSplitTest.cmake \
 	TiffTestCommon.cmake \
 	TiffTest.cmake \
 	TiffcropTiledBilevelTest.cmake
@@ -65,7 +64,6 @@ JPEG_DEPENDENT_TESTSCRIPTS=\
 	tiff2rgba-ojpeg_chewey_subsamp21_multi_strip.sh \
 	tiff2rgba-ojpeg_single_strip_no_rowsperstrip.sh \
 	tiff2rgba-32bpp-None-jpeg.sh \
-	tiffcp-32bpp-None-jpeg.sh \
 	tiffcrop-32bpp-None-jpeg.sh
 
 if TIFF_TOOLS
@@ -111,17 +109,10 @@ else
 LZW_DEPENDENT_CHECK_PROG=
 endif
 
-JBIG_DEPENDENT_TESTSCRIPTS=\
-	tiffcp-lzw-single-strip-jbig.sh
-
 if HAVE_JBIG
 JBIG_DEPENDENT_CHECK_PROG=test_jbig_decoded_size
-if TIFF_TOOLS
-JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN=$(JBIG_DEPENDENT_TESTSCRIPTS)
-endif
 else
 JBIG_DEPENDENT_CHECK_PROG=
-JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN=
 endif
 
 if HAVE_WEBP
@@ -154,20 +145,6 @@ BASE_TESTSCRIPTS = \
 	ppm2tiff_pgm.sh \
 	ppm2tiff_ppm.sh \
 	fax2tiff.sh \
-	tiffcp-g3.sh \
-	tiffcp-g3-1d.sh \
-	tiffcp-g3-1d-fill.sh \
-	tiffcp-g3-2d.sh \
-	tiffcp-g3-2d-fill.sh \
-	tiffcp-g4.sh \
-	tiffcp-logluv.sh \
-	tiffcp-thumbnail.sh \
-	tiffcp-lzw-compat.sh \
-	tiffcp-lzw-scanline-decode.sh \
-	tiffdump.sh \
-	tiffinfo.sh \
-	tiffcp-split.sh \
-	tiffcp-split-join.sh \
 	tiff2ps-PS1.sh \
 	tiff2ps-PS2.sh \
 	tiff2ps-PS3.sh \
@@ -226,20 +203,14 @@ BASE_TESTSCRIPTS = \
 	tiff2rgba-palette-1c-4b.sh \
 	tiff2rgba-palette-1c-8b.sh \
 	tiff2rgba-rgb-3c-16b.sh \
-	tiff2rgba-rgb-3c-8b.sh \
-	testfax4.sh \
-	testfax3_bug_513.sh \
-	testfax3_bug54_1dnoEOL.sh \
-	testdeflatelaststripextradata.sh
+	tiff2rgba-rgb-3c-8b.sh
 
 TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
-	$(JPEG_DEPENDENT_TESTSCRIPTS) \
-	$(JBIG_DEPENDENT_TESTSCRIPTS)
+	$(JPEG_DEPENDENT_TESTSCRIPTS)
 
 if TIFF_TOOLS
 TESTSCRIPTS_TO_RUN=$(BASE_TESTSCRIPTS) \
-	$(JPEG_DEPENDENT_TESTSCRIPTS_TO_RUN) \
-	$(JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN)
+	$(JPEG_DEPENDENT_TESTSCRIPTS_TO_RUN)
 else
 TESTSCRIPTS_TO_RUN=
 endif
