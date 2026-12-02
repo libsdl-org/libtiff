@@ -1593,17 +1593,18 @@ TIFFReadDirEntryIfd8(TIFF *tif, TIFFDirEntry *direntry, uint64_t *value)
  * *pdest after each successful realloc. On allocation/read failure retains
  * the latest allocation and partial contents for the caller to release with
  * _TIFFfreeExt(); old addresses can already be invalidated. Does not
- * restore file position. Allocation failure is diagnosed; seek/read errors
+ * restore file position. Rejects a non-positive size before seeking or
+ * reallocating. Allocation failure is diagnosed; seek/read errors
  * return codes without a direct helper diagnostic.
  *
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
  * serialise access externally.
  * @param[in] offset Start offset in file bytes.
- * @param[in] size Positive representable requested byte count.
+ * @param[in] size Requested byte count; non-positive values are rejected.
  * @param[in,out] pdest Non-NULL owner slot; caller retains responsibility
  * for the latest pointer on all exits.
- * @return TIFFReadDirEntryErrOk when all bytes read, ErrAlloc or ErrIo
- * otherwise; no rollback.
+ * @return TIFFReadDirEntryErrOk when all bytes read, ErrSizesan for a
+ * non-positive size, ErrAlloc or ErrIo otherwise; no rollback.
  */
 static enum TIFFReadDirEntryErr TIFFReadDirEntryDataAndRealloc(TIFF *tif,
                                                                uint64_t offset,
@@ -1617,7 +1618,7 @@ static enum TIFFReadDirEntryErr TIFFReadDirEntryDataAndRealloc(TIFF *tif,
 
     assert(!isMapped(tif));
     if (size <= 0)
-        return (TIFFReadDirEntryErrCount);
+        return (TIFFReadDirEntryErrSizesan);
 
     if (!SeekOK(tif, offset))
         return (TIFFReadDirEntryErrIo);
@@ -5509,7 +5510,8 @@ TIFFReadDirEntryCheckRangeSlong8Long8(uint64_t value)
  * @brief Copy a raw external byte range into caller storage.
  * @ingroup libtiff_private_ifd_reading
  *
- * Requires positive size and adequate non-overlapping destination. Copies
+ * Requires adequate non-overlapping destination. Rejects a non-positive
+ * size before accessing the destination or performing I/O. Copies
  * mapped bytes after extent checks, or seeks/reads client I/O. Does not
  * swap/convert, allocate, transfer ownership, or issue a direct diagnostic.
  * A short read can partially overwrite the output and move I/O position.
@@ -5517,16 +5519,16 @@ TIFFReadDirEntryCheckRangeSlong8Long8(uint64_t value)
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
  * serialise access externally.
  * @param[in] offset Byte offset of source data.
- * @param[in] size Positive byte count representable by tmsize_t.
- * @param[out] dest Writable caller-owned buffer of size bytes.
- * @return TIFFReadDirEntryErrOk on complete copy, ErrIo on range/seek/read
- * failure; no rollback.
+ * @param[in] size Requested byte count; non-positive values are rejected.
+ * @param[out] dest Writable caller-owned buffer of size bytes for positive size.
+ * @return TIFFReadDirEntryErrOk on complete copy, ErrSizesan for a
+ * non-positive size, ErrIo on range/seek/read failure; no rollback.
  */
 static enum TIFFReadDirEntryErr TIFFReadDirEntryData(TIFF *tif, uint64_t offset,
                                                      tmsize_t size, void *dest)
 {
     if (size <= 0)
-        return (TIFFReadDirEntryErrCount);
+        return (TIFFReadDirEntryErrSizesan);
     if (!isMapped(tif))
     {
         if (!SeekOK(tif, offset))
