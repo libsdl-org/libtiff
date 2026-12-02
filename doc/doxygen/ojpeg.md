@@ -11,9 +11,10 @@ change file position; failures can retain replaced tables, allocated conversion
 storage and active dependency sessions until cleanup. Eight-bit one- and
 three-component input is supported; the codec rejects all encoding requests.
 
-Dependency wrappers return Boolean normal completion and discard libjpeg header,
-row-count and suspension results. A positive wrapper status does not prove full
-sample output. OJPEGPostDecode retains the known whole-strile assumption that can
+Dependency wrappers discard libjpeg header and suspension results, but the
+scanline and raw-data wrappers return the number of rows produced. Missing rows
+inside ImageLength fail decoding; missing rows in final-strile padding are
+zero-filled. OJPEGPostDecode retains the known whole-strile assumption that can
 prematurely destroy a session when called once per scanline (issue 337). Tiny
 malformed tiled sampling layouts also retain existing conversion limitations.
 Use whole-strile access for supported input and check diagnostics/status.

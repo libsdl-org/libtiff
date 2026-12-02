@@ -398,6 +398,12 @@ set_target_properties(test_sgilog_small_write_buffer PROPERTIES LINKER_LANGUAGE 
 target_link_libraries(test_sgilog_small_write_buffer PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_sgilog_small_write_buffer)
 
+add_executable(test_jpeg_separate_short_scanline ../placeholder.h)
+target_sources(test_jpeg_separate_short_scanline PRIVATE test_jpeg_separate_short_scanline.c)
+set_target_properties(test_jpeg_separate_short_scanline PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_jpeg_separate_short_scanline PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_jpeg_separate_short_scanline)
+
 add_executable(test_sgilog_datafmt_change ../placeholder.h)
 target_sources(test_sgilog_datafmt_change PRIVATE test_sgilog_datafmt_change.c)
 set_target_properties(test_sgilog_datafmt_change PROPERTIES LINKER_LANGUAGE CXX)
@@ -533,6 +539,12 @@ target_sources(test_exif_custom_ifd PRIVATE test_exif_custom_ifd.c)
 set_target_properties(test_exif_custom_ifd PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_exif_custom_ifd PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_exif_custom_ifd)
+
+add_executable(test_ojpeg_short_scanlines ../placeholder.h)
+target_sources(test_ojpeg_short_scanlines PRIVATE test_ojpeg_short_scanlines.c)
+set_target_properties(test_ojpeg_short_scanlines PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_ojpeg_short_scanlines PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_ojpeg_short_scanlines)
 
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})

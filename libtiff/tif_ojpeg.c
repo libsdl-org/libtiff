@@ -713,8 +713,9 @@ static int OJPEGPreDecode(TIFF *tif, uint16_t s);
 static int OJPEGPreDecodeSkipRaw(TIFF *tif);
 static int OJPEGPreDecodeSkipScanlines(TIFF *tif);
 static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s);
-static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc);
-static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc);
+static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s);
+static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc,
+                                uint16_t s);
 static void OJPEGPostDecode(TIFF *tif, uint8_t *buf, tmsize_t cc);
 static int OJPEGSetupEncode(TIFF *tif);
 static int OJPEGPreEncode(TIFF *tif, uint16_t s);
@@ -946,8 +947,8 @@ static int jpeg_start_decompress_encap(OJPEGState *sp,
  * Requires a context created by jpeg_create_decompress_encap with the source
  * manager installed. Sets sp->exit_jmpbuf with SETJMP and calls
  * jpeg_read_scanlines(); a libjpeg fatal error returns here through
- * jpeg_encap_unwind. The libjpeg return value is discarded. State libjpeg
- * changed before an error remains in cinfo.
+ * jpeg_encap_unwind. Returns the libjpeg row count. State libjpeg changed
+ * before an error remains in cinfo.
  *
  * @param[in,out] sp Codec state whose exit_jmpbuf holds the jump frame.
  * @param[in,out] cinfo libjpeg decompressor context, normally
@@ -956,8 +957,8 @@ static int jpeg_start_decompress_encap(OJPEGState *sp,
  * array and sample storage for max_lines rows.
  * @param[in] max_lines Maximum number of rows to read; the codec always
  * passes 1.
- * @return One if the dependency returns normally, zero after a fatal error
- * jump; not the dependency operation result or row count.
+ * @return Number of rows produced, or zero if no rows are available or a
+ * fatal error jumps back to the wrapper.
  */
 static int jpeg_read_scanlines_encap(OJPEGState *sp,
                                      tiff_ojpeg_decompress_struct *cinfo,
@@ -970,8 +971,8 @@ static int jpeg_read_scanlines_encap(OJPEGState *sp,
  * Requires a context created by jpeg_create_decompress_encap with the source
  * manager installed. Sets sp->exit_jmpbuf with SETJMP and calls
  * jpeg_read_raw_data(); a libjpeg fatal error returns here through
- * jpeg_encap_unwind. The libjpeg return value is discarded. State libjpeg
- * changed before an error remains in cinfo.
+ * jpeg_encap_unwind. Returns the libjpeg row count. State libjpeg changed
+ * before an error remains in cinfo.
  *
  * @param[in,out] sp Codec state whose exit_jmpbuf holds the jump frame.
  * @param[in,out] cinfo libjpeg decompressor context, normally
@@ -980,8 +981,8 @@ static int jpeg_read_scanlines_encap(OJPEGState *sp,
  * arrays and storage for max_lines rows.
  * @param[in] max_lines Number of rows to read; the codec passes
  * subsampling_ver * 8 (one MCU row).
- * @return One if the dependency returns normally, zero after a fatal error
- * jump; not the dependency operation result or row count.
+ * @return Number of rows produced, or zero if no rows are available or a
+ * fatal error jumps back to the wrapper.
  */
 static int jpeg_read_raw_data_encap(OJPEGState *sp,
                                     tiff_ojpeg_decompress_struct *cinfo,
@@ -1530,16 +1531,17 @@ static int OJPEGPreDecodeSkipScanlines(TIFF *tif)
  * nonzero bytes_per_line. Dispatches raw clump or scanline mode. On failed
  * dispatch, invalid/inactive session or latched raw error, zeroes the
  * entire requested buffer. Dependency/cursor progress and diagnostics
- * remain; no caller buffer retention or ownership transfer. A positive
- * result does not validate discarded dependency row-count results.
+ * remain; no caller buffer retention or ownership transfer. Missing JPEG
+ * lines inside ImageLength fail; missing lines in the final strile's padding
+ * are cleared and succeed.
  *
  * @param[in,out] tif Non-NULL live handle with compatible old-style JPEG
  * state and directory; serialise access.
  * @param[out] buf Writable output of cc bytes.
  * @param[in] cc Number of bytes to decode; unless it is a positive multiple
  * of bytes_per_line the raw or scanline decoder fails.
- * @param[in] s Sample index; unused (the plane is selected by
- * OJPEGPreDecode).
+ * @param[in] s Sample plane index selected by OJPEGPreDecode, used to locate
+ * the current strile within the image.
  * @return One on wrapper completion, zero on detected failure with
  * requested output cleared.
  */
@@ -1547,7 +1549,6 @@ static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
     static const char module[] = "OJPEGDecode";
     OJPEGState *sp = (OJPEGState *)tif->tif_data;
-    (void)s;
     if (!sp->decoder_ok)
     {
         memset(buf, 0, (size_t)cc);
@@ -1576,7 +1577,7 @@ static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     }
     if (sp->libjpeg_jpeg_query_style == 0)
     {
-        if (OJPEGDecodeRaw(tif, buf, cc) == 0)
+        if (OJPEGDecodeRaw(tif, buf, cc, s) == 0)
         {
             memset(buf, 0, (size_t)cc);
             return (0);
@@ -1584,13 +1585,47 @@ static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     }
     else
     {
-        if (OJPEGDecodeScanlines(tif, buf, cc) == 0)
+        if (OJPEGDecodeScanlines(tif, buf, cc, s) == 0)
         {
             memset(buf, 0, (size_t)cc);
             return (0);
         }
     }
     return (1);
+}
+
+/**
+ * @brief Find the image row at the start of the current strip or tile.
+ * @ingroup libtiff_private_ojpeg
+ *
+ * Used to distinguish truncated image data from padding in the last strile.
+ * Reads codec and directory state without modifying it or performing I/O.
+ *
+ * @param[in] tif Non-NULL live handle with old-style JPEG state, a current
+ * strile and valid directory geometry; serialise access.
+ * @param[in] s Current sample plane index, as selected by OJPEGPreDecode.
+ * @return Zero-based image row of the first line of the current strile.
+ */
+static uint64_t OJPEGStrileRowStart(TIFF *tif, uint16_t s)
+{
+    OJPEGState *sp = (OJPEGState *)tif->tif_data;
+    TIFFDirectory *td = &tif->tif_dir;
+    uint32_t strile = isTiled(tif) ? td->td_curtile : td->td_curstrip;
+    uint32_t strile_row;
+
+    if (td->td_planarconfig == PLANARCONFIG_SEPARATE)
+        strile -= (uint32_t)s * td->td_stripsperimage;
+    if (isTiled(tif))
+    {
+        uint32_t tiles_across =
+            TIFFhowmany_32(td->td_imagewidth, td->td_tilewidth);
+        if (tiles_across == 0)
+            tiles_across = 1;
+        strile_row = strile / tiles_across;
+    }
+    else
+        strile_row = strile;
+    return (uint64_t)strile_row * sp->strile_length;
 }
 
 /**
@@ -1610,10 +1645,13 @@ static int OJPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
  * @param[out] buf Writable output of cc bytes.
  * @param[in] cc Number of bytes to decode; zero is returned unless it is
  * a positive multiple of bytes_per_line.
- * @return One after decoding cc bytes, zero on an invalid cc or if libjpeg
- * reports a fatal error; partial output remains.
+ * @param[in] s Sample plane index selected by OJPEGPreDecode, used to locate
+ * the current strile within the image.
+ * @return One after decoding cc bytes, including zero-filled padding past
+ * ImageLength. Zero on invalid cc or missing JPEG lines inside ImageLength;
+ * partial output remains.
  */
-static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc)
+static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
 {
     static const char module[] = "OJPEGDecodeRaw";
     OJPEGState *sp = (OJPEGState *)tif->tif_data;
@@ -1626,6 +1664,7 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc)
     uint32_t q;
     uint8_t *r;
     uint8_t sx, sy;
+    uint64_t row = OJPEGStrileRowStart(tif, s);
     if (cc % sp->bytes_per_line != 0)
     {
         TIFFErrorExtR(tif, module, "Fractional scanline not read");
@@ -1644,8 +1683,15 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc)
                     sp->subsampling_convert_ycbcrimage,
                     (uint32_t)sp->subsampling_ver * 8) == 0)
             {
-                sp->error_in_raw_data_decoding = 1;
-                return (0);
+                if (row < sp->image_length)
+                {
+                    sp->error_in_raw_data_decoding = 1;
+                    return (0);
+                }
+                /* The JPEG frame ends inside this last tile or strip.
+                 * The remaining lines are padding and have no JPEG data. */
+                _TIFFmemset(m, 0, n);
+                return (1);
             }
         }
         oy = sp->subsampling_convert_ybuf +
@@ -1674,6 +1720,7 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc)
             sp->subsampling_convert_state = 0;
         m += sp->bytes_per_line;
         n -= sp->bytes_per_line;
+        row += sp->subsampling_ver;
     } while (n > 0);
     return (1);
 }
@@ -1685,25 +1732,29 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc)
  * Requires a live scanline session. Rejects cc not divisible by
  * bytes_per_line with an error, and returns 0 without a diagnostic for
  * cc <= 0. Requests one row at a time and advances output by
- * bytes_per_line; the encapsulation discards dependency row counts. Partial
- * output/cursor changes survive failure here; OJPEGDecode clears output
- * when propagating failure. Borrows caller output synchronously; no
- * ownership transfer.
+ * bytes_per_line. Partial output/cursor changes survive failure here;
+ * OJPEGDecode clears output when propagating failure. Borrows caller output
+ * synchronously; no ownership transfer.
  *
  * @param[in,out] tif Non-NULL live handle with compatible old-style JPEG
  * state and directory; serialise access.
  * @param[out] buf Writable output of cc bytes.
  * @param[in] cc Number of bytes to decode; zero is returned unless it is
  * a positive multiple of bytes_per_line.
- * @return One after decoding cc bytes, zero on an invalid cc or if libjpeg
- * reports a fatal error; partial output remains.
+ * @param[in] s Sample plane index selected by OJPEGPreDecode, used to locate
+ * the current strile within the image.
+ * @return One after decoding cc bytes, including zero-filled padding past
+ * ImageLength. Zero on invalid cc or missing JPEG lines inside ImageLength;
+ * partial output remains.
  */
-static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc)
+static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc,
+                                uint16_t s)
 {
     static const char module[] = "OJPEGDecodeScanlines";
     OJPEGState *sp = (OJPEGState *)tif->tif_data;
     uint8_t *m;
     tmsize_t n;
+    uint64_t row = OJPEGStrileRowStart(tif, s);
     if (cc % sp->bytes_per_line != 0)
     {
         TIFFErrorExtR(tif, module, "Fractional scanline not read");
@@ -1717,9 +1768,17 @@ static int OJPEGDecodeScanlines(TIFF *tif, uint8_t *buf, tmsize_t cc)
     {
         if (jpeg_read_scanlines_encap(sp, &(sp->libjpeg_jpeg_decompress_struct),
                                       &m, 1) == 0)
-            return (0);
+        {
+            if (row < sp->image_length)
+                return (0);
+            /* The JPEG frame ends inside this last tile or strip.
+             * The remaining lines are padding and have no JPEG data. */
+            _TIFFmemset(m, 0, n);
+            return (1);
+        }
         m += sp->bytes_per_line;
         n -= sp->bytes_per_line;
+        row++;
     } while (n > 0);
     return (1);
 }
@@ -4095,8 +4154,10 @@ static int jpeg_read_scanlines_encap(OJPEGState *sp,
         return 0;
     else
     {
-        jpeg_read_scanlines(cinfo, (JSAMPARRAY)scanlines, max_lines);
-        return 1;
+        /* 0 when libjpeg has no more lines, e.g. when the file declares
+         * more lines than the JPEG frame has: callers treat it as an error. */
+        return (int)jpeg_read_scanlines(cinfo, (JSAMPARRAY)scanlines,
+                                        max_lines);
     }
 }
 #endif
@@ -4110,8 +4171,8 @@ static int jpeg_read_raw_data_encap(OJPEGState *sp,
         return 0;
     else
     {
-        jpeg_read_raw_data(cinfo, (JSAMPIMAGE)data, max_lines);
-        return 1;
+        /* Same as jpeg_read_scanlines_encap(). */
+        return (int)jpeg_read_raw_data(cinfo, (JSAMPIMAGE)data, max_lines);
     }
 }
 #endif
