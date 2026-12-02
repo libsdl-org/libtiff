@@ -440,8 +440,9 @@ static int check_subbyte_tiles(const char *path, unsigned int bps)
                     for (b = 0; b < bps; b++)
                     {
                         size_t pos = (size_t)(x - tilex) * bps + b;
-                        got = (got << 1) |
-                              ((rowp[pos >> 3] >> (7u - (pos & 7u))) & 1u);
+                        got = (got << 1) | (((unsigned int)rowp[pos >> 3] >>
+                                             (7u - (pos & 7u))) &
+                                            1u);
                     }
                     if (got != expect)
                     {
