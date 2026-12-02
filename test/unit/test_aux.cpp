@@ -17,6 +17,15 @@ namespace
 using tifftest::GlobalDiagnostics;
 using tifftest::isDiag;
 
+// Hide a size argument's value from the compiler.  The checked allocators
+// carry allocation-size attributes, so GCC diagnoses deliberately invalid
+// constant sizes (-Walloc-size-larger-than) in the tests that pass them.
+tmsize_t opaque(tmsize_t v)
+{
+    volatile tmsize_t hidden = v;
+    return hidden;
+}
+
 // A writable in-memory TIFF whose diagnostics are captured.  The TIFF
 // handle is only used by the functions under test for error reporting.
 class AuxTest : public ::testing::Test
@@ -459,14 +468,15 @@ TEST_F(AuxTest, CheckMallocZeroRejected)
     EXPECT_EQ(_TIFFCheckMalloc(tif_, 0, 4, "zero count"), nullptr);
     EXPECT_TRUE(capture_.errorsContain("Failed to allocate memory for zero"));
     EXPECT_EQ(_TIFFCheckMalloc(tif_, 4, 0, "zero size"), nullptr);
-    EXPECT_EQ(_TIFFCheckMalloc(tif_, -1, 4, "negative"), nullptr);
+    EXPECT_EQ(_TIFFCheckMalloc(tif_, opaque(-1), 4, "negative"), nullptr);
     EXPECT_EQ(capture_.errors().size(), 3u);
 }
 
 TEST_F(AuxTest, CheckMallocOverflowRejected)
 {
-    EXPECT_EQ(_TIFFCheckMalloc(tif_, TIFF_TMSIZE_T_MAX, 2, "huge array"),
-              nullptr);
+    EXPECT_EQ(
+        _TIFFCheckMalloc(tif_, opaque(TIFF_TMSIZE_T_MAX), 2, "huge array"),
+        nullptr);
     EXPECT_TRUE(capture_.errorsContain("Failed to allocate memory for huge"));
     // Only the allocation diagnostic is emitted, not the arithmetic one.
     EXPECT_FALSE(capture_.errorsContain("Integer overflow"));
@@ -492,7 +502,8 @@ TEST_F(AuxTest, CheckReallocFailureKeepsOriginal)
 {
     void *p = _TIFFCheckMalloc(tif_, 8, 1, "buf");
     ASSERT_NE(p, nullptr);
-    EXPECT_EQ(_TIFFCheckRealloc(tif_, p, TIFF_TMSIZE_T_MAX, 2, "big"), nullptr);
+    EXPECT_EQ(_TIFFCheckRealloc(tif_, p, opaque(TIFF_TMSIZE_T_MAX), 2, "big"),
+              nullptr);
     EXPECT_TRUE(capture_.errorsContain("Failed to allocate memory for big"));
     // The original block is untouched and still owned by the caller.
     _TIFFfreeExt(tif_, p);

@@ -112,8 +112,8 @@ struct Spec
     uint16_t photometric;
     uint32_t rowsPerStrip; /* 0 means one strip of all rows */
     uint16_t planarconfig = PLANARCONFIG_CONTIG;
-    std::vector<uint16_t> extra; /* ExtraSamples values */
-    std::optional<uint16_t> inkset;
+    std::vector<uint16_t> extra{}; /* ExtraSamples values */
+    std::optional<uint16_t> inkset{};
 };
 
 void setTags(TIFF *tif, const Spec &s)
@@ -130,12 +130,16 @@ void setTags(TIFF *tif, const Spec &s)
     const uint32_t rps = s.rowsPerStrip != 0 ? s.rowsPerStrip : s.length;
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rps), 1);
     if (!s.extra.empty())
+    {
         ASSERT_EQ(TIFFSetField(tif, TIFFTAG_EXTRASAMPLES,
                                static_cast<uint16_t>(s.extra.size()),
                                s.extra.data()),
                   1);
+    }
     if (s.inkset)
+    {
         ASSERT_EQ(TIFFSetField(tif, TIFFTAG_INKSET, *s.inkset), 1);
+    }
 }
 
 /* Write a contiguous stripped image from its packed scanlines. */

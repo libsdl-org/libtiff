@@ -154,7 +154,9 @@ void writeFaxImage(MemoryTiff &mem, uint16_t compression, uint32_t width,
     ASSERT_NE(w, nullptr);
     setFaxFields(w, compression, width, length, rowsPerStrip);
     if (group3options != 0)
+    {
         ASSERT_EQ(TIFFSetField(w, TIFFTAG_GROUP3OPTIONS, group3options), 1);
+    }
     const size_t stride = rowBytes(width);
     for (uint32_t y = 0; y < length; y++)
         ASSERT_EQ(TIFFWriteScanline(

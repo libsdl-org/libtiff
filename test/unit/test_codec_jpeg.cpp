@@ -128,9 +128,13 @@ void writeGreyJpeg(MemoryTiff &mem, const char *mode, uint32_t width,
     ASSERT_NE(tif, nullptr);
     setGreyFields(tif, width, length, rowsPerStrip);
     if (quality >= 0)
+    {
         ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEGQUALITY, quality), 1);
+    }
     if (tablesMode >= 0)
+    {
         ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEGTABLESMODE, tablesMode), 1);
+    }
     for (uint32_t y = 0; y < length; y++)
     {
         std::vector<uint8_t> row(&pixels[y * width],

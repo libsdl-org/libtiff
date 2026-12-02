@@ -851,7 +851,9 @@ TEST_F(PixarLog, UnsupportedDepthOrFormatRejectedAtSetup)
         ASSERT_NE(w, nullptr);
         setFields(w, 8, 1, 1, c.bps, 1);
         if (c.sampleFormat != 0)
+        {
             ASSERT_EQ(TIFFSetField(w, TIFFTAG_SAMPLEFORMAT, c.sampleFormat), 1);
+        }
         std::vector<uint8_t> buffer(8 * 4, 0);
         EXPECT_EQ(
             TIFFWriteEncodedStrip(w, 0, buffer.data(),

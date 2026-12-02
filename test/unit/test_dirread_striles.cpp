@@ -961,7 +961,9 @@ TEST(StrileLoading, DeferredLoadReadFaultsSurfaceErrors)
         else
             EXPECT_TRUE(cnt == 0 || cnt == refCounts[0]) << cnt;
         if (offErr != 0 || cntErr != 0)
+        {
             EXPECT_FALSE(cap.errors().empty());
+        }
 
         /* A strip read either succeeds completely or fails cleanly. */
         std::vector<uint8_t> row(kDefWidth, 0xEE);

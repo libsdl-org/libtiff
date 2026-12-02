@@ -835,7 +835,7 @@ void patchStripOffsetPastEof(MemoryTiff &mt, uint32_t strip)
     auto &d = mt.data();
     auto get16 = [&d](size_t at)
     { return static_cast<uint32_t>(d.at(at) | d.at(at + 1) << 8); };
-    auto get32 = [&d, &get16](size_t at)
+    auto get32 = [&get16](size_t at)
     { return get16(at) | get16(at + 2) << 16; };
     ASSERT_GE(d.size(), 8u);
     ASSERT_EQ(d[0], 'I');

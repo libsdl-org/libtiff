@@ -106,11 +106,15 @@ std::vector<T> stripRoundTrip(MemoryTiff &mem, ErrorCapture &capture,
     setFields(w, width, length, length, static_cast<uint16_t>(sizeof(T) * 8),
               sampleFormat);
     if (maxZError != 0.0)
+    {
         EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_MAXZERROR, maxZError), 1);
+    }
     if (additionalCompression >= 0)
+    {
         EXPECT_EQ(TIFFSetField(w, TIFFTAG_LERC_ADD_COMPRESSION,
                                additionalCompression),
                   1);
+    }
     std::vector<T> src = pixels; /* the writer may alter its input */
     EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, src.data(), nbytes), nbytes);
     TIFFClose(w);

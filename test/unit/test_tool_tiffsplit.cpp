@@ -379,7 +379,7 @@ TEST_F(TiffSplit, SplitCopiesKnownTagsAndPixelsPerPage)
         const PageSpec &spec = pages[i];
         TIFF *r = TIFFOpen(splitName(prefix, i + 1).c_str(), "r");
         ASSERT_NE(r, nullptr);
-        EXPECT_EQ(TIFFNumberOfDirectories(r), 1); /* single-page output */
+        EXPECT_EQ(TIFFNumberOfDirectories(r), 1u); /* single-page output */
 
         uint32_t longv = 0;
         ASSERT_EQ(TIFFGetField(r, TIFFTAG_SUBFILETYPE, &longv), 1);

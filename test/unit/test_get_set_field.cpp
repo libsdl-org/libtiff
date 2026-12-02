@@ -46,14 +46,6 @@ using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
 
 TiffPtr adopt(TIFF *tif) { return TiffPtr(tif, &TIFFClose); }
 
-bool anyContains(const std::vector<std::string> &v, const char *substr)
-{
-    for (const auto &s : v)
-        if (s.find(substr) != std::string::npos)
-            return true;
-    return false;
-}
-
 /* va_list wrappers, so that the V* entry points are called as documented. */
 int vSetField(TIFF *tif, uint32_t tag, ...)
 {

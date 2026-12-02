@@ -858,8 +858,10 @@ TEST_P(WriteBuffer, SetupSucceedsAndImageRoundTrips)
         EXPECT_TRUE(cap.errors().empty());
         EXPECT_TRUE(cap.warnings().empty());
         if (w.caller)
+        {
             EXPECT_EQ(rawbuf,
                       std::vector<uint8_t>(static_cast<size_t>(w.size), 0xCC));
+        }
     }
     ASSERT_NO_FATAL_FAILURE(expectImage(mt, c));
 }

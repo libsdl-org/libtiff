@@ -77,10 +77,14 @@ void setLzwFields(TIFF *tif, uint32_t width, uint32_t length,
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_LZW), 1);
     if (predictor != 0)
+    {
         ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PREDICTOR, predictor), 1);
+    }
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
     if (sampleFormat != 0)
+    {
         ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, sampleFormat), 1);
+    }
 }
 
 // Read back the compressed bytes of strip 0 for transplanting.

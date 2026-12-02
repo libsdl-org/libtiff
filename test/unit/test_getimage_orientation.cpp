@@ -190,7 +190,9 @@ void writeOriented(MemoryTiff &mt, uint16_t orientation, bool tiled)
                            static_cast<uint16_t>(COMPRESSION_NONE)),
               1);
     if (orientation != kNoOrientationTag)
+    {
         ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ORIENTATION, orientation), 1);
+    }
     if (tiled)
     {
         constexpr uint32_t tw = 32;

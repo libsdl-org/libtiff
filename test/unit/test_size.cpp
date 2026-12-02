@@ -192,10 +192,12 @@ void setConfig(TIFF *tif, const Config &c, uint32_t width, uint32_t length)
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, c.planar), 1);
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, c.photometric), 1);
     if (c.photometric == PHOTOMETRIC_YCBCR)
+    {
         ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING,
                                static_cast<uint16_t>(2),
                                static_cast<uint16_t>(2)),
                   1);
+    }
 }
 
 void setRowsPerStrip(TIFF *tif, uint32_t rps)
@@ -397,7 +399,9 @@ TEST_P(StripMatrix, SizesAndCounts)
         ASSERT_NO_FATAL_FAILURE(
             setConfig(tif.get(), c.config, kStripWidth, kStripLength));
         if (c.rowsPerStrip != kRpsUnset)
+        {
             ASSERT_NO_FATAL_FAILURE(setRowsPerStrip(tif.get(), c.rowsPerStrip));
+        }
         {
             SCOPED_TRACE("write handle");
             ASSERT_NO_FATAL_FAILURE(checkStripSizes(tif.get(), cap_, c));

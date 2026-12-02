@@ -41,8 +41,15 @@ using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
 
 TiffPtr adopt(TIFF *tif) { return TiffPtr(tif, &TIFFClose); }
 
-/* Owns a FILE so that a failed ASSERT cannot leak it. */
-using FilePtr = std::unique_ptr<FILE, decltype(&std::fclose)>;
+/* Owns a FILE so that a failed ASSERT cannot leak it.  A deleter type
+ * rather than decltype(&std::fclose): taking the address of a standard
+ * library function is unspecified, and glibc's attributes on fclose draw
+ * -Wignored-attributes when its type is used as a template argument. */
+struct FileCloser
+{
+    void operator()(FILE *fp) const { std::fclose(fp); }
+};
+using FilePtr = std::unique_ptr<FILE, FileCloser>;
 
 bool hostIsBigEndian()
 {
@@ -118,7 +125,7 @@ void writeTiled(MemoryTiff &mem, ErrorCapture &cap)
 /* Print the current directory with the given flags and return the text. */
 void printDirectory(TIFF *tif, long flags, std::string &out)
 {
-    FilePtr fp(std::tmpfile(), &std::fclose);
+    FilePtr fp(std::tmpfile());
     ASSERT_NE(fp, nullptr);
     TIFFPrintDirectory(tif, fp.get(), flags);
     ASSERT_EQ(std::fflush(fp.get()), 0);

@@ -71,12 +71,6 @@ std::vector<std::string> errorsSince(ErrorCapture &cap, const Mark &m)
             cap.errors().end()};
 }
 
-std::vector<std::string> warningsSince(ErrorCapture &cap, const Mark &m)
-{
-    return {cap.warnings().begin() + static_cast<std::ptrdiff_t>(m.warnings),
-            cap.warnings().end()};
-}
-
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
@@ -353,8 +347,8 @@ struct RawSpec
     uint16_t spp = 1;
     uint16_t bps = 8;
     std::optional<uint16_t> photometric = PHOTOMETRIC_MINISBLACK;
-    std::optional<uint32_t> rowsPerStrip; /* default: length */
-    std::vector<uint8_t> payload;         /* default: zeros, nominal size */
+    std::optional<uint32_t> rowsPerStrip{}; /* default: length */
+    std::vector<uint8_t> payload{};         /* default: zeros, nominal size */
 };
 
 std::vector<uint8_t> rawFileBytes(const RawSpec &s,
@@ -1312,7 +1306,9 @@ TEST(GetImageFaults, ReadAndSeekFaultSweepOnWholeImageRead)
         const int ok = TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1);
         mt.resetFaults();
         if (k == reads)
+        {
             EXPECT_EQ(ok, 1) << "k " << k;
+        }
         if (ok == 1)
             ASSERT_NO_FATAL_FAILURE(expectBottomUp(raster, w, h, 3))
                 << "k " << k;
@@ -1329,7 +1325,9 @@ TEST(GetImageFaults, ReadAndSeekFaultSweepOnWholeImageRead)
         const int ok = TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1);
         mt.resetFaults();
         if (k == seeks)
+        {
             EXPECT_EQ(ok, 1) << "k " << k;
+        }
         if (ok == 1)
             ASSERT_NO_FATAL_FAILURE(expectBottomUp(raster, w, h, 3))
                 << "k " << k;
@@ -1377,7 +1375,9 @@ TEST(GetImageFaults, ReadFaultSweepOnBeginGetEnd)
             std::vector<uint32_t> raster(w * h, kPoison);
             const int ok = TIFFRGBAImageGet(&img, raster.data(), w, h);
             if (k == reads)
+            {
                 EXPECT_EQ(ok, 1) << "k " << k;
+            }
             if (ok == 1)
                 ASSERT_NO_FATAL_FAILURE(expectBottomUp(raster, w, h, 3))
                     << "k " << k;
