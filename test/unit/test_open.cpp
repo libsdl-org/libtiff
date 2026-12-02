@@ -15,6 +15,7 @@
  * pinned in test_api_signatures.cpp and they have no behavioural test here.
  */
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
@@ -485,8 +486,11 @@ TEST(SetWriteOffset, WithoutResetRepeatedRawWritesAppendToStrip)
     EXPECT_EQ(TIFFGetStrileOffset(tif.get(), 0), 8u);
     EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 0), 2u * kWidth);
     ASSERT_GE(mem.data().size(), 8u + 2u * kWidth);
-    std::vector<uint8_t> expected = a;
-    expected.insert(expected.end(), b.begin(), b.end());
+    /* Build the expected bytes at their final size: GCC 15 reports a false
+     * -Warray-bounds in libstdc++ when appending with vector::insert. */
+    std::vector<uint8_t> expected(2 * kWidth);
+    std::copy(a.begin(), a.end(), expected.begin());
+    std::copy(b.begin(), b.end(), expected.begin() + kWidth);
     EXPECT_EQ(std::vector<uint8_t>(mem.data().begin() + 8,
                                    mem.data().begin() + 8 + 2 * kWidth),
               expected);
