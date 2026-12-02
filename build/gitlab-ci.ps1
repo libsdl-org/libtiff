@@ -87,7 +87,8 @@ function Initialize-Vcpkg {
             "liblzma",        # LZMA codec
             "zstd",           # ZSTD codec
             "libwebp",        # WebP codec
-            "lerc"            # LERC codec
+            "lerc",           # LERC codec
+            "gtest"           # Unit test framework (unit tests are required)
         )
 
         # Determine triplet based on LinkType
