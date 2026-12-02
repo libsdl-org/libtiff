@@ -78,11 +78,12 @@ static int JBIGSetupDecode(TIFF *tif)
  * without checking that helper status. Creates a temporary dependency
  * decoder, decodes all raw input and frees it on every ordinary exit.
  * Dependency error clears requested output and diagnoses; a decoded image
- * smaller than the request warns and zero-pads, while a larger image is
- * rejected before copying. Requires decoded size casts to be representable.
- * Success copies plane zero then consumes all raw bytes; failure can leave
- * raw bytes reversed or output changed. No caller ownership transfer or
- * direct client I/O.
+ * smaller than the request warns and zero-pads, while a larger image, one
+ * whose size is not representable as tmsize_t, or a missing decoded image is
+ * diagnosed and clears requested output before rejection. Success copies
+ * plane zero then consumes all raw bytes; failure can leave raw bytes
+ * reversed or output changed. No caller ownership transfer or direct client
+ * I/O.
  *
  * @param[in,out] tif Non-NULL live JBIG handle with coherent writable raw
  * storage and validated single-strip geometry; serialise access.
@@ -99,7 +100,9 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
     struct jbg_dec_state decoder;
     int decodeStatus = 0;
     unsigned char *pImage = NULL;
-    unsigned long decodedSize;
+    unsigned long decodedSizeUL;
+    uint64_t decodedSize64;
+    tmsize_t decodedSize;
     (void)s;
 
     if (isFillOrder(tif, tif->tif_dir.td_fillorder))
@@ -139,31 +142,66 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
                       jbg_strerror(decodeStatus)
 #endif
         );
-        memset(buffer, 0, (size_t)size);
+        if (size > 0)
+            memset(buffer, 0, (size_t)size);
         jbg_dec_free(&decoder);
         return 0;
     }
 
-    decodedSize = jbg_dec_getsize(&decoder);
-    if ((tmsize_t)decodedSize < size)
+    /* jbg_dec_getsize() returns unsigned long while the destination size is
+     * tmsize_t. Down-casting the decoded size to tmsize_t for the bounds
+     * compare turns oversize values negative, which bypasses the compare and
+     * lets the copy/zeroing below write out of bounds. Compare in the
+     * unsigned domain first and only then narrow to tmsize_t. The compare
+     * uses a uint64_t local rather than casts so that it is not a
+     * constant-range compare on LLP64, where unsigned long is 32 bits.
+     */
+    decodedSizeUL = jbg_dec_getsize(&decoder);
+    decodedSize64 = decodedSizeUL;
+    if (decodedSize64 > (uint64_t)TIFF_TMSIZE_T_MAX)
     {
-        memset(buffer + decodedSize, 0, (size_t)(size - (tmsize_t)decodedSize));
-        TIFFWarningExtR(tif, "JBIG",
-                        "Only decoded %lu bytes, whereas %" TIFF_SSIZE_FORMAT
-                        " requested",
-                        decodedSize, size);
+        TIFFErrorExtR(tif, "JBIG",
+                      "Decoded %lu bytes, which exceeds the maximum supported "
+                      "size of %" TIFF_SSIZE_FORMAT " bytes",
+                      decodedSizeUL, (tmsize_t)TIFF_TMSIZE_T_MAX);
+        if (size > 0)
+            memset(buffer, 0, (size_t)size);
+        jbg_dec_free(&decoder);
+        return 0;
     }
-    else if ((tmsize_t)decodedSize > size)
+    decodedSize = (tmsize_t)decodedSizeUL;
+    if (decodedSize > size)
     {
         TIFFErrorExtR(tif, "JBIG",
                       "Decoded %lu bytes, whereas %" TIFF_SSIZE_FORMAT
                       " were requested",
-                      decodedSize, size);
+                      decodedSizeUL, size);
+        if (size > 0)
+            memset(buffer, 0, (size_t)size);
         jbg_dec_free(&decoder);
         return 0;
     }
-    pImage = jbg_dec_getimage(&decoder, 0);
-    _TIFFmemcpy(buffer, pImage, (tmsize_t)decodedSize);
+    if (decodedSize < size)
+    {
+        memset(buffer + decodedSize, 0, (size_t)(size - decodedSize));
+        TIFFWarningExtR(tif, "JBIG",
+                        "Only decoded %lu bytes, whereas %" TIFF_SSIZE_FORMAT
+                        " requested",
+                        decodedSizeUL, size);
+    }
+    if (decodedSize > 0)
+    {
+        pImage = jbg_dec_getimage(&decoder, 0);
+        if (pImage == NULL)
+        {
+            TIFFErrorExtR(tif, "JBIG", "JBIG decoder returned no image data");
+            if (size > 0)
+                memset(buffer, 0, (size_t)size);
+            jbg_dec_free(&decoder);
+            return 0;
+        }
+        _TIFFmemcpy(buffer, pImage, decodedSize);
+    }
     jbg_dec_free(&decoder);
 
     tif->tif_rawcp += tif->tif_rawcc;

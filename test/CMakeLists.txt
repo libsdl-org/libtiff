@@ -135,6 +135,13 @@ set_target_properties(strip_rw PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(strip_rw PRIVATE tiff tiff_port)
 list(APPEND simple_tests strip_rw)
 
+# LogLuv strip/tile row-multiple precondition (tif_luv.c)
+add_executable(logluv_fractional_rows ../placeholder.h)
+target_sources(logluv_fractional_rows PRIVATE logluv_fractional_rows.c)
+set_target_properties(logluv_fractional_rows PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(logluv_fractional_rows PRIVATE tiff tiff_port)
+list(APPEND simple_tests logluv_fractional_rows)
+
 add_executable(rewrite ../placeholder.h)
 target_sources(rewrite PRIVATE rewrite_tag.c)
 set_target_properties(rewrite PROPERTIES LINKER_LANGUAGE CXX)
@@ -217,6 +224,14 @@ add_executable(read_from_user_buffer ../placeholder.h)
 target_sources(read_from_user_buffer PRIVATE read_from_user_buffer.c)
 target_link_libraries(read_from_user_buffer PRIVATE tiff tiff_port)
 list(APPEND simple_tests read_from_user_buffer)
+
+if(JBIG_SUPPORT)
+  add_executable(test_jbig_decoded_size ../placeholder.h)
+  target_sources(test_jbig_decoded_size PRIVATE test_jbig_decoded_size.c)
+  set_target_properties(test_jbig_decoded_size PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_jbig_decoded_size PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_jbig_decoded_size)
+endif()
 
 add_executable(custom_dir ../placeholder.h)
 target_sources(custom_dir PRIVATE custom_dir.c)
@@ -506,6 +521,23 @@ set_target_properties(test_pixarlog_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_pixarlog_stale_tags PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_pixarlog_stale_tags)
 
+add_executable(test_ycbcr_tile_row_size ../placeholder.h)
+target_sources(test_ycbcr_tile_row_size PRIVATE test_ycbcr_tile_row_size.c)
+set_target_properties(test_ycbcr_tile_row_size PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_ycbcr_tile_row_size PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_ycbcr_tile_row_size)
+if(tiff-tools)
+  add_executable(test_tiffcp_multibyte_separate ../placeholder.h)
+  target_sources(test_tiffcp_multibyte_separate
+                 PRIVATE test_tiffcp_multibyte_separate.c)
+  set_target_properties(test_tiffcp_multibyte_separate
+                        PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_tiffcp_multibyte_separate PRIVATE tiff tiff_port)
+  target_compile_definitions(test_tiffcp_multibyte_separate
+                             PRIVATE TIFFCP_PATH="$<TARGET_FILE:tiffcp>")
+  add_dependencies(test_tiffcp_multibyte_separate tiffcp)
+  list(APPEND simple_tests test_tiffcp_multibyte_separate)
+endif()
 add_executable(test_exif_custom_ifd ../placeholder.h)
 target_sources(test_exif_custom_ifd PRIVATE test_exif_custom_ifd.c)
 set_target_properties(test_exif_custom_ifd PROPERTIES LINKER_LANGUAGE CXX)
@@ -726,6 +758,12 @@ endforeach()
 # the test's message instead.
 set_tests_properties(test_packbits_small_write_buffer PROPERTIES
   SKIP_REGULAR_EXPRESSION "PackBits compression support is not configured: skipped")
+set_tests_properties(logluv_fractional_rows PROPERTIES
+  SKIP_REGULAR_EXPRESSION "SGILog compression support is not configured: skipped")
+if(JBIG_SUPPORT)
+  set_tests_properties(test_jbig_decoded_size PROPERTIES
+    SKIP_REGULAR_EXPRESSION "size gate not exercised: skipped")
+endif()
 
 if(tiff-tools)
   # PPM

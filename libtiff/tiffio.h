@@ -2160,14 +2160,20 @@ extern "C"
      */
     extern tmsize_t TIFFVStripSize(TIFF *tif, uint32_t nrows);
     /**
-     * @brief Compute the ordinary packed byte count of one tile row.
+     * @brief Compute the packed byte count of one tile row.
      * @ingroup libtiff_public_image_layout
      *
      * Uses TileWidth*BitsPerSample and, for contiguous storage,
-     * SamplesPerPixel; rounds once to bytes. Requires nonzero
-     * TileWidth/TileLength and nonzero contiguous sample count, diagnosing
-     * invalid/zero results. Does not model packed YCbCr sampling groups or
-     * multiply by TileDepth. Returns a scalar without acquiring input/output
+     * SamplesPerPixel; rounds once to bytes. Packed contiguous three-sample
+     * YCbCr without upsampling instead computes the byte count of one row of
+     * sampling blocks and divides by vertical subsampling, as
+     * TIFFScanlineSize64() does, so that TIFFTileSize64() equals this value
+     * times TileLength; the result is then not the size of one visual row and
+     * is only meaningful multiplied by a multiple of the vertical subsampling.
+     * Invalid packed subsampling values are rejected with a diagnostic.
+     * Requires nonzero TileWidth/TileLength and nonzero contiguous sample
+     * count, diagnosing invalid/zero results. Does not multiply by TileDepth.
+     * Returns a scalar without acquiring input/output
      * storage or allocating an output buffer. Does not read/decode pixels,
      * validate actual buffer capacity, or persist tag values.
      * Arithmetic/geometry failures may dispatch diagnostics; zero can mean an
@@ -2182,18 +2188,20 @@ extern "C"
      */
     extern uint64_t TIFFTileRowSize64(TIFF *tif);
     /**
-     * @brief Compute the ordinary packed byte count of one tile row.
+     * @brief Compute the packed byte count of one tile row.
      * @ingroup libtiff_public_image_layout
      *
      * Delegates to TIFFTileRowSize64() and rejects results above
      * TIFF_TMSIZE_T_MAX through _TIFFCastUInt64ToSSize(), returning zero with a
      * diagnostic. Uses TileWidth*BitsPerSample and, for contiguous storage,
-     * SamplesPerPixel; rounds once to bytes. Requires nonzero
-     * TileWidth/TileLength and nonzero contiguous sample count, diagnosing
-     * invalid/zero results. Does not model packed YCbCr sampling groups or
-     * multiply by TileDepth. Returns a scalar without acquiring input/output
-     * storage or allocating an output buffer. Does not read/decode pixels,
-     * validate actual buffer capacity, or persist tag values.
+     * SamplesPerPixel; rounds once to bytes. Packed contiguous three-sample
+     * YCbCr without upsampling follows the TIFFTileRowSize64() sampling-block
+     * rule, so the result times TileLength equals TIFFTileSize() but is not
+     * the size of one visual row. Requires nonzero TileWidth/TileLength and
+     * nonzero contiguous sample count, diagnosing invalid/zero results. Does
+     * not multiply by TileDepth. Returns a scalar without acquiring
+     * input/output storage or allocating an output buffer. Does not read/decode
+     * pixels, validate actual buffer capacity, or persist tag values.
      * Arithmetic/geometry failures may dispatch diagnostics; zero can mean an
      * empty result or rejection. Not every rounding/count rejection is
      * separately diagnosed; see @ref image_layout. There is no general

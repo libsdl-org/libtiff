@@ -14,7 +14,7 @@ These operations describe the current directory; they do not replace the
 | TIFFRasterScanlineSize64()/TIFFRasterScanlineSize() | All sample channels of a packed raster row | Contiguous rows round once; separate planes round independently before multiplication; no packed YCbCr group model |
 | TIFFVStripSize64()/TIFFVStripSize() | Requested strip row count | UINT32_MAX means ImageLength; other values are not clipped to it |
 | TIFFStripSize64()/TIFFStripSize() | min(RowsPerStrip, ImageLength) rows | Nominal decoded-size estimate, not the exact shorter last strip or stored encoded size |
-| TIFFTileRowSize64()/TIFFTileRowSize() | Ordinary packed tile-width row | Does not model packed YCbCr sampling groups or multiply by TileDepth |
+| TIFFTileRowSize64()/TIFFTileRowSize() | Packed tile-width row; TileLength times this is TIFFTileSize() | Packed YCbCr uses the sampling-row size divided by vertical subsampling, not one visual row; does not multiply by TileDepth |
 | TIFFVTileSize64()/TIFFVTileSize() | Requested tile row count | Requires nonzero configured tile dimensions; UINT32_MAX is not an all-image sentinel |
 | TIFFTileSize64()/TIFFTileSize() | Configured TileLength rows | TileDepth is checked but is not multiplied into this implementation's result |
 | TIFFRawStripSize64()/TIFFRawStripSize() | Stored strip/strile byte-count metadata | May load deferred arrays; not a decoded output-buffer size or proof that the bytes exist |
