@@ -30,9 +30,10 @@
  * The oversize decoded size is injected by interposing jbg_dec_getsize()
  * with a weak definition; the real JBIG encode/decode path through
  * TIFFReadEncodedStrip() is exercised with only the reported decoded size
- * altered. If the build links jbig-kit statically the weak definition is
- * dropped, the gate cannot be exercised, and the test only checks the
- * control path.
+ * altered. Where the platform or linkage resolves jbg_dec_getsize() to the
+ * real jbig-kit definition instead (macOS two-level namespace, PE/DLL,
+ * stock static archives), the gate cannot be exercised and the test skips
+ * after checking the control path.
  */
 
 #include <stdarg.h>
@@ -54,7 +55,7 @@ struct jbg_dec_state; /* opaque here: only the symbol interposition matters */
 #ifdef __cplusplus
 extern "C"
 #endif
-unsigned long jbg_dec_getsize(const struct jbg_dec_state *s);
+    unsigned long jbg_dec_getsize(const struct jbg_dec_state *s);
 
 #if defined(__GNUC__) || defined(__clang__)
 #define TIFF_TEST_WEAK __attribute__((weak))
@@ -68,8 +69,7 @@ static volatile int g_inject_oversize = 0;
 #ifdef __cplusplus
 extern "C"
 #endif
-    TIFF_TEST_WEAK unsigned long
-    jbg_dec_getsize(const struct jbg_dec_state *s)
+    TIFF_TEST_WEAK unsigned long jbg_dec_getsize(const struct jbg_dec_state *s)
 {
     (void)s;
     ++g_interposed_calls;
@@ -161,11 +161,16 @@ int main(void)
         return 1;
     }
 
+    /* The weak jbg_dec_getsize() override takes effect only where libtiff
+     * resolves the symbol to this executable's definition (for example ELF
+     * shared builds). On macOS two-level namespace builds, PE/DLL builds
+     * and stock static jbig-kit archives the real definition wins: skip
+     * with status 77 (Autotools skip; CMake SKIP_REGULAR_EXPRESSION). */
     if (g_interposed_calls == 0)
     {
-        printf("SKIP: jbg_dec_getsize() interposition unavailable "
-               "(statically linked jbig-kit); size gate not exercised\n");
-        return 0;
+        fprintf(stderr, "jbg_dec_getsize() interposition unavailable with "
+                        "this linkage; size gate not exercised: skipped\n");
+        return 77;
     }
 
     /* Trigger: an oversize decoded size must be rejected without any

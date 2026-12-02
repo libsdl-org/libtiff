@@ -711,6 +711,10 @@ endforeach()
 # the test's message instead.
 set_tests_properties(test_packbits_small_write_buffer PROPERTIES
   SKIP_REGULAR_EXPRESSION "PackBits compression support is not configured: skipped")
+if(JBIG_SUPPORT)
+  set_tests_properties(test_jbig_decoded_size PROPERTIES
+    SKIP_REGULAR_EXPRESSION "size gate not exercised: skipped")
+endif()
 
 if(tiff-tools)
   # PPM
