@@ -13,7 +13,7 @@ autoconf_build()
     mkdir autoconf-build
     cd autoconf-build
     echo "Running ../configure --prefix=$(pwd)/../autoconf-install) ${opts}"
-    CFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install ${opts}
+    CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install ${opts}
     make
     make install
     make check
@@ -30,7 +30,7 @@ autoconf_build_minimal()
     mkdir autoconf-build
     cd autoconf-build
     echo "Running ../configure --prefix=$(pwd)/../autoconf-install) ${opts}"
-    CFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install ${opts}
+    CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install ${opts}
     make
     make install
     make check
@@ -46,11 +46,19 @@ cmake_build()
     mkdir cmake-build
     cd cmake-build
     opts="-Dfatal-warnings=ON -Dextra-warnings=ON -Dcxx-compat-warnings=ON"
-    para3=`echo "$3" | sed 's/./\L&/g'`
+    para3=`echo "$3" | tr '[:upper:]' '[:lower:]'`
     if [ "$para3" = "static" ]; then
         opts2="-DBUILD_SHARED_LIBS:BOOL=OFF"
     elif [ "$para3" = "cxxcompat" ]; then
         opts2="-Dcxx-compat-mode:BOOL=ON"
+    elif [ "$para3" = "doxygen" ]; then
+        # Build the Doxygen reference (with Graphviz when available) and fail
+        # on missing or invalid documentation markup.
+        opts2="-Ddoxygen:BOOL=ON -Ddoxygen-checks:BOOL=ON"
+    elif [ "$para3" = "coverage" ]; then
+        # Build with coverage instrumentation, run the unit tests and the
+        # regular test suite, then report coverage with gcovr.
+        opts2="-Dunit-tests:BOOL=ON -Dcoverage:BOOL=ON"
     else
         opts2=""
     fi
@@ -59,9 +67,15 @@ cmake_build()
     $COVERITY_BUILD cmake --build .
     cmake --build . --target install
     ctest -V
+    if [ "$para3" = "coverage" ]; then
+        # Writes coverage/cobertura.xml and prints the summary with TOTAL line
+        cmake --build . --target coverage
+    fi
     cd ..
     if [ "$para3" = "static" ]; then
         echo No test project build for STATIC CI/CD build - skipped -.
+    elif [ "$para3" = "coverage" ]; then
+        echo No test project build for COVERAGE CI/CD build - skipped -.
     else
         # Build test project using find_package(Tiff CONFIG)
         mkdir cmake-test-build
@@ -81,7 +95,7 @@ cmake_build()
 # Static-analysis with coverity
 coverity_build()
 {
-    # The libtiff-ci-ubuntu24.04-coverity image provides the Coverity
+    # The libtiff-ci-ubuntu26.04-coverity image provides the Coverity
     # analysis tools in /opt/coverity.  Only download them if they are not
     # already installed (e.g. when running this script by hand).
     COVERITY_DIR="${COVERITY_DIR:-/opt/coverity}"

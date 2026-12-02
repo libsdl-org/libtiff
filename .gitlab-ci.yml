@@ -1,6 +1,6 @@
 default:
   tags: [linux,docker]
-  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu26.04:latest
   # Allow jobs from a superseded pipeline on the same ref to be cancelled
   # when a new commit is pushed, so that stale merge request pipelines do
   # not hold the (slow, low-concurrency) Windows runners.
@@ -32,8 +32,48 @@ basic-build:
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Debug static
 
+# Doxygen library reference with Graphviz graphs. The build fails on any
+# Doxygen warning other than a graph size limit, and on missing briefs,
+# parameter documentation, parameter directions or return contracts.
+# Like the basic build, these run in the pre-build stage and act as a gate:
+# if any fails, the main builds do not run. This also runs on forks so that
+# merge requests are checked.
+
+.doxygen-check:
+  stage: pre-build
+  script:
+    - sh build/gitlab-ci cmake "Ninja" Debug doxygen
+  # Later-stage jobs receive the artifacts of earlier stages, so keep the log
+  # outside cmake-build: those jobs create cmake-build themselves.
+  after_script:
+    - mkdir -p doxygen-warnings
+    - cp cmake-build/doc/doxygen/warnings.log "doxygen-warnings/$CI_JOB_NAME.log" || true
+  artifacts:
+    name: $CI_PROJECT_NAME-$CI_JOB_NAME
+    when: always
+    paths:
+    - doxygen-warnings/
+
+doxygen-check-fork:
+  extends: .doxygen-check
+  tags: [saas-linux-small-amd64]
+  rules:
+    - if: '$CI_PROJECT_PATH != "libtiff/libtiff"'
+
+doxygen-check:
+  extends: .doxygen-check
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+
+# Oldest supported Doxygen (Ubuntu 24.04 provides 1.9.8)
+doxygen-check-old:
+  extends: .doxygen-check
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
+
 # All jobs below only run on the main libtiff/libtiff repository
-# Forks will only run the basic-build-fork job above
+# Forks will only run the basic-build-fork and doxygen-check-fork jobs above
 
 linux-ac-current:
   stage: build
@@ -52,7 +92,7 @@ linux-ac-old:
   stage: build
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
-  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu22.04:latest
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
   script:
     - sh build/gitlab-ci autoconf-minimal
   after_script:
@@ -79,11 +119,34 @@ linux-cmake-ninja-current:
   script:
     - sh build/gitlab-ci cmake "Ninja" Debug
 
+# Unit tests and coverage. gcovr prints a TOTAL line, which GitLab parses for
+# the coverage percentage; the Cobertura report annotates merge request diffs.
+coverage:
+  stage: build
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  script:
+    # The image's gcovr (7.0) cannot parse gcov output for source lines past
+    # 9999, which tif_dirread.c reaches; use a newer gcovr from PyPI.
+    - apt-get update && apt-get install -y --no-install-recommends python3-venv
+    - python3 -m venv /opt/gcovr
+    - /opt/gcovr/bin/pip install --quiet gcovr==8.9
+    - export PATH="/opt/gcovr/bin:$PATH"
+    - gcovr --version
+    - sh build/gitlab-ci cmake "Unix Makefiles" Debug coverage
+  coverage: '/^TOTAL.*\s(\d+(?:\.\d+)?%)/'
+  artifacts:
+    when: always
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: cmake-build/coverage/cobertura.xml
+
 linux-cmake-make-old:
   stage: build
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
-  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu22.04:latest
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04:latest
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Release
 
@@ -95,7 +158,10 @@ linux-fuzzers:
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
   script:
-    - apt-get update && apt-get install -y clang nasm zip unzip curl
+    # libclang-rt-dev provides the sanitizer and libFuzzer runtimes; it is
+    # only a recommendation of clang, so name it explicitly.
+    - apt-get update && apt-get install -y clang libclang-rt-dev nasm zip
+      unzip curl
     # The OSS-Fuzz container has none of these optional codecs, and
     # build.sh's link line does not list them, so remove them to build the
     # same libtiff configuration that OSS-Fuzz builds.
@@ -246,7 +312,7 @@ coverity:
   interruptible: false
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && $CI_COMMIT_BRANCH == "master"'
-  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu24.04-coverity:latest
+  image: registry.gitlab.com/libtiff/libtiff-ci-ubuntu26.04-coverity:latest
   script:
     - sh build/gitlab-ci coverity "Ninja" Debug
 
@@ -256,7 +322,10 @@ pages:
   rules:
     - if: '$CI_PROJECT_PATH == "libtiff/libtiff" && $CI_COMMIT_BRANCH == "master"'
   script:
-    - sh build/gitlab-ci cmake "Ninja" Debug
+    # Build the Sphinx manual together with the Doxygen library reference,
+    # which is installed into the manual's api/ subdirectory and linked from
+    # its index, so that both are published as one site.
+    - sh build/gitlab-ci cmake "Ninja" Debug doxygen
     - cp -r cmake-install/share/doc/tiff/manual/html public
   artifacts:
     name: $CI_PROJECT_NAME-$CI_JOB_NAME

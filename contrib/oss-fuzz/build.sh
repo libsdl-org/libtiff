@@ -54,6 +54,18 @@ if [ "$ARCHITECTURE" != "i386" ]; then
     apt-get install -y liblzma-dev
 fi
 
+# Build libdeflate, if the project Dockerfile fetched it
+extra_libs=""
+if [ -d "$SRC/libdeflate" ]; then
+    pushd "$SRC/libdeflate"
+    cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DLIBDEFLATE_BUILD_SHARED_LIB=OFF \
+        -DLIBDEFLATE_BUILD_GZIP=OFF
+    make -j$(nproc)
+    make install
+    popd
+    extra_libs="$WORK/lib/libdeflate.a"
+fi
+
 cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DBUILD_SHARED_LIBS=off
 make -j$(nproc)
 make install
@@ -65,12 +77,12 @@ for fuzzer in $(ls $SRC/libtiff/contrib/oss-fuzz/*fuzzer.cc); do
     if [ "$ARCHITECTURE" = "i386" ]; then
         $CXX $CXXFLAGS -std=c++17 -I$WORK/include \
             $SRC/libtiff/contrib/oss-fuzz/$name.cc -o $OUT/$name \
-            $LIB_FUZZING_ENGINE $WORK/lib/libtiffxx.a $WORK/lib/libtiff.a $WORK/lib/libz.a $WORK/lib/libjpeg.a \
+            $LIB_FUZZING_ENGINE $WORK/lib/libtiffxx.a $WORK/lib/libtiff.a $extra_libs $WORK/lib/libz.a $WORK/lib/libjpeg.a \
             $WORK/lib/libjbig.a $WORK/lib/libjbig85.a
     else
         $CXX $CXXFLAGS -std=c++17 -I$WORK/include \
             $SRC/libtiff/contrib/oss-fuzz/$name.cc -o $OUT/$name \
-            $LIB_FUZZING_ENGINE $WORK/lib/libtiffxx.a $WORK/lib/libtiff.a $WORK/lib/libz.a $WORK/lib/libjpeg.a \
+            $LIB_FUZZING_ENGINE $WORK/lib/libtiffxx.a $WORK/lib/libtiff.a $extra_libs $WORK/lib/libz.a $WORK/lib/libjpeg.a \
             $WORK/lib/libjbig.a $WORK/lib/libjbig85.a -Wl,-Bstatic -llzma -Wl,-Bdynamic
     fi
 done

@@ -57,6 +57,9 @@ else()
 option(tiff-static "build TIFF static libraries" ${TIFF_STATIC_LIBS_DEFAULT})
 option(tiff-tools "build TIFF tools" ON)
 option(tiff-tests "build TIFF tests" ON)
+set(unit-tests "AUTO" CACHE STRING "build TIFF unit tests (requires Google Test): AUTO, ON or OFF")
+set_property(CACHE unit-tests PROPERTY STRINGS AUTO ON OFF)
+option(coverage "instrument the build for code coverage and add a 'coverage' gcovr target (GCC or Clang only)" OFF)
 option(tiff-contrib "build TIFF contrib" ON)
 option(tiff-docs "build TIFF documentation" ON)
 option(tiff-deprecated "build TIFF deprecated features" OFF)
@@ -119,6 +122,9 @@ include(AutotoolsCompat)
 # Compiler checks (warning flags, etc.)
 include(CompilerChecks)
 
+# Code coverage instrumentation and 'coverage' target
+include(Coverage)
+
 # Linker checks (version script, etc.)
 include(LinkerChecks)
 
@@ -138,6 +144,22 @@ set(LIBTIFF_DOCDIR "${CMAKE_INSTALL_DOCDIR}")
 
 # CTest testing
 enable_testing()
+
+# Google Test (system installation only) for the unit tests
+set(TIFF_BUILD_UNITTESTS FALSE)
+if(unit-tests STREQUAL "ON" AND NOT tiff-tests)
+  message(FATAL_ERROR "unit-tests=ON requires tiff-tests=ON")
+endif()
+if(tiff-tests AND NOT unit-tests STREQUAL "OFF")
+  find_package(GTest)
+  if(GTest_FOUND)
+    set(TIFF_BUILD_UNITTESTS TRUE)
+  elseif(unit-tests STREQUAL "ON")
+    message(FATAL_ERROR "unit-tests=ON but Google Test was not found")
+  else()
+    message(STATUS "Google Test not found; unit tests disabled")
+  endif()
+endif()
 
 # Checks for type presence and size
 include(TypeSizeChecks)
@@ -236,6 +258,7 @@ if(APPLE)
 endif()
 message(STATUS "  Build tools:                        ${tiff-tools}")
 message(STATUS "  Build tests:                        ${tiff-tests}")
+message(STATUS "  Build unit tests (Google Test):     ${TIFF_BUILD_UNITTESTS}")
 message(STATUS "  Build contrib:                      ${tiff-contrib}")
 message(STATUS "  Build docs:                         ${tiff-docs}")
 message(STATUS "  Build deprecated features:          ${tiff-deprecated}")
@@ -285,6 +308,7 @@ message(STATUS "  ZSTD support:                       Requested:${zstd} Availabi
 message(STATUS "  WEBP support:                       Requested:${webp} Availability:${WebP_FOUND} Support:${WEBP_SUPPORT}")
 message(STATUS "")
 message(STATUS "  C++ support:                        ${tiff-cxx} (requested) ${CXX_SUPPORT} (availability)")
+message(STATUS "  Code coverage instrumentation:      ${coverage}")
 message(STATUS "")
 # message(STATUS "  X Athena Widgets support:           ${HAVE_XAW}")
 message(STATUS "  OpenGL support:                     Requested:${tiff-opengl} Availability:${HAVE_OPENGL} Support:${OPENGL_SUPPORT}")

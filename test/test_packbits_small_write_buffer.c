@@ -196,8 +196,8 @@ int main(void)
     size_t size;
     int failures = 0;
 
-    /* Built without PackBits: skip with status 77 (Autotools skip; CMake
-     * SKIP_RETURN_CODE). */
+    /* Built without PackBits: skip with status 77 (Autotools; CMake
+     * matches the message with SKIP_REGULAR_EXPRESSION). */
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
     {
         fprintf(stderr,

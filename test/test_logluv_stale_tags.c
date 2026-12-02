@@ -9,6 +9,7 @@
  *   xfer-float: LogLuv, BPS 8 + TransferFunction(256), then DATAFMT_FLOAT
  *   smin-16bit: LogLuv with DATAFMT_16BIT (no change): SMin/SMax must survive
  *   setter:     SGILOGDATAFMT set after first strip should be rejected
+ *   smin-logl-float: LogL with DATAFMT_FLOAT (BPS 32→16): SMin/SMax dropped
  */
 
 #include "tif_config.h"
@@ -193,19 +194,83 @@ static int test_setter_after_write(void)
     return 0;
 }
 
+static int test_smin_logl_float(void)
+{
+    TIFF *tif = TIFFOpen(fname, "w");
+    if (!tif)
+        return 1;
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_LOGL);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_SGILOG);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+    /* Sets BitsPerSample 32 and SampleFormat IEEEFP; LogLuvClose resets
+     * BitsPerSample to 16 before the directory is written. */
+    if (!TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_FLOAT))
+    {
+        TIFFClose(tif);
+        return 1;
+    }
+    TIFFSetField(tif, TIFFTAG_SMINSAMPLEVALUE, 0.0);
+    TIFFSetField(tif, TIFFTAG_SMAXSAMPLEVALUE, 1.0);
+
+    tmsize_t sz = TIFFScanlineSize(tif);
+    if (sz != 8 * (tmsize_t)sizeof(float))
+    {
+        fprintf(stderr, "smin-logl-float: unexpected scanline size %ld\n",
+                (long)sz);
+        TIFFClose(tif);
+        return 1;
+    }
+    float row[8];
+    for (int x = 0; x < 8; x++)
+        row[x] = 0.125f * (float)(x + 1);
+    for (uint32_t y = 0; y < 2; y++)
+    {
+        if (TIFFWriteEncodedStrip(tif, y, row, sz) != sz)
+        {
+            fprintf(stderr, "smin-logl-float: write of strip %u failed\n",
+                    (unsigned)y);
+            TIFFClose(tif);
+            return 1;
+        }
+    }
+    TIFFClose(tif);
+
+    tif = TIFFOpen(fname, "r");
+    if (!tif)
+        return 1;
+    double dv;
+    int has_smin = TIFFGetField(tif, TIFFTAG_SMINSAMPLEVALUE, &dv);
+    int has_smax = TIFFGetField(tif, TIFFTAG_SMAXSAMPLEVALUE, &dv);
+    TIFFClose(tif);
+
+    if (has_smin || has_smax)
+    {
+        fprintf(stderr,
+                "smin-logl-float: SMin/SMax should have been dropped (BPS "
+                "changed from 32 to 16)\n");
+        return 1;
+    }
+    return 0;
+}
+
 int main(void)
 {
     int failures = 0;
-    const char *names[] = {"smin-raw", "cmap-float", "xfer-float",
-                           "smin-16bit", "setter"};
+    const char *names[] = {"smin-raw",   "cmap-float", "xfer-float",
+                           "smin-16bit", "setter",     "smin-logl-float"};
 
     if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG))
     {
-        printf("SGILog codec not configured; skipping test\n");
-        return 0;
+        fprintf(stderr,
+                "SGILog compression support is not configured: skipped\n");
+        return 77;
     }
 
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 6; i++)
     {
         int rc;
         switch (i)
@@ -224,6 +289,9 @@ int main(void)
                 break;
             case 4:
                 rc = test_setter_after_write();
+                break;
+            case 5:
+                rc = test_smin_logl_float();
                 break;
             default:
                 rc = 1;

@@ -28,6 +28,11 @@
  * the same strip makes the next read load the strip into the new buffer:
  * a library-owned buffer, a rejected (zero size) replacement and a
  * caller-supplied buffer.
+ *
+ * Also test that a library-owned buffer that cannot be allocated, after a
+ * caller-supplied buffer, leaves the handle without a buffer but owning the
+ * next one, so that the next read allocates a buffer of its own instead of
+ * failing or using the caller's buffer.
  */
 
 #include "tif_config.h"
@@ -40,6 +45,7 @@
 #endif
 
 #include "tiffio.h"
+#include "tiffiop.h" /* for struct TIFF */
 
 #define WIDTH 8
 #define HEIGHT 4
@@ -63,6 +69,122 @@ static int check_row(TIFF *tif, uint32_t row)
         }
     }
     return 0;
+}
+
+static int error_count;
+
+static int count_errors(TIFF *tif, void *user_data, const char *module,
+                        const char *fmt, va_list ap)
+{
+    (void)tif;
+    (void)user_data;
+    (void)module;
+    (void)fmt;
+    (void)ap;
+    error_count++;
+    return 1;
+}
+
+static int test_failed_setup(const char *filename, unsigned char *user_buffer,
+                             tmsize_t user_buffer_size)
+{
+    unsigned char buf[WIDTH * HEIGHT];
+    TIFFOpenOptions *opts;
+    TIFF *tif;
+    int i;
+    int ret = 0;
+
+    opts = TIFFOpenOptionsAlloc();
+    if (!opts)
+    {
+        fprintf(stderr, "TIFFOpenOptionsAlloc failed\n");
+        return 1;
+    }
+    /* Small enough to refuse a 1 MiB buffer, large enough for the strip. */
+    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, 4096);
+    TIFFOpenOptionsSetErrorHandlerExtR(opts, count_errors, NULL);
+    tif = TIFFOpenExt(filename, "rm", opts);
+    TIFFOpenOptionsFree(opts);
+    if (!tif)
+    {
+        fprintf(stderr, "Cannot open %s with a memory limit\n", filename);
+        return 1;
+    }
+
+    if (!TIFFReadBufferSetup(tif, user_buffer, user_buffer_size))
+    {
+        fprintf(stderr, "TIFFReadBufferSetup with a user buffer failed\n");
+        ret = 1;
+    }
+    ret |= check_row(tif, 0);
+
+    error_count = 0;
+    if (TIFFReadBufferSetup(tif, NULL, 1 << 20))
+    {
+        fprintf(stderr,
+                "TIFFReadBufferSetup with a buffer over the memory limit "
+                "succeeded\n");
+        ret = 1;
+    }
+    if (error_count == 0)
+    {
+        fprintf(stderr, "The failed TIFFReadBufferSetup reported no error\n");
+        ret = 1;
+    }
+    /* The user buffer is dropped and a later read has to allocate. */
+    if (tif->tif_rawdata != NULL || tif->tif_rawdatasize != 0)
+    {
+        fprintf(stderr,
+                "The failed TIFFReadBufferSetup left a raw data buffer\n");
+        ret = 1;
+    }
+    if ((tif->tif_flags & TIFF_MYBUFFER) == 0)
+    {
+        fprintf(stderr, "The failed TIFFReadBufferSetup did not set "
+                        "TIFF_MYBUFFER\n");
+        ret = 1;
+    }
+
+    error_count = 0;
+    ret |= check_row(tif, 1);
+    /* A size of -1 skips the direct read of uncompressed data into buf, so
+     * the strip is loaded into the raw data buffer. */
+    memset(buf, 0, sizeof(buf));
+    if (TIFFReadEncodedStrip(tif, 0, buf, (tmsize_t)(-1)) !=
+        (tmsize_t)sizeof(buf))
+    {
+        fprintf(stderr,
+                "TIFFReadEncodedStrip after a failed TIFFReadBufferSetup "
+                "failed\n");
+        ret = 1;
+    }
+    else
+    {
+        for (i = 0; i < WIDTH * HEIGHT; i++)
+        {
+            if (buf[i] != (unsigned char)i)
+            {
+                fprintf(stderr, "TIFFReadEncodedStrip after a failed "
+                                "TIFFReadBufferSetup returned wrong data\n");
+                ret = 1;
+                break;
+            }
+        }
+    }
+    if (tif->tif_rawdata == user_buffer)
+    {
+        fprintf(stderr, "The strip was loaded into the dropped user buffer\n");
+        ret = 1;
+    }
+    if (error_count != 0)
+    {
+        fprintf(stderr, "Reading after a failed TIFFReadBufferSetup reported "
+                        "an error\n");
+        ret = 1;
+    }
+
+    TIFFClose(tif);
+    return ret;
 }
 
 int main(void)
@@ -142,6 +264,9 @@ int main(void)
     }
 
     TIFFClose(tif);
+
+    ret |= test_failed_setup(filename, user_buffer, sizeof(user_buffer));
+
     unlink(filename);
     return ret;
 }

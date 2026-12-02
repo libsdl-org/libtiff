@@ -147,35 +147,53 @@ static int set_inkset(size_t len)
     return ret;
 }
 
+/* Far above the limit at which the directory is first read in full (under
+ * 5000 bytes on a 64-bit build), so that a regression that stops it from
+ * ever being read fails instead of looping forever. */
+#define MAX_LIMIT 100000
+
 int main(void)
 {
     tmsize_t limit;
     size_t len;
+    int ret = 1;
 
     if (!write_file())
     {
         fprintf(stderr, "Cannot write %s\n", filename);
-        return 1;
+        goto cleanup;
     }
     for (limit = 1;; limit++)
     {
-        int ret = check(limit);
-        if (ret < 0)
-            return 1;
-        if (ret == 1)
+        int rc;
+        if (limit > MAX_LIMIT)
+        {
+            fprintf(stderr,
+                    "Directory still not read in full with a memory limit of "
+                    "%ld bytes\n",
+                    (long)MAX_LIMIT);
+            goto cleanup;
+        }
+        rc = check(limit);
+        if (rc < 0)
+            goto cleanup;
+        if (rc == 1)
             break;
     }
     sink = tmpfile();
     for (len = 0; len < sizeof(description) - 1; len++)
     {
-        int ret = set_inkset(len);
-        if (ret < 0)
-            return 1;
-        if (ret == 1)
+        int rc = set_inkset(len);
+        if (rc < 0)
+            goto cleanup;
+        if (rc == 1)
             break;
     }
+    ret = 0;
+
+cleanup:
     if (sink)
         fclose(sink);
     remove(filename);
-    return 0;
+    return ret;
 }
