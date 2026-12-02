@@ -4725,8 +4725,9 @@ static void cvtcmap(TIFFRGBAImage *img)
     uint16_t *b = img->bluecmap;
     uint32_t i;
 
-    for (i = img->tif->tif_dir.td_colormap_count; i-- > 0;)
+    for (i = img->tif->tif_dir.td_colormap_count; i > 0;)
     {
+        --i;
 #define CVT(x) ((uint16_t)((x) >> 8))
         r[i] = CVT(r[i]);
         g[i] = CVT(g[i]);
