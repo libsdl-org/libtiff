@@ -6,8 +6,9 @@
 # unit_<name> program.  There are two kinds of test program (see
 # doc/sphinx/project/unit-tests.rst):
 #
-# - White-box tests of library internals are linked with -static against
-#   the static libtiff so that internal symbols are visible.
+# - White-box tests of library internals are linked against the
+#   libtiff_unit convenience library (a static, never-installed copy of
+#   libtiff) so that internal symbols are visible.
 # - Black-box tests of the public API include only tiffio.h and link the
 #   regular (shared, where built) library, as an application would.
 
@@ -58,38 +59,31 @@ endif
 
 unit_sanity_SOURCES = test_sanity.cpp
 unit_sanity_LDADD = libtifftestsupport.la \
-	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
-unit_sanity_LDFLAGS = -static
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 unit_support_SOURCES = test_support.cpp
 unit_support_LDADD = libtifftestsupport.la \
-	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
-unit_support_LDFLAGS = -static
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 unit_swab_SOURCES = test_swab.cpp
 unit_swab_LDADD = libtifftestsupport.la \
-	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
-unit_swab_LDFLAGS = -static
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 unit_hash_set_SOURCES = test_hash_set.cpp
 unit_hash_set_LDADD = libtifftestsupport.la \
-	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
-unit_hash_set_LDFLAGS = -static
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 unit_aux_SOURCES = test_aux.cpp
 unit_aux_LDADD = libtifftestsupport.la \
-	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
-unit_aux_LDFLAGS = -static
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 unit_dirread_internals_SOURCES = test_dirread_internals.cpp
 unit_dirread_internals_LDADD = libtifftestsupport.la \
-	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
-unit_dirread_internals_LDFLAGS = -static
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 unit_dirread_SOURCES = test_dirread.cpp
 unit_dirread_LDADD = libtifftestsupport.la \
-	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
-unit_dirread_LDFLAGS = -static
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 # Black-box tests of the public API link the regular (shared) library.
 unit_public_sanity_SOURCES = test_public_sanity.cpp

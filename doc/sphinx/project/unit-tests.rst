@@ -52,11 +52,15 @@ Autotools
 ~~~~~~~~~
 
 Use ``--enable-unit-tests``.  In the default (auto) mode the tests are
-skipped unless their requirements are found, including static libraries.  The requirements are:
+skipped unless their requirements are found.  The requirements are:
 
 - C++ support (``--enable-cxx``),
-- static libraries enabled (the tests link against the static archive),
 - GoogleTest, located with ``pkg-config``.
+
+The white-box tests link ``libtiff_unit``, a static, never-installed
+convenience copy of the library built only when the unit tests are
+enabled, so a shared-only build (``--disable-static``) runs the full
+suite.
 
 ::
 
@@ -116,8 +120,8 @@ are available, and a use of an internal function fails to link:
 - in CMake, register it with ``tiff_public_test(<name>)``, which links the
   ``tiff`` target;
 - in Automake, add ``unit_<name>`` to ``check_PROGRAMS`` with
-  ``unit_<name>_SOURCES`` and ``unit_<name>_LDADD`` (``libtiff.la``), and
-  *without* ``-static`` in ``unit_<name>_LDFLAGS``.
+  ``unit_<name>_SOURCES`` and ``unit_<name>_LDADD`` naming
+  ``libtiff.la`` (not ``libtiff_unit.la``).
 
 The existing suites are organised by area of the API (for example
 ``test_open.cpp``, ``test_get_set_field.cpp``, ``test_strip_io.cpp``,
@@ -176,7 +180,7 @@ White-box tests
 
 White-box tests reach the library internals.  They are registered with
 ``tiff_unit_test(<name>)`` in CMake, and in Automake with
-``unit_<name>_LDADD`` and ``unit_<name>_LDFLAGS = -static``.  There are
+``unit_<name>_LDADD`` naming ``libtiff_unit.la``.  There are
 two patterns, named after the module under test (``tif_dirread.c`` in
 the examples below).
 
@@ -187,7 +191,7 @@ Tests of internal interfaces
 internal headers (``tiffiop.h`` and friends) and calls internal
 (non-static, ``_TIFF``-prefixed or otherwise unexported) functions.  It is
 linked against the static library archive: the ``tiff_unit`` target in
-CMake, and ``libtiff.la -static`` in Automake.  Use this pattern for an
+CMake, and ``libtiff_unit.la`` in Automake.  Use this pattern for an
 internal function which is reachable through a header but not through the
 public API.
 
