@@ -184,6 +184,10 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_tiffsplit PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffsplit>")
   add_dependencies(unit_tool_tiffsplit tiffsplit)
+  tiff_public_test(tool_tiff2rgba)
+  target_compile_definitions(unit_tool_tiff2rgba PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2rgba>")
+  add_dependencies(unit_tool_tiff2rgba tiff2rgba)
 endif()
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.

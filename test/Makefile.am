@@ -59,11 +59,6 @@ CLEANFILES = test_packbits.tif o-*
 
 JPEG_DEPENDENT_TESTSCRIPTS=\
 	tiff2pdf-jpeg-passthrough.sh \
-	tiff2rgba-quad-tile.jpg.sh \
-	tiff2rgba-ojpeg_zackthecat_subsamp22_single_strip.sh \
-	tiff2rgba-ojpeg_chewey_subsamp21_multi_strip.sh \
-	tiff2rgba-ojpeg_single_strip_no_rowsperstrip.sh \
-	tiff2rgba-32bpp-None-jpeg.sh \
 	tiffcrop-32bpp-None-jpeg.sh
 
 if TIFF_TOOLS
@@ -193,17 +188,7 @@ BASE_TESTSCRIPTS = \
 	tiffcrop-tiled-bilevel.sh \
 	tiff2bw-palette-1c-8b.sh \
 	tiff2bw-quad-lzw-compat.sh \
-	tiff2bw-rgb-3c-8b.sh \
-	tiff2rgba-logluv-3c-16b.sh \
-	tiff2rgba-minisblack-1c-16b.sh \
-	tiff2rgba-minisblack-1c-8b.sh \
-	tiff2rgba-minisblack-2c-8b-alpha.sh \
-	tiff2rgba-miniswhite-1c-1b.sh \
-	tiff2rgba-palette-1c-1b.sh \
-	tiff2rgba-palette-1c-4b.sh \
-	tiff2rgba-palette-1c-8b.sh \
-	tiff2rgba-rgb-3c-16b.sh \
-	tiff2rgba-rgb-3c-8b.sh
+	tiff2bw-rgb-3c-8b.sh
 
 TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
 	$(JPEG_DEPENDENT_TESTSCRIPTS)
@@ -490,23 +475,6 @@ generate-tiff2bw-tests:
 	chmod +x $$testscript ; \
 	done
 
-generate-tiff2rgba-tests:
-	for file in $(TIFFIMAGES) ; \
-	do \
-	base=`basename $$file .tiff` ; \
-	testscript=$(srcdir)/tiff2rgba-$$base.sh ; \
-	( \
-	  echo "#!/bin/sh" ; \
-	  echo "# Generated file, master is Makefile.am" ; \
-	  echo ". \$${srcdir:-.}/common.sh" ; \
-	  echo "infile=\"\$$srcdir/$$file\"" ; \
-	  echo "outfile=\"o-tiff2rgba-$$base.tiff\"" ; \
-	  echo "f_test_convert \"\$$TIFF2RGBA\" \$$infile \$$outfile" ; \
-	  echo "f_tiffinfo_validate \$$outfile" ; \
-	) > $$testscript ; \
-	chmod +x $$testscript ; \
-	done
-
 # Test rotations
 generate-tiffcrop-R90-tests:
 	for file in $(TIFFIMAGES) ; \
@@ -587,5 +555,4 @@ generate-tiffcrop-tests: \
 
 generate-tests: \
 	generate-tiff2bw-tests \
-	generate-tiff2rgba-tests \
 	generate-tiffcrop-tests

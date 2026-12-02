@@ -797,11 +797,6 @@ if(tiff-tools)
   # BW
   add_convert_tests(tiff2bw default      ""                         RGBIMAGES TRUE)
 
-  # RGBA
-  add_convert_test(tiff2rgba 32BPP    "-B 255 -n"     "images/32bpp-None.tiff" TRUE)
-  add_convert_tests(tiff2rgba default    ""                         TIFFIMAGES TRUE)
-  # RGBA (old-jpeg)
-  add_convert_tests(tiff2rgba default    ""                         TIFFIMAGES_OJPEG TRUE)
   # Test rotations
   add_convert_tests(tiffcrop  R90        "-R90"                     TIFFIMAGES TRUE)
   # Test flip (mirror)
