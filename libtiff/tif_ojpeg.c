@@ -1720,7 +1720,7 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
             sp->subsampling_convert_state = 0;
         m += sp->bytes_per_line;
         n -= sp->bytes_per_line;
-        row++;
+        row += sp->subsampling_ver;
     } while (n > 0);
     return (1);
 }
