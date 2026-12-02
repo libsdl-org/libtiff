@@ -639,3 +639,40 @@ TEST_F(Fax3, WriteFaultFailsEncodedStrip)
 
     expectImage(mem, kWidth, kLength, pixels);
 }
+
+TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
+{
+    /* A row whose codes produce more runs than the decoder's run array
+     * holds.  For width 64 the 1D array has roundup(65, 32) = 96
+     * entries; each (white 0, black 1) pair adds two runs but advances
+     * only one pixel (zero-length pairs alone would be cancelled), so
+     * the 49th pair overflows the array long before the row is full.
+     * The decoder reports the overflow and fails the read, and the
+     * caller's buffer is zeroed from the failing row onwards (cec6e4160)
+     * rather than left holding its previous contents. */
+    constexpr uint32_t kWidth = 64;
+    constexpr uint32_t kLength = 2;
+    std::string bits = "000000000001"; /* EOL */
+    for (int i = 0; i < 64; i++)
+        bits += "00110101" /* white run 0 */ "010" /* black run 1 */;
+    std::vector<uint8_t> strip((bits.size() + 7) / 8, 0);
+    for (size_t i = 0; i < bits.size(); i++)
+        if (bits[i] == '1')
+            strip[i / 8] |= static_cast<uint8_t>(0x80 >> (i % 8));
+
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTFAX3, strip, kWidth, kLength, kLength);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options()); /* fresh handle (#981) */
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "Fax3Decode1D",
+                       {"Buffer overflow at line"}));
+    for (size_t i = 0; i < out.size(); i++)
+        EXPECT_EQ(out[i], 0) << "byte " << i;
+    TIFFClose(r);
+}
