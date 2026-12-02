@@ -25,6 +25,15 @@ CI fails on missing or invalid Doxygen markup; to check locally, configure
 with `-Ddoxygen=ON -Ddoxygen-checks=ON` and build the
 `tiff-doc-doxygen-check` target.
 
+Issues, branches and labels
+---------------------------
+
+Every merge request needs a corresponding GitLab issue, and its branch
+must be named after the issue number, for example
+``1006-ojpeg-unset-compression`` for issue #1006. See
+[Issues, merge requests and labels](doc/sphinx/project/labels.rst) for the
+workflow and the labels to use.
+
 Code formatting
 ---------------
 
