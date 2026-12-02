@@ -540,6 +540,121 @@ TEST_F(Predictor, TiledHorizontalRoundTrip)
     TIFFClose(r);
 }
 
+namespace
+{
+
+/* Set up a 16x16-tiled, 2x2-subsampled YCbCr LZW image of one tile. */
+void setYCbCrTileFields(TIFF *tif, uint16_t predictor)
+{
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 2, 2), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_LZW), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PREDICTOR, predictor), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, 16), 1);
+}
+
+/* Write `tile` as tile 0 of a new YCbCr file, returning the raw tile. */
+std::vector<uint8_t> encodeYCbCrTile(uint16_t predictor,
+                                     std::vector<uint8_t> tile)
+{
+    MemoryTiff mem;
+    TIFF *w = mem.open("wl");
+    setYCbCrTileFields(w, predictor);
+    const tmsize_t size = static_cast<tmsize_t>(tile.size());
+    EXPECT_EQ(TIFFWriteEncodedTile(w, 0, tile.data(), size), size);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r");
+    EXPECT_NE(r, nullptr);
+    if (r == nullptr)
+        return {};
+    uint64_t *byteCounts = nullptr;
+    EXPECT_EQ(TIFFGetField(r, TIFFTAG_TILEBYTECOUNTS, &byteCounts), 1);
+    const tmsize_t rawSize =
+        byteCounts != nullptr ? static_cast<tmsize_t>(byteCounts[0]) : 0;
+    EXPECT_GT(rawSize, 0);
+    std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+    EXPECT_EQ(TIFFReadRawTile(r, 0, raw.data(), rawSize), rawSize);
+    TIFFClose(r);
+    return raw;
+}
+
+/* Store `raw` as tile 0 of a new YCbCr file and decode it. */
+std::vector<uint8_t> decodeYCbCrTile(uint16_t predictor,
+                                     std::vector<uint8_t> raw,
+                                     ErrorCapture &capture)
+{
+    MemoryTiff mem;
+    TIFF *w = mem.open("wl");
+    setYCbCrTileFields(w, predictor);
+    const tmsize_t rawSize = static_cast<tmsize_t>(raw.size());
+    EXPECT_EQ(TIFFWriteRawTile(w, 0, raw.data(), rawSize), rawSize);
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    EXPECT_NE(r, nullptr);
+    if (r == nullptr)
+        return {};
+    std::vector<uint8_t> out(static_cast<size_t>(TIFFTileSize(r)));
+    const tmsize_t size = static_cast<tmsize_t>(out.size());
+    EXPECT_EQ(TIFFReadEncodedTile(r, 0, out.data(), size), size);
+    TIFFClose(r);
+    return out;
+}
+
+} // namespace
+
+TEST_F(Predictor, SubsampledYCbCrTileDifferencesFullWidthRows)
+{
+    /* Pins the on-disk layout of PREDICTOR 2 for subsampled YCbCr tiles.
+     * A 16x16 tile at 2x2 subsampling holds 8 rows of 8 six-byte blocks,
+     * 384 bytes.  TIFFTileRowSize() now reports 384 / 16 = 24 bytes
+     * (3a2e9b89f), but the differencing row stays at the historical
+     * full interleaved tile width, 16 * 3 = 48 bytes, with a stride of
+     * 3 samples: the 384 bytes are differenced as 8 rows of 48, which
+     * keeps files written by earlier releases decoding unchanged. */
+    constexpr size_t kTileBytes = 384;
+    constexpr size_t kRowBytes = 48;
+    constexpr size_t kStride = 3;
+
+    std::vector<uint8_t> pixels(kTileBytes);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = static_cast<uint8_t>(i * 7 + (i >> 3));
+    std::vector<uint8_t> deltas(pixels);
+    for (size_t row = 0; row < kTileBytes; row += kRowBytes)
+        for (size_t i = kRowBytes - 1; i >= kStride; i--)
+            deltas[row + i] = static_cast<uint8_t>(pixels[row + i] -
+                                                   pixels[row + i - kStride]);
+
+    {
+        SCOPED_TRACE("encode: PREDICTOR 2 file holds 48-byte-row deltas");
+        ErrorCapture capture;
+        const std::vector<uint8_t> raw =
+            encodeYCbCrTile(PREDICTOR_HORIZONTAL, pixels);
+        ASSERT_FALSE(raw.empty());
+        EXPECT_EQ(decodeYCbCrTile(PREDICTOR_NONE, raw, capture), deltas);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+    {
+        SCOPED_TRACE("decode: 48-byte-row deltas accumulate to the pixels");
+        ErrorCapture capture;
+        const std::vector<uint8_t> raw =
+            encodeYCbCrTile(PREDICTOR_NONE, deltas);
+        ASSERT_FALSE(raw.empty());
+        EXPECT_EQ(decodeYCbCrTile(PREDICTOR_HORIZONTAL, raw, capture), pixels);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+    }
+}
+
 TEST_F(Predictor, HorizontalWith4BitSamplesIsRejected)
 {
     /* PredictorSetup only accepts 8, 16, 32 and 64-bit samples for
