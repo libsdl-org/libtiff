@@ -18,6 +18,7 @@
  * tiff_image_compare.h and are removed when each test ends.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -196,6 +197,107 @@ TEST_P(TiffcropDoubleflip, FlipsHorizontallyAndVertically)
 }
 
 INSTANTIATE_TEST_SUITE_P(Images, TiffcropDoubleflip,
+                         testing::ValuesIn(tifftest::kToolImages),
+                         transformName);
+
+/* ------------------------- extract (-U px -E top) --------------------- */
+
+/* The top-left region -U px -E top -X <w> -Y <h> selects, clamped to the
+ * image size. */
+DecodedImage extractRegion(const DecodedImage &src, uint32_t width,
+                           uint32_t height)
+{
+    DecodedImage dst;
+    dst.width = std::min(width, src.width);
+    dst.height = std::min(height, src.height);
+    dst.pixels.resize(static_cast<size_t>(dst.width) * dst.height);
+    for (uint32_t y = 0; y < dst.height; y++)
+        for (uint32_t x = 0; x < dst.width; x++)
+            dst.pixels[static_cast<size_t>(y) * dst.width + x] =
+                src.pixels[static_cast<size_t>(y) * src.width + x];
+    return dst;
+}
+
+class TiffcropExtract : public testing::TestWithParam<ToolImage>
+{
+};
+
+TEST_P(TiffcropExtract, ExtractsTheTopLeftRegion)
+{
+    const ToolImage &param = GetParam();
+    if (param.requiredCodec != 0)
+        SKIP_WITHOUT_CODEC(param.requiredCodec, param.name);
+
+    std::string error;
+    std::optional<DecodedImage> sourceImage =
+        decodeRGBA(imagePath(param.name), 0, &error);
+    ASSERT_TRUE(sourceImage.has_value()) << param.name << ": " << error;
+
+    runTransformCase(param, {"-U", "px", "-E", "top", "-X", "60", "-Y", "60"},
+                     "extract", extractRegion(*sourceImage, 60, 60));
+}
+
+INSTANTIATE_TEST_SUITE_P(Images, TiffcropExtract,
+                         testing::ValuesIn(tifftest::kToolImages),
+                         transformName);
+
+/* ------------------------- zones (-E left -Z) ------------------------- */
+
+/* Composite zone selection from the left edge: zone seg:total covers the
+ * columns [floor(W*(seg-1)/total), max(same, floor(W*seg/total)-1)], and
+ * the selected zones' columns are spliced together in the order given
+ * (tools/tiffcrop.c getCropOffsets, EDGE_LEFT).  On tiny images zones
+ * can overlap (each clamps to column 0), so the composite can be wider
+ * than the source. */
+DecodedImage zoneComposite(const DecodedImage &src,
+                           const std::vector<int> &segments, int total)
+{
+    std::vector<uint32_t> columns;
+    for (int seg : segments)
+    {
+        uint32_t x1 =
+            static_cast<uint32_t>(src.width * 1.0 * (seg - 1) / total);
+        uint32_t x2 = static_cast<uint32_t>(src.width * 1.0 * seg / total);
+        if (x2 > 0)
+            x2 = x2 - 1;
+        if (x2 < x1)
+            x2 = x1;
+        if (x2 >= src.width)
+            x2 = src.width - 1;
+        for (uint32_t x = x1; x <= x2; x++)
+            columns.push_back(x);
+    }
+    DecodedImage dst;
+    dst.width = static_cast<uint32_t>(columns.size());
+    dst.height = src.height;
+    dst.pixels.resize(static_cast<size_t>(dst.width) * dst.height);
+    for (uint32_t y = 0; y < dst.height; y++)
+        for (uint32_t x = 0; x < dst.width; x++)
+            dst.pixels[static_cast<size_t>(y) * dst.width + x] =
+                src.pixels[static_cast<size_t>(y) * src.width + columns[x]];
+    return dst;
+}
+
+class TiffcropZones : public testing::TestWithParam<ToolImage>
+{
+};
+
+TEST_P(TiffcropZones, CompositesTheFirstTwoQuartersFromTheLeft)
+{
+    const ToolImage &param = GetParam();
+    if (param.requiredCodec != 0)
+        SKIP_WITHOUT_CODEC(param.requiredCodec, param.name);
+
+    std::string error;
+    std::optional<DecodedImage> sourceImage =
+        decodeRGBA(imagePath(param.name), 0, &error);
+    ASSERT_TRUE(sourceImage.has_value()) << param.name << ": " << error;
+
+    runTransformCase(param, {"-E", "left", "-Z", "1:4,2:4"}, "zones",
+                     zoneComposite(*sourceImage, {1, 2}, 4));
+}
+
+INSTANTIATE_TEST_SUITE_P(Images, TiffcropZones,
                          testing::ValuesIn(tifftest::kToolImages),
                          transformName);
 

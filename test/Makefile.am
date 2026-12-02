@@ -145,26 +145,6 @@ BASE_TESTSCRIPTS = \
 	tiff2ps-PS3.sh \
 	tiff2ps-EPS1.sh \
 	tiff2pdf.sh \
-	tiffcrop-extract-logluv-3c-16b.sh \
-	tiffcrop-extract-minisblack-1c-16b.sh \
-	tiffcrop-extract-minisblack-1c-8b.sh \
-	tiffcrop-extract-minisblack-2c-8b-alpha.sh \
-	tiffcrop-extract-miniswhite-1c-1b.sh \
-	tiffcrop-extract-palette-1c-1b.sh \
-	tiffcrop-extract-palette-1c-4b.sh \
-	tiffcrop-extract-palette-1c-8b.sh \
-	tiffcrop-extract-rgb-3c-16b.sh \
-	tiffcrop-extract-rgb-3c-8b.sh \
-	tiffcrop-extractz14-logluv-3c-16b.sh \
-	tiffcrop-extractz14-minisblack-1c-16b.sh \
-	tiffcrop-extractz14-minisblack-1c-8b.sh \
-	tiffcrop-extractz14-minisblack-2c-8b-alpha.sh \
-	tiffcrop-extractz14-miniswhite-1c-1b.sh \
-	tiffcrop-extractz14-palette-1c-1b.sh \
-	tiffcrop-extractz14-palette-1c-4b.sh \
-	tiffcrop-extractz14-palette-1c-8b.sh \
-	tiffcrop-extractz14-rgb-3c-16b.sh \
-	tiffcrop-extractz14-rgb-3c-8b.sh \
 	tiffcrop-tiled-bilevel.sh
 
 TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
@@ -432,45 +412,3 @@ memcheck:
 ptrcheck:
 	$(MAKE) MEMCHECK='valgrind --tool=exp-ptrcheck --quiet $(VALGRIND_EXTRA_OPTS)' check
 
-# Test extracting a section 100 pixels wide and 100 pixels high
-generate-tiffcrop-extract-tests:
-	for file in $(TIFFIMAGES) ; \
-	do \
-	base=`basename $$file .tiff` ; \
-	testscript=$(srcdir)/tiffcrop-extract-$$base.sh ; \
-	( \
-	  echo "#!/bin/sh" ; \
-	  echo "# Generated file, master is Makefile.am" ; \
-	  echo ". \$${srcdir:-.}/common.sh" ; \
-	  echo "infile=\"\$$srcdir/$$file\"" ; \
-	  echo "outfile=\"o-tiffcrop-extract-$$base.tiff\"" ; \
-	  echo "f_test_convert \"\$$TIFFCROP -U px -E top -X 60 -Y 60\" \$$infile \$$outfile" ; \
-	  echo "f_tiffinfo_validate \$$outfile" ; \
-	) > $$testscript ; \
-	chmod +x $$testscript ; \
-	done
-
-# Test extracting the first and fourth quarters from the left side.
-generate-tiffcrop-extractz14-tests:
-	for file in $(TIFFIMAGES) ; \
-	do \
-	base=`basename $$file .tiff` ; \
-	testscript=$(srcdir)/tiffcrop-extractz14-$$base.sh ; \
-	( \
-	  echo "#!/bin/sh" ; \
-	  echo "# Generated file, master is Makefile.am" ; \
-	  echo ". \$${srcdir:-.}/common.sh" ; \
-	  echo "infile=\"\$$srcdir/$$file\"" ; \
-	  echo "outfile=\"o-tiffcrop-extractz14-$$base.tiff\"" ; \
-	  echo "f_test_convert \"\$$TIFFCROP -E left -Z1:4,2:4\" \$$infile \$$outfile" ; \
-	  echo "f_tiffinfo_validate \$$outfile" ; \
-	) > $$testscript ; \
-	chmod +x $$testscript ; \
-	done
-
-generate-tiffcrop-tests: \
-	generate-tiffcrop-extract-tests \
-	generate-tiffcrop-extractz14-tests
-
-generate-tests: \
-	generate-tiffcrop-tests
