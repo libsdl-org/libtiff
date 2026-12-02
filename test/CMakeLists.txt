@@ -753,7 +753,7 @@ if(PIXARLOG_SUPPORT)
     SKIP_REGULAR_EXPRESSION "PixarLog compression support is not configured: skipped")
 endif()
 set_tests_properties(test_sgilog_small_write_buffer test_logluv_stale_tags
-  logluv_fractional_rows
+  logluv_fractional_rows test_sgilog_datafmt_change
   PROPERTIES
   SKIP_REGULAR_EXPRESSION "SGILog compression support is not configured: skipped")
 if(LZW_SUPPORT)
