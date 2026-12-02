@@ -59,6 +59,16 @@ endif()
 
 option(zstd "use libzstd (required for ZSTD compression)" ${ZSTD_USABLE})
 
+if(zstd AND NOT ZSTD_FOUND)
+    message(FATAL_ERROR "ZSTD support requested but libzstd was not found; "
+        "set ZSTD_ROOT or CMAKE_PREFIX_PATH to its installation prefix, "
+        "or configure with -Dzstd=OFF")
+endif()
+if(zstd AND NOT ZSTD_USABLE)
+    message(FATAL_ERROR "ZSTD support requested but the libzstd found is "
+        "too old (zstd >= 1.0 is required); configure with -Dzstd=OFF to "
+        "disable it")
+endif()
 if (zstd AND ZSTD_USABLE)
     set(ZSTD_SUPPORT TRUE)
 endif()

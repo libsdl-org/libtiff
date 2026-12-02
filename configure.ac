@@ -170,6 +170,8 @@ AM_CONDITIONAL(BUILD_STATIC, test "$enable_static" = "yes")
 dnl Avoid -Werror to interfere with feature detection
 SAVED_CFLAGS="$CFLAGS"
 CFLAGS=$(echo "$CFLAGS " | sed "s/-Werror //")
+SAVED_CXXFLAGS="$CXXFLAGS"
+CXXFLAGS=$(echo "$CXXFLAGS " | sed "s/-Werror //")
 
 dnl We don't need to add math library to all targets
 case "${host_os}" in
@@ -483,6 +485,10 @@ if test "x$enable_zlib" != "xno" ; then
 
 fi
 
+if test "x$enable_zlib" = "xyes" -a "$HAVE_ZLIB" != "yes" ; then
+  AC_MSG_ERROR([Zlib support requested but zlib was not found; use --with-zlib-include-dir and --with-zlib-lib-dir, or --disable-zlib])
+fi
+
 if test "$HAVE_ZLIB" = "yes" ; then
   AC_DEFINE(ZIP_SUPPORT,1,[Support Deflate compression])
   LIBS="-lz $LIBS"
@@ -539,7 +545,11 @@ fi
 if test "$HAVE_LIBDEFLATE" = "yes" -a "$HAVE_ZLIB" = "no" ; then
   AC_MSG_WARN([libdeflate available but zlib is not. libdeflate cannot be used])
   HAVE_LIBDEFLATE=no
-fi  
+fi
+
+if test "x$enable_libdeflate" = "xyes" -a "$HAVE_LIBDEFLATE" != "yes" ; then
+  AC_MSG_ERROR([libdeflate support requested but libdeflate was not found or zlib support is not available; use --with-libdeflate-include-dir and --with-libdeflate-lib-dir, enable zlib, or --disable-libdeflate])
+fi
 
 if test "$HAVE_LIBDEFLATE" = "yes" ; then
   AC_DEFINE(LIBDEFLATE_SUPPORT,1,[Support libdeflate enhanced compression])
@@ -567,6 +577,10 @@ if test "$HAVE_ZLIB" = "yes" -a "$HAVE_PIXARLOG" = "yes" ; then
 	    [Support Pixar log-format algorithm (requires Zlib)])
 else
   HAVE_PIXARLOG=no
+fi
+
+if test "x$enable_pixarlog" = "xyes" -a "$HAVE_PIXARLOG" != "yes" ; then
+  AC_MSG_ERROR([PixarLog support requested but it requires zlib support, which is not available; enable zlib or use --disable-pixarlog])
 fi
 
 AM_CONDITIONAL(HAVE_PIXARLOG, test "$HAVE_PIXARLOG" = 'yes')
@@ -617,6 +631,10 @@ if test "x$enable_jpeg" != "xno" ; then
 
 fi
 
+if test "x$enable_jpeg" = "xyes" -a "$HAVE_JPEG" != "yes" ; then
+  AC_MSG_ERROR([JPEG support requested but the IJG JPEG library was not found; use --with-jpeg-include-dir and --with-jpeg-lib-dir, or --disable-jpeg])
+fi
+
 if test "$HAVE_JPEG" = "yes" ; then
   AC_DEFINE(JPEG_SUPPORT,1,[Support JPEG compression (requires IJG JPEG library)])
   LIBS="-ljpeg $LIBS"
@@ -649,6 +667,10 @@ if test "$HAVE_JPEG" = "yes" -a "$HAVE_OJPEG" = "yes" ; then
 	    [Support Old JPEG compression (read-only)])
 else
   HAVE_OJPEG=no
+fi
+
+if test "x$enable_old_jpeg" = "xyes" -a "$HAVE_OJPEG" != "yes" ; then
+  AC_MSG_ERROR([Old JPEG support requested but it requires JPEG support, which is not available; enable jpeg or use --disable-old-jpeg])
 fi
 
 dnl ---------------------------------------------------------------------------
@@ -691,6 +713,10 @@ if test "x$enable_jbig" != "xno" ; then
     HAVE_JBIG=yes
   fi
 
+fi
+
+if test "x$enable_jbig" = "xyes" -a "$HAVE_JBIG" != "yes" ; then
+  AC_MSG_ERROR([JBIG support requested but the JBIG-KIT library was not found; use --with-jbig-include-dir and --with-jbig-lib-dir, or --disable-jbig])
 fi
 
 if test "$HAVE_JBIG" = "yes" ; then
@@ -755,6 +781,10 @@ if test "x$enable_lerc" != "xno" ; then
 
 fi
 
+if test "x$enable_lerc" = "xyes" -a "$HAVE_LERC" != "yes" ; then
+  AC_MSG_ERROR([LERC support requested but liblerc was not found; use --with-lerc-include-dir and --with-lerc-lib-dir, or --disable-lerc])
+fi
+
 if test "$HAVE_LERC" = "yes" ; then
   AC_DEFINE(LERC_SUPPORT,1,[Support lerc compression])
   LIBS="-l${lerc_lib_name} $LIBS"
@@ -813,6 +843,10 @@ if test "x$enable_lzma" != "xno" ; then
 
 fi
 
+if test "x$enable_lzma" = "xyes" -a "$HAVE_LZMA" != "yes" ; then
+  AC_MSG_ERROR([LZMA2 support requested but liblzma was not found; use --with-lzma-include-dir and --with-lzma-lib-dir, or --disable-lzma])
+fi
+
 if test "$HAVE_LZMA" = "yes" ; then
   AC_DEFINE(LZMA_SUPPORT,1,[Support LZMA2 compression])
   LIBS="-llzma $LIBS"
@@ -866,6 +900,10 @@ if test "x$enable_zstd" != "xno" ; then
     HAVE_ZSTD=yes
   fi
 
+fi
+
+if test "x$enable_zstd" = "xyes" -a "$HAVE_ZSTD" != "yes" ; then
+  AC_MSG_ERROR([ZSTD support requested but libzstd was not found; use --with-zstd-include-dir and --with-zstd-lib-dir, or --disable-zstd])
 fi
 
 if test "$HAVE_ZSTD" = "yes" ; then
@@ -923,6 +961,10 @@ if test "x$enable_webp" != "xno" ; then
 
 fi
 
+if test "x$enable_webp" = "xyes" -a "$HAVE_WEBP" != "yes" ; then
+  AC_MSG_ERROR([WEBP support requested but libwebp was not found; use --with-webp-include-dir and --with-webp-lib-dir, or --disable-webp])
+fi
+
 if test "$HAVE_WEBP" = "yes" ; then
   AC_DEFINE(WEBP_SUPPORT,1,[Support webp compression])
   LIBS="-lwebp $LIBS"
@@ -971,6 +1013,8 @@ if test "$HAVE_JPEGTURBO_DUAL_MODE_8_12" = "no"; then
     fi
 fi
 
+AM_CONDITIONAL(HAVE_JPEG12, test "$HAVE_JPEG12" = 'yes')
+
 dnl ---------------------------------------------------------------------------
 dnl Check for C++.
 dnl ---------------------------------------------------------------------------
@@ -987,6 +1031,44 @@ else
 fi
 
 AM_CONDITIONAL(HAVE_CXX, test "$HAVE_CXX" = "yes")
+
+dnl ---------------------------------------------------------------------------
+dnl Check for Google Test (unit tests).
+dnl ---------------------------------------------------------------------------
+
+AC_ARG_ENABLE([unit-tests],
+	      AS_HELP_STRING([--enable-unit-tests@<:@=yes|no|auto@:>@],
+			     [build the Google Test unit tests (requires C++, static libraries and gtest; default: auto)]),
+	      [enable_unit_tests=$enableval], [enable_unit_tests=auto])
+
+case "$enable_unit_tests" in
+  yes|no|auto) ;;
+  *) AC_MSG_ERROR([invalid value '$enable_unit_tests' for --enable-unit-tests (use yes, no or auto)]) ;;
+esac
+
+TIFF_UNITTESTS=no
+if test "x$enable_unit_tests" != "xno" ; then
+  unit_tests_missing=
+  if test "x$HAVE_CXX" != "xyes" ; then
+    unit_tests_missing="C++ support (--enable-cxx)"
+  elif test "x$enable_static" != "xyes" ; then
+    unit_tests_missing="static libraries (--enable-static)"
+  else
+    PKG_PROG_PKG_CONFIG
+    PKG_CHECK_MODULES([GTEST], [gtest_main gtest],
+                      [TIFF_UNITTESTS=yes],
+                      [unit_tests_missing="Google Test (gtest and gtest_main not found via pkg-config)"])
+  fi
+  if test "x$TIFF_UNITTESTS" != "xyes" ; then
+    if test "x$enable_unit_tests" = "xyes" ; then
+      AC_MSG_ERROR([unit tests requested but missing prerequisite: $unit_tests_missing])
+    else
+      AC_MSG_NOTICE([unit tests disabled: missing $unit_tests_missing])
+    fi
+  fi
+fi
+
+AM_CONDITIONAL(TIFF_UNITTESTS, test "$TIFF_UNITTESTS" = "yes")
 
 dnl ---------------------------------------------------------------------------
 dnl Check for OpenGL and GLUT.
@@ -1016,6 +1098,10 @@ if test "x$enable_opengl" != "xno" ; then
       -a "$no_glu" != "yes" -a "$no_glut" != "yes" ; then
     HAVE_OPENGL=yes
   fi
+fi
+
+if test "x$enable_opengl" = "xyes" -a "$HAVE_OPENGL" != "yes" ; then
+  AC_MSG_ERROR([OpenGL support requested but OpenGL, GLU or GLUT was not found (required by tiffgt); use --disable-opengl to disable it])
 fi
 
 AM_CONDITIONAL(HAVE_OPENGL, test "$HAVE_OPENGL" = "yes")
@@ -1080,6 +1166,8 @@ AC_ARG_WITH(default-strip-size,
 	    AS_HELP_STRING([--with-default-strip-size=SIZE],
 			   [default size of the strip in bytes (when strip chopping enabled) [[default=8192]]]),,)
 
+TIFF_TEST_STRIP_SIZE_DEFAULT=8192
+
 if test "$HAVE_STRIPCHOP" = "yes" \
 	-a "x$with_default_strip_size" != "xno"; then
   AC_DEFINE(STRIPCHOP_DEFAULT,TIFF_STRIPCHOP,[Support strip chopping (whether or not to convert single-strip uncompressed images to multiple strips of specified size to reduce memory usage)])
@@ -1091,7 +1179,13 @@ if test "$HAVE_STRIPCHOP" = "yes" \
 
   AC_DEFINE_UNQUOTED(STRIP_SIZE_DEFAULT,$with_default_strip_size,[Default size of the strip in bytes (when strip chopping enabled)])
 
+  TIFF_TEST_STRIP_SIZE_DEFAULT=$with_default_strip_size
+
 fi
+
+dnl The default strip size the built library uses, for the unit tests.
+dnl When STRIP_SIZE_DEFAULT is not defined, tiffiop.h falls back to 8192.
+AC_SUBST(TIFF_TEST_STRIP_SIZE_DEFAULT)
 
 dnl ---------------------------------------------------------------------------
 dnl Maximum number of TIFF directories that libtiff can browse through
@@ -1117,10 +1211,17 @@ AC_ARG_ENABLE(defer-strile-load,
 			     [enable deferred strip/tile offset/size loading (also available at runtime with the 'D' flag of TIFFOpen()]),
 	      [HAVE_DEFER_STRILE_LOAD=$enableval], [HAVE_DEFER_STRILE_LOAD=no])
 
+TIFF_TEST_DEFER_STRILE_LOAD_FLAG=
+
 if test "$HAVE_DEFER_STRILE_LOAD" = "yes" ; then
   AC_DEFINE(DEFER_STRILE_LOAD,1,[enable deferred strip/tile offset/size loading])
 
+  TIFF_TEST_DEFER_STRILE_LOAD_FLAG=-DTIFFTEST_DEFER_STRILE_LOAD
+
 fi
+
+dnl Tell the unit tests whether deferred loading is the configured default.
+AC_SUBST(TIFF_TEST_DEFER_STRILE_LOAD_FLAG)
 
 dnl ---------------------------------------------------------------------------
 dnl Check for support of CHUNKY_STRIP_READ_SUPPORT, a mechanism to allowing
@@ -1195,9 +1296,9 @@ AM_CONDITIONAL([SPHINX], [test "$BUILD_SPHINX" = yes -a "$SPHINX_BUILD" != no -a
 
 if test "x$PYTHON_BIN" != "x"; then
   AC_MSG_CHECKING([generated manual pages])
-  TIFF_MAN1_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc" man | grep "\.1$"))
-  TIFF_MAN3_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc" man | grep "\.3tiff$"))
-  TIFF_MAN_RULES=$("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc" man | sed -e 's;$;: all-local;')
+  TIFF_MAN1_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc/sphinx" man | grep "\.1$"))
+  TIFF_MAN3_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc/sphinx" man | grep "\.3tiff$"))
+  TIFF_MAN_RULES=$("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc/sphinx" man | sed -e 's;$;: all-local;')
   AC_SUBST([TIFF_MAN1_GEN])
   AC_SUBST([TIFF_MAN3_GEN])
   AC_SUBST([TIFF_MAN_RULES])
@@ -1205,10 +1306,10 @@ if test "x$PYTHON_BIN" != "x"; then
   AC_MSG_RESULT([done])
 fi
 
-if test -d "${srcdir}/doc/man-prebuilt"; then
+if test -d "${srcdir}/doc/sphinx/man-prebuilt"; then
   AC_MSG_CHECKING([prebuilt manual pages])
-  TIFF_MAN1_PREBUILT=$(echo $(cd "${srcdir}/doc" && ls -1 man-prebuilt/*.1))
-  TIFF_MAN3_PREBUILT=$(echo $(cd "${srcdir}/doc" && ls -1 man-prebuilt/*.3tiff))
+  TIFF_MAN1_PREBUILT=$(echo $(cd "${srcdir}/doc/sphinx" && ls -1 man-prebuilt/*.1))
+  TIFF_MAN3_PREBUILT=$(echo $(cd "${srcdir}/doc/sphinx" && ls -1 man-prebuilt/*.3tiff))
   AC_SUBST([TIFF_MAN1_PREBUILT])
   AC_SUBST([TIFF_MAN3_PREBUILT])
   AC_MSG_RESULT([done])
@@ -1217,6 +1318,28 @@ fi
 dnl ---------------------------------------------------------------------------
 
 CFLAGS="$SAVED_CFLAGS"
+CXXFLAGS="$SAVED_CXXFLAGS"
+
+dnl ---------------------------------------------------------------------------
+dnl Code coverage instrumentation (GCC or Clang only).  Done after the feature
+dnl checks above so that --coverage and -O0 do not affect them.  Reports are
+dnl generated manually with gcovr; see the documentation.
+dnl ---------------------------------------------------------------------------
+
+AC_ARG_ENABLE([coverage],
+	      AS_HELP_STRING([--enable-coverage],
+			     [instrument the build for code coverage with --coverage (GCC or Clang only, default: no)]),
+	      [enable_coverage=$enableval], [enable_coverage=no])
+
+case "$enable_coverage" in
+  yes)
+    CFLAGS="$CFLAGS --coverage -O0"
+    CXXFLAGS="$CXXFLAGS --coverage -O0"
+    LDFLAGS="$LDFLAGS --coverage"
+    ;;
+  no) ;;
+  *) AC_MSG_ERROR([invalid value '$enable_coverage' for --enable-coverage (use yes or no)]) ;;
+esac
 
 AC_SUBST(LIBDIR)
 
@@ -1236,11 +1359,13 @@ AC_CONFIG_FILES([Makefile \
 		 contrib/tags/Makefile \
 		 contrib/win_dib/Makefile \
 		 doc/Makefile \
+		 doc/sphinx/Makefile \
 		 libtiff-4.pc \
 		 libtiff/Makefile \
 		 libtiff/tiffvers.h \
 		 port/Makefile \
 		 test/Makefile \
+		 test/unit/Makefile \
 		 tools/Makefile])
 AC_OUTPUT
 
@@ -1296,6 +1421,8 @@ LOC_MSG([  ZSTD support:                       ${HAVE_ZSTD}])
 LOC_MSG([  WEBP support:                       ${HAVE_WEBP}])
 LOC_MSG()
 LOC_MSG([  C++ support:                        ${HAVE_CXX}])
+LOC_MSG([  Unit tests (Google Test):           ${TIFF_UNITTESTS}])
+LOC_MSG([  Code coverage instrumentation:      ${enable_coverage}])
 LOC_MSG()
 dnl LOC_MSG([  X Athena Widgets support:           ${HAVE_XAW}])
 LOC_MSG([  OpenGL support:                     ${HAVE_OPENGL}])

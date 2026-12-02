@@ -30,6 +30,11 @@ find_package(WebP)
 
 option(webp "use libwebp (required for WEBP compression)" ${WebP_FOUND})
 
+if(webp AND NOT WebP_FOUND)
+    message(FATAL_ERROR "WEBP support requested but libwebp was not found; "
+        "set WebP_ROOT or CMAKE_PREFIX_PATH to its installation prefix, "
+        "or configure with -Dwebp=OFF")
+endif()
 if (webp AND WebP_FOUND)
     set(WEBP_SUPPORT TRUE)
 endif()

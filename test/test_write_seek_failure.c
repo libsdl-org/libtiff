@@ -1,4 +1,27 @@
 /*
+ * Copyright (c) 2026, Kim Hyunsung <hyeonseong2959@gmail.com>
+ *
+ * Permission to use, copy, modify, distribute, and sell this software and
+ * its documentation for any purpose is hereby granted without fee, provided
+ * that (i) the above copyright notices and this permission notice appear in
+ * all copies of the software and related documentation, and (ii) the names of
+ * the authors may not be used in any advertising or
+ * publicity relating to the software without the specific, prior written
+ * permission of the authors.
+ *
+ * THE SOFTWARE IS PROVIDED "AS-IS" AND WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS, IMPLIED OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY
+ * WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR
+ * ANY SPECIAL, INCIDENTAL, INDIRECT OR CONSEQUENTIAL DAMAGES OF ANY KIND,
+ * OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ * WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF
+ * LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+ * OF THIS SOFTWARE.
+ */
+
+/*
  * Regression test for a failed SEEK_END in TIFFLinkDirectory() and when
  * appending a custom directory in TIFFWriteDirectorySec().
  *
@@ -160,7 +183,11 @@ static int test_custom_directory(const char *mode)
     if (tif == NULL)
         return 1;
 
-    if (!set_fields(tif) || !TIFFWriteDirectory(tif))
+    /* Write the pixel so that the main directory has its strip and can be
+     * read back by TIFFSetDirectory() below. */
+    uint8_t pixel = 0;
+    if (!set_fields(tif) || TIFFWriteScanline(tif, &pixel, 0, 0) != 1 ||
+        !TIFFWriteDirectory(tif))
         return 1;
 
     if (TIFFCreateEXIFDirectory(tif) != 0 ||
@@ -172,8 +199,7 @@ static int test_custom_directory(const char *mode)
     file.fail_next_seek_to_end = 1;
     if (TIFFWriteCustomDirectory(tif, &diroff) != 0)
     {
-        fprintf(stderr,
-                "TIFFWriteCustomDirectory() ignored a failed seek\n");
+        fprintf(stderr, "TIFFWriteCustomDirectory() ignored a failed seek\n");
         return 1;
     }
     if (!file.observed_seek_failure || file.size != size_before_failure)
@@ -185,6 +211,15 @@ static int test_custom_directory(const char *mode)
     if (!TIFFWriteCustomDirectory(tif, &diroff) || diroff == 0)
     {
         fprintf(stderr, "TIFFWriteCustomDirectory() retry failed\n");
+        return 1;
+    }
+
+    /* Go back to the main directory, so that TIFFClose() does not try to
+     * rewrite the EXIF directory as one in the main IFD chain. */
+    if (!TIFFSetDirectory(tif, 0))
+    {
+        fprintf(stderr, "TIFFSetDirectory(0) failed\n");
+        TIFFClose(tif);
         return 1;
     }
 

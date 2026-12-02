@@ -135,6 +135,13 @@ set_target_properties(strip_rw PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(strip_rw PRIVATE tiff tiff_port)
 list(APPEND simple_tests strip_rw)
 
+# LogLuv strip/tile row-multiple precondition (tif_luv.c)
+add_executable(logluv_fractional_rows ../placeholder.h)
+target_sources(logluv_fractional_rows PRIVATE logluv_fractional_rows.c)
+set_target_properties(logluv_fractional_rows PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(logluv_fractional_rows PRIVATE tiff tiff_port)
+list(APPEND simple_tests logluv_fractional_rows)
+
 add_executable(rewrite ../placeholder.h)
 target_sources(rewrite PRIVATE rewrite_tag.c)
 set_target_properties(rewrite PROPERTIES LINKER_LANGUAGE CXX)
@@ -148,6 +155,12 @@ if(JPEG_SUPPORT)
   target_link_libraries(raw_decode PRIVATE tiff tiff_port JPEG::JPEG)
   list(APPEND simple_tests raw_decode)
 
+  # Helper for the tiff2pdf-jpeg-passthrough test; not a test by itself.
+  add_executable(test_tiff2pdf_jpeg ../placeholder.h)
+  target_sources(test_tiff2pdf_jpeg PRIVATE test_tiff2pdf_jpeg.c)
+  set_target_properties(test_tiff2pdf_jpeg PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_tiff2pdf_jpeg PRIVATE tiff tiff_port)
+
   if(LZW_SUPPORT)
     add_executable(test_codec_change_write ../placeholder.h)
     target_sources(test_codec_change_write PRIVATE test_codec_change_write.c)
@@ -157,17 +170,11 @@ if(JPEG_SUPPORT)
   endif()
 
   if(HAVE_JPEGTURBO_DUAL_MODE_8_12 OR JPEG_DUAL_MODE_8_12)
-    add_executable(test_jpeg12_write ../placeholder.h)
-    target_sources(test_jpeg12_write PRIVATE test_jpeg12_write.c)
-    set_target_properties(test_jpeg12_write PROPERTIES LINKER_LANGUAGE CXX)
-    target_link_libraries(test_jpeg12_write PRIVATE tiff tiff_port)
-    list(APPEND simple_tests test_jpeg12_write)
-
-    add_executable(test_jpeg12_raw_read ../placeholder.h)
-    target_sources(test_jpeg12_raw_read PRIVATE test_jpeg12_raw_read.c)
-    set_target_properties(test_jpeg12_raw_read PROPERTIES LINKER_LANGUAGE CXX)
-    target_link_libraries(test_jpeg12_raw_read PRIVATE tiff tiff_port)
-    list(APPEND simple_tests test_jpeg12_raw_read)
+    add_executable(test_jpeg12 ../placeholder.h)
+    target_sources(test_jpeg12 PRIVATE test_jpeg12.c)
+    set_target_properties(test_jpeg12 PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(test_jpeg12 PRIVATE tiff tiff_port)
+    list(APPEND simple_tests test_jpeg12)
   endif()
 endif()
 
@@ -177,6 +184,12 @@ if(WEBP_SUPPORT)
   set_target_properties(test_webp_separate PROPERTIES LINKER_LANGUAGE CXX)
   target_link_libraries(test_webp_separate PRIVATE tiff tiff_port)
   list(APPEND simple_tests test_webp_separate)
+
+  add_executable(test_webp_write ../placeholder.h)
+  target_sources(test_webp_write PRIVATE test_webp_write.c)
+  set_target_properties(test_webp_write PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_webp_write PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_webp_write)
 endif()
 
 add_executable(thunder_decode ../placeholder.h)
@@ -190,6 +203,11 @@ target_sources(test_read_buffer_setup PRIVATE test_read_buffer_setup.c)
 set_target_properties(test_read_buffer_setup PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_read_buffer_setup PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_read_buffer_setup)
+add_executable(test_postdecode_length ../placeholder.h)
+target_sources(test_postdecode_length PRIVATE test_postdecode_length.c)
+set_target_properties(test_postdecode_length PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_postdecode_length PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_postdecode_length)
 add_executable(test_write_buffer_size ../placeholder.h)
 target_sources(test_write_buffer_size PRIVATE test_write_buffer_size.c)
 set_target_properties(test_write_buffer_size PROPERTIES LINKER_LANGUAGE CXX)
@@ -206,6 +224,14 @@ add_executable(read_from_user_buffer ../placeholder.h)
 target_sources(read_from_user_buffer PRIVATE read_from_user_buffer.c)
 target_link_libraries(read_from_user_buffer PRIVATE tiff tiff_port)
 list(APPEND simple_tests read_from_user_buffer)
+
+if(JBIG_SUPPORT)
+  add_executable(test_jbig_decoded_size ../placeholder.h)
+  target_sources(test_jbig_decoded_size PRIVATE test_jbig_decoded_size.c)
+  set_target_properties(test_jbig_decoded_size PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_jbig_decoded_size PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_jbig_decoded_size)
+endif()
 
 add_executable(custom_dir ../placeholder.h)
 target_sources(custom_dir PRIVATE custom_dir.c)
@@ -304,6 +330,12 @@ if(LZW_SUPPORT)
   target_sources(test_predictor_encode_tile_failure PRIVATE test_predictor_encode_tile_failure.c)
   target_link_libraries(test_predictor_encode_tile_failure PRIVATE tiff tiff_port)
   list(APPEND simple_tests test_predictor_encode_tile_failure)
+
+  add_executable(test_mixed_read_write ../placeholder.h)
+  target_sources(test_mixed_read_write PRIVATE test_mixed_read_write.c)
+  set_target_properties(test_mixed_read_write PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_mixed_read_write PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_mixed_read_write)
 endif()
 
 add_executable(test_append_to_strip ../placeholder.h)
@@ -360,14 +392,6 @@ set_target_properties(test_allocfail_set_field PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_allocfail_set_field PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_allocfail_set_field)
 
-if(LZW_SUPPORT)
-  add_executable(test_mixed_read_write ../placeholder.h)
-  target_sources(test_mixed_read_write PRIVATE test_mixed_read_write.c)
-  set_target_properties(test_mixed_read_write PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_mixed_read_write PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_mixed_read_write)
-endif()
-
 add_executable(test_sgilog_small_write_buffer ../placeholder.h)
 target_sources(test_sgilog_small_write_buffer PRIVATE test_sgilog_small_write_buffer.c)
 set_target_properties(test_sgilog_small_write_buffer PROPERTIES LINKER_LANGUAGE CXX)
@@ -379,6 +403,12 @@ target_sources(test_jpeg_separate_short_scanline PRIVATE test_jpeg_separate_shor
 set_target_properties(test_jpeg_separate_short_scanline PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_jpeg_separate_short_scanline PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_jpeg_separate_short_scanline)
+
+add_executable(test_sgilog_datafmt_change ../placeholder.h)
+target_sources(test_sgilog_datafmt_change PRIVATE test_sgilog_datafmt_change.c)
+set_target_properties(test_sgilog_datafmt_change PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_sgilog_datafmt_change PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_sgilog_datafmt_change)
 
 add_executable(test_ifd_loop_detection ../placeholder.h)
 target_sources(test_ifd_loop_detection PRIVATE test_ifd_loop_detection.c)
@@ -393,20 +423,18 @@ set_target_properties(test_tile_index_overflow PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_tile_index_overflow PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_tile_index_overflow)
 
-if(WEBP_SUPPORT)
-  add_executable(test_webp_write ../placeholder.h)
-  target_sources(test_webp_write PRIVATE test_webp_write.c)
-  set_target_properties(test_webp_write PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_webp_write PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_webp_write)
-endif()
-
 if(PIXARLOG_SUPPORT)
   add_executable(test_pixarlog_write ../placeholder.h)
   target_sources(test_pixarlog_write PRIVATE test_pixarlog_write.c)
   set_target_properties(test_pixarlog_write PROPERTIES LINKER_LANGUAGE CXX)
   target_link_libraries(test_pixarlog_write PRIVATE tiff tiff_port)
   list(APPEND simple_tests test_pixarlog_write)
+
+  add_executable(test_pixarlog_stale_tags ../placeholder.h)
+  target_sources(test_pixarlog_stale_tags PRIVATE test_pixarlog_stale_tags.c)
+  set_target_properties(test_pixarlog_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_pixarlog_stale_tags PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_pixarlog_stale_tags)
 endif()
 
 add_executable(test_colormap_bitspersample ../placeholder.h)
@@ -489,11 +517,28 @@ set_target_properties(test_RGBAImageYCbCrOffsets PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_RGBAImageYCbCrOffsets PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_RGBAImageYCbCrOffsets)
 
-add_executable(test_pixarlog_stale_tags ../placeholder.h)
-target_sources(test_pixarlog_stale_tags PRIVATE test_pixarlog_stale_tags.c)
-set_target_properties(test_pixarlog_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_pixarlog_stale_tags PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_pixarlog_stale_tags)
+add_executable(test_ycbcr_tile_row_size ../placeholder.h)
+target_sources(test_ycbcr_tile_row_size PRIVATE test_ycbcr_tile_row_size.c)
+set_target_properties(test_ycbcr_tile_row_size PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_ycbcr_tile_row_size PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_ycbcr_tile_row_size)
+if(tiff-tools)
+  add_executable(test_tiffcp_multibyte_separate ../placeholder.h)
+  target_sources(test_tiffcp_multibyte_separate
+                 PRIVATE test_tiffcp_multibyte_separate.c)
+  set_target_properties(test_tiffcp_multibyte_separate
+                        PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_tiffcp_multibyte_separate PRIVATE tiff tiff_port)
+  target_compile_definitions(test_tiffcp_multibyte_separate
+                             PRIVATE TIFFCP_PATH="$<TARGET_FILE:tiffcp>")
+  add_dependencies(test_tiffcp_multibyte_separate tiffcp)
+  list(APPEND simple_tests test_tiffcp_multibyte_separate)
+endif()
+add_executable(test_exif_custom_ifd ../placeholder.h)
+target_sources(test_exif_custom_ifd PRIVATE test_exif_custom_ifd.c)
+set_target_properties(test_exif_custom_ifd PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_exif_custom_ifd PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_exif_custom_ifd)
 
 add_executable(test_ojpeg_short_scanlines ../placeholder.h)
 target_sources(test_ojpeg_short_scanlines PRIVATE test_ojpeg_short_scanlines.c)
@@ -715,6 +760,22 @@ endforeach()
 # the test's message instead.
 set_tests_properties(test_packbits_small_write_buffer PROPERTIES
   SKIP_REGULAR_EXPRESSION "PackBits compression support is not configured: skipped")
+if(PIXARLOG_SUPPORT)
+  set_tests_properties(test_pixarlog_stale_tags PROPERTIES
+    SKIP_REGULAR_EXPRESSION "PixarLog compression support is not configured: skipped")
+endif()
+set_tests_properties(test_sgilog_small_write_buffer test_logluv_stale_tags
+  logluv_fractional_rows test_sgilog_datafmt_change
+  PROPERTIES
+  SKIP_REGULAR_EXPRESSION "SGILog compression support is not configured: skipped")
+if(LZW_SUPPORT)
+  set_tests_properties(test_mixed_read_write PROPERTIES
+    SKIP_REGULAR_EXPRESSION "LZW compression support is not configured, skipping")
+endif()
+if(JBIG_SUPPORT)
+  set_tests_properties(test_jbig_decoded_size PROPERTIES
+    SKIP_REGULAR_EXPRESSION "size gate not exercised: skipped")
+endif()
 
 if(tiff-tools)
   # PPM
@@ -796,6 +857,19 @@ if(tiff-tools)
 
   # PDF
   add_stdout_test(tiff2pdf "" "" "images/miniswhite-1c-1b.tiff" TRUE)
+  if(JPEG_SUPPORT)
+    # Test JPEG passthrough of single- and multi-strip images.
+    add_test(NAME "tiff2pdf-jpeg-passthrough"
+             COMMAND "${CMAKE_COMMAND}"
+             "-DTIFFCP=$<TARGET_FILE:tiffcp>"
+             "-DTIFF2PDF=$<TARGET_FILE:tiff2pdf>"
+             "-DCHECKER=$<TARGET_FILE:test_tiff2pdf_jpeg>"
+             "-DINFILE_RGB=${CMAKE_CURRENT_SOURCE_DIR}/images/rgb-3c-8b.tiff"
+             "-DINFILE_GRAY=${CMAKE_CURRENT_SOURCE_DIR}/images/minisblack-1c-8b.tiff"
+             "-DTEST_OUTPUT=${TEST_OUTPUT}"
+             ${tiff_test_extra_args}
+             -P "${CMAKE_CURRENT_SOURCE_DIR}/Tiff2PdfJpegPassthroughTest.cmake")
+  endif()
 
   # PS
   add_stdout_test(tiff2ps "ps-1" "-a -p -1" "images/miniswhite-1c-1b.tiff" TRUE)
@@ -828,4 +902,8 @@ if(tiff-tools)
            "-DOUTFILE=${TEST_OUTPUT}/tiffcrop-tiled-bilevel-out.tiff"
            ${tiff_test_extra_args}
            -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffcropTiledBilevelTest.cmake")
+endif()
+
+if(TIFF_BUILD_UNITTESTS)
+  add_subdirectory(unit)
 endif()
