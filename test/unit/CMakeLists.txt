@@ -160,6 +160,10 @@ endif()
 # The tool subprocess suites drive the command-line tools as child
 # processes, so they need the tools to be built.
 if(tiff-tools)
+  tiff_public_test(tool_tiffcp)
+  target_compile_definitions(unit_tool_tiffcp PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcp>")
+  add_dependencies(unit_tool_tiffcp tiffcp)
   tiff_public_test(tool_tiffinfo)
   target_compile_definitions(unit_tool_tiffinfo PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffinfo>")
