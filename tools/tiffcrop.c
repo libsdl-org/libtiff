@@ -8079,14 +8079,14 @@ static int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
         return (-1);
     }
 
+    /* This clause is taken from Tom Lane's tiffcp patch. The JPEG colour
+     * mode must be selected before the buffer sizes below are computed:
+     * with JPEGCOLORMODE_RGB the size functions report upsampled RGB
+     * sizes, which is what the reads deliver. */
     if (input_compression == COMPRESSION_JPEG)
     { /* Force conversion to RGB */
         TIFFSetField(in, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
     }
-    /* The clause up to the read statement is taken from Tom Lane's tiffcp
-     * patch. The JPEG colour mode must be selected before the buffer sizes
-     * below are computed: with JPEGCOLORMODE_RGB the size functions report
-     * upsampled RGB sizes, which is what the reads deliver. */
     else
     { /* Otherwise, can't handle subsampled input */
         if (input_photometric == PHOTOMETRIC_YCBCR)
