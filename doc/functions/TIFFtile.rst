@@ -52,7 +52,13 @@ tile with *nrows* of data.
 If an error occurs, 0 is returned.
 
 :c:func:`TIFFTileRowSize` returns the number of bytes of a row of data
-in a tile.
+in a tile, such that :c:func:`TIFFTileSize` equals
+:c:func:`TIFFTileRowSize` multiplied by the ``TileLength``.
+For contiguous, subsampled YCbCr data the value is defined the same way
+as :c:func:`TIFFScanlineSize`: the size of a row of sampling blocks
+divided by the vertical sampling factor. It is then not the byte count
+of one visual row of interleaved pixels, and only makes sense when
+multiplied by a multiple of the vertical sampling factor.
 :c:func:`TIFFTileRowSize64` returns a :c:type:`uint64_t` number.
 If an error occurs, 0 is returned.
 
