@@ -154,6 +154,14 @@ paired with a suitable unmapper.
 Unlike pathname opening, descriptor and client opening do not perform OS
 truncation. Prepare the resource yourself if physical truncation is required.
 
+.. note::
+  Data offsets in a malformed TIFF file may point at or beyond the end of
+  the file, so *readproc* can be invoked with the current file position at
+  or beyond end-of-file.  A *readproc* must handle this case, typically by
+  returning 0 to signal end-of-file, and must never return more than the
+  number of bytes actually read.  ``libtiff`` treats the resulting short
+  read as a read error for the offending field.
+
 :c:func:`TIFFClientOpenExt` (added in libtiff 4.5) is like :c:func:`TIFFClientOpen`,
 but options argument *opts* like for :c:func:`TIFFOpenExt` can be passed.
 
