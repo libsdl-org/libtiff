@@ -1694,69 +1694,85 @@ extern "C"
      * @brief Swap each 2-byte sample in place.
      * @ingroup libtiff_private_image_transfers
      *
-     * Requires nonnegative cc divisible by 2, and alignment suitable for the
-     * typed swap primitive. Debug builds assert the multiple; release builds do
-     * not validate the extent. Borrows/modifies bytes without allocation,
-     * ownership transfer, I/O, or diagnostics; tif is unused. It is an
-     * involution on valid input, not general sample-format conversion.
+     * Swaps complete samples and leaves any trailing partial sample unchanged.
+     * A byte count not divisible by 2 emits a warning through TIFFWarningExtR()
+     * in all builds, but does not prevent swapping the complete samples.
+     * Borrows/modifies bytes without allocation, I/O, or ownership transfer.
+     * It is an involution on complete samples, not general sample conversion.
      *
-     * @param[in] tif Unused context, may be NULL.
+     * @param[in] tif Live handle used for warning dispatch; not modified.
      * @param[in,out] buf Writable storage of cc bytes with alignment suitable
      * for uint16_t.
-     * @param[in] cc Nonnegative byte count, a multiple of 2; any remainder is
-     * left unswapped in release builds.
+     * @param[in] cc Nonnegative byte count; a multiple of 2 swaps all bytes.
      */
     extern void _TIFFSwab16BitData(TIFF *tif, uint8_t *buf, tmsize_t cc);
     /**
      * @brief Swap each 3-byte sample in place.
      * @ingroup libtiff_private_image_transfers
      *
-     * Requires nonnegative cc divisible by 3, and byte alignment. Debug builds
-     * assert the multiple; release builds do not validate the extent.
-     * Borrows/modifies bytes without allocation, ownership transfer, I/O, or
-     * diagnostics; tif is unused. It is an involution on valid input, not
-     * general sample-format conversion.
+     * Swaps complete samples and leaves any trailing partial sample unchanged.
+     * A byte count not divisible by 3 emits a warning through TIFFWarningExtR()
+     * in all builds, but does not prevent swapping the complete samples.
+     * Borrows/modifies bytes without allocation, I/O, or ownership transfer.
+     * It is an involution on complete samples, not general sample conversion.
      *
-     * @param[in] tif Unused context, may be NULL.
+     * @param[in] tif Live handle used for warning dispatch; not modified.
      * @param[in,out] buf Writable storage of cc bytes with any alignment.
-     * @param[in] cc Nonnegative byte count, a multiple of 3; any remainder is
-     * left unswapped in release builds.
+     * @param[in] cc Nonnegative byte count; a multiple of 3 swaps all bytes.
      */
     extern void _TIFFSwab24BitData(TIFF *tif, uint8_t *buf, tmsize_t cc);
     /**
      * @brief Swap each 4-byte sample in place.
      * @ingroup libtiff_private_image_transfers
      *
-     * Requires nonnegative cc divisible by 4, and alignment suitable for the
-     * typed swap primitive. Debug builds assert the multiple; release builds do
-     * not validate the extent. Borrows/modifies bytes without allocation,
-     * ownership transfer, I/O, or diagnostics; tif is unused. It is an
-     * involution on valid input, not general sample-format conversion.
+     * Swaps complete samples and leaves any trailing partial sample unchanged.
+     * A byte count not divisible by 4 emits a warning through TIFFWarningExtR()
+     * in all builds, but does not prevent swapping the complete samples.
+     * Borrows/modifies bytes without allocation, I/O, or ownership transfer.
+     * It is an involution on complete samples, not general sample conversion.
      *
-     * @param[in] tif Unused context, may be NULL.
+     * @param[in] tif Live handle used for warning dispatch; not modified.
      * @param[in,out] buf Writable storage of cc bytes with alignment suitable
      * for uint32_t.
-     * @param[in] cc Nonnegative byte count, a multiple of 4; any remainder is
-     * left unswapped in release builds.
+     * @param[in] cc Nonnegative byte count; a multiple of 4 swaps all bytes.
      */
     extern void _TIFFSwab32BitData(TIFF *tif, uint8_t *buf, tmsize_t cc);
     /**
      * @brief Swap each 8-byte sample in place.
      * @ingroup libtiff_private_image_transfers
      *
-     * Requires nonnegative cc divisible by 8, and alignment suitable for the
-     * typed swap primitive. Debug builds assert the multiple; release builds do
-     * not validate the extent. Borrows/modifies bytes without allocation,
-     * ownership transfer, I/O, or diagnostics; tif is unused. It is an
-     * involution on valid input, not general sample-format conversion.
+     * Swaps complete samples and leaves any trailing partial sample unchanged.
+     * A byte count not divisible by 8 emits a warning through TIFFWarningExtR()
+     * in all builds, but does not prevent swapping the complete samples.
+     * Borrows/modifies bytes without allocation, I/O, or ownership transfer.
+     * It is an involution on complete samples, not general sample conversion.
      *
-     * @param[in] tif Unused context, may be NULL.
+     * @param[in] tif Live handle used for warning dispatch; not modified.
      * @param[in,out] buf Writable storage of cc bytes with alignment suitable
      * for double.
-     * @param[in] cc Nonnegative byte count, a multiple of 8; any remainder is
-     * left unswapped in release builds.
+     * @param[in] cc Nonnegative byte count; a multiple of 8 swaps all bytes.
      */
     extern void _TIFFSwab64BitData(TIFF *tif, uint8_t *buf, tmsize_t cc);
+    /**
+     * @brief Check the byte count for a byte-swapping postdecode method.
+     * @ingroup libtiff_private_image_transfers
+     *
+     * Recognises the 16-, 24-, 32-, and 64-bit swab methods and checks that cc
+     * is a multiple of their sample width. Other methods pass without a check.
+     * Does not invoke the method, access pixel storage, allocate, perform I/O,
+     * or transfer ownership. A mismatch reports through TIFFErrorExtR(); the
+     * caller must reject the operation before invoking postdecode. Diagnostic
+     * callbacks can have their own side effects; no errno guarantee is made.
+     *
+     * @param[in] tif Live handle used for error dispatch; not modified.
+     * @param[in] tif_postdecode Effective postdecode method, including any
+     * adjustment for complex samples; borrowed and not invoked.
+     * @param[in] cc Nonnegative byte count to be passed to postdecode.
+     * @param[in] modulename Borrowed diagnostic context string, valid for the
+     * duration of the call.
+     * @return One for a matching multiple or an unrecognised method, zero for
+     * a swab-length mismatch after reporting an error.
+     */
     extern int _TIFFCheckPostDecodeLength(TIFF *tif,
                                           TIFFPostMethod tif_postdecode,
                                           tmsize_t cc, const char *modulename);

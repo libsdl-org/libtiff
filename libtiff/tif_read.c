@@ -2259,9 +2259,10 @@ int _TIFFCheckPostDecodeLength(TIFF *tif, TIFFPostMethod tif_postdecode,
                                tmsize_t cc, const char *modulename)
 {
     int idx = -1;
-    const char multiplenumber[] = {2, 3, 4, 8};
-    const char *postdecodename[] = {"_TIFFSwab16BitData", "_TIFFSwab24BitData",
-                                    "_TIFFSwab32BitData", "_TIFFSwab64BitData"};
+    static const char multiplenumber[] = {2, 3, 4, 8};
+    static const char *const postdecodename[] = {
+        "_TIFFSwab16BitData", "_TIFFSwab24BitData", "_TIFFSwab32BitData",
+        "_TIFFSwab64BitData"};
     if (tif_postdecode == _TIFFSwab16BitData && ((cc & 1) != 0))
         idx = 0;
     else if (tif_postdecode == _TIFFSwab24BitData && ((cc % 3) != 0))

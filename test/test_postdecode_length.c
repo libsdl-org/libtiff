@@ -151,43 +151,116 @@ static int test_16bit_reads(void)
     return 0;
 }
 
-/* The multiple-of-4 check for 32-bit samples. */
-static int test_32bit_reads(void)
+/* Exercise every nonzero remainder for the other swap widths, including
+ * recovery after rejected reads and writes and exact-byte round trips. */
+static int test_sample_lengths(uint16_t bitspersample)
 {
-    static const char filename[] = "test_postdecode_length_32.tif";
-    static const uint32_t row0[2] = {0x01020304, 0x05060708};
-
-    uint32_t strip[2];
-    uint32_t buffer[2];
-
+    static const char filename[] = "test_postdecode_length_samples.tif";
+    const uint64_t row[2] = {UINT64_C(0x0102030405060708),
+                             UINT64_C(0x1112131415161718)};
+    uint64_t strip[2];
+    uint64_t buffer[2];
+    const tmsize_t samplebytes = bitspersample / 8;
+    const tmsize_t size = 2 * samplebytes;
+    tmsize_t remainder;
     TIFF *tif = TIFFOpen(filename, swapped_write_mode());
     if (tif == NULL)
-        return fail(NULL, filename, "Cannot create 32-bit test file");
-
-    if (!set_common_fields(tif, 2, 1, 32) ||
+        return fail(NULL, filename, "Cannot create sample-length test file");
+    if (!set_common_fields(tif, 2, 1, bitspersample) ||
         !TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT))
-        return fail(tif, filename, "Cannot set 32-bit fields");
+        return fail(tif, filename, "Cannot set sample-length fields");
 
-    memcpy(strip, row0, 8);
-    if (TIFFWriteEncodedStrip(tif, 0, strip, 8) != 8)
-        return fail(tif, filename, "Cannot write 32-bit strip");
+    for (remainder = 1; remainder < samplebytes; ++remainder)
+    {
+        memcpy(strip, row, sizeof(strip));
+        if (TIFFWriteEncodedStrip(tif, 0, strip, size - remainder) != -1 ||
+            memcmp(strip, row, sizeof(strip)) != 0)
+            return fail(tif, filename,
+                        "Partial-sample write did not fail without swapping");
+    }
+    memcpy(strip, row, sizeof(strip));
+    if (TIFFWriteEncodedStrip(tif, 0, strip, size) != size)
+        return fail(tif, filename, "Full-sample write failed after rejection");
     TIFFClose(tif);
 
     tif = TIFFOpen(filename, "rm");
     if (tif == NULL)
-        return fail(NULL, filename, "Cannot open 32-bit test file");
+        return fail(NULL, filename, "Cannot reopen sample-length test file");
+    if (!TIFFIsByteSwapped(tif))
+        return fail(tif, filename, "Sample-length file must require swapping");
+    for (remainder = 1; remainder < samplebytes; ++remainder)
+    {
+        if (TIFFReadEncodedStrip(tif, 0, buffer, size - remainder) != -1)
+            return fail(tif, filename, "Partial-sample read was accepted");
+        if (TIFFReadEncodedStrip(tif, 0, buffer, size) != size ||
+            memcmp(buffer, row, (size_t)size) != 0)
+            return fail(tif, filename,
+                        "Full-sample read failed after rejection");
+    }
+    TIFFClose(tif);
+    remove(filename);
+    return 0;
+}
 
-    if (TIFFReadEncodedStrip(tif, 0, buffer, 6) != (tmsize_t)(-1))
+static int TIFF_ATTRIBUTE((__format__(__printf__, 4, 0)))
+    issue_669_error(TIFF *tif, void *user_data, const char *module,
+                    const char *format, va_list args)
+{
+    char message[256];
+    int *length_errors = (int *)user_data;
+    (void)tif;
+    vsnprintf(message, sizeof(message), format, args);
+    if (module != NULL && strcmp(module, "TIFFReadEncodedStrip") == 0 &&
+        strstr(message, "_TIFFSwab24BitData") != NULL &&
+        strstr(message, "not a multiple of 3") != NULL)
+        ++*length_errors;
+    else
+        fprintf(stderr, "%s: %s\n", module ? module : "TIFF", message);
+    return 1;
+}
+
+/* Recreate the geometry and old-style LZW payload of the 152-byte issue #669
+ * reproducer. Current strip sizing rounds up to a whole subsampling block
+ * (18 bytes); request the original four-byte output to exercise the 24-bit
+ * length rejection. Write the directory in the opposite host byte order so
+ * that this exercises the same rejection on either host endianness. */
+static int test_issue_669(void)
+{
+    static const char filename[] = "test_postdecode_length_669.tif";
+    uint8_t rawstrip[] = {0, 1, 0, 0, 0, 0};
+    uint64_t buffer[2];
+    int length_errors = 0;
+    TIFFOpenOptions *opts;
+    TIFF *tif;
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+        return 0;
+    tif = TIFFOpen(filename, swapped_write_mode());
+    if (tif == NULL)
+        return fail(NULL, filename, "Cannot create issue #669 test file");
+    if (!set_common_fields(tif, 1, 2, 24) ||
+        !TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3) ||
+        !TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR) ||
+        !TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 1, 4) ||
+        !TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_LZW) ||
+        TIFFWriteRawStrip(tif, 0, rawstrip, sizeof(rawstrip)) !=
+            (tmsize_t)sizeof(rawstrip) ||
+        !TIFFWriteDirectory(tif))
+        return fail(tif, filename, "Cannot write issue #669 test file");
+    TIFFClose(tif);
+
+    opts = TIFFOpenOptionsAlloc();
+    if (opts == NULL)
+        return fail(NULL, filename, "Cannot allocate TIFF open options");
+    TIFFOpenOptionsSetErrorHandlerExtR(opts, issue_669_error, &length_errors);
+    tif = TIFFOpenExt(filename, "rm", opts);
+    TIFFOpenOptionsFree(opts);
+    if (tif == NULL)
+        return fail(NULL, filename, "Cannot reopen issue #669 test file");
+    if (!TIFFIsByteSwapped(tif) || TIFFStripSize(tif) != 18)
+        return fail(tif, filename, "Unexpected issue #669 strip layout");
+    if (TIFFReadEncodedStrip(tif, 0, buffer, 4) != -1 || length_errors != 1)
         return fail(tif, filename,
-                    "TIFFReadEncodedStrip() accepted a size that is not a "
-                    "multiple of 4 on byte-swapped 32-bit data");
-
-    if (TIFFReadEncodedStrip(tif, 0, buffer, 8) != 8 ||
-        memcmp(buffer, row0, 8) != 0)
-        return fail(tif, filename,
-                    "TIFFReadEncodedStrip() failed after a rejected "
-                    "32-bit read");
-
+                    "Issue #669 did not report a postdecode-length error");
     TIFFClose(tif);
     remove(filename);
     return 0;
@@ -244,7 +317,10 @@ int main(void)
 {
     int ret = 0;
     ret += test_16bit_reads();
-    ret += test_32bit_reads();
+    ret += test_sample_lengths(24);
+    ret += test_sample_lengths(32);
+    ret += test_sample_lengths(64);
+    ret += test_issue_669();
     ret += test_16bit_writes();
     return ret;
 }

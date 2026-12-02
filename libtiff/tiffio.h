@@ -3340,8 +3340,9 @@ extern void TIFFPrintDirectory(TIFF *tif, FILE *fd, long flags);
  *
  * Requires readable strip organisation; validates row and separate-plane
  * sample through TIFFSeek(). A whole decoded scanline must fit in buf.
- * Invokes the decoder, and postdecode only after positive decoder success;
- * after decoder dispatch caches row+1 even on failure. A failed seek can zero
+ * Invokes the decoder, and postdecode only after positive decoder success
+ * and acceptance of the byte count for the effective byte-swapping method.
+ * After decoder dispatch caches row+1 even on failure. A failed seek can zero
  * the output, while initial mode/organisation rejection or codec failure need
  * not. NULL output is only supported by a specifically configured
  * callback-based codec path, not generally. C++ defaults sample to zero. May
@@ -3360,8 +3361,8 @@ extern void TIFFPrintDirectory(TIFF *tif, FILE *fd, long flags);
  * @param[in] row Zero-based row below ImageLength.
  * @param[in] sample Separate sample plane; ordinary contiguous access uses
  * zero.
- * @return One after positive decoder success, minus one for mode, geometry,
- * seek, or decode failure.
+ * @return One after positive decoder success and postdecode-length acceptance,
+ * minus one for mode, geometry, seek, decode, or postdecode-length failure.
  */
 extern int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row,
                             uint16_t sample);
@@ -3372,10 +3373,12 @@ extern int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row,
  * Requires strip organisation and a writable handle. Can extend ImageLength
  * for contiguous storage, not separate planes; skipped/backward rows depend
  * on codec seek support. Performs in-place postdecode byte swapping on the
- * input before encoding and does not restore it. Does not by itself persist
- * the IFD or guarantee all compressed data has reached the file. Row
- * advances to row+1 after encoder dispatch even when it fails. C++ defaults
- * sample to zero. May allocate or replace handle-owned raw/strile buffers,
+ * input before encoding and does not restore it. Rejects a byte count that
+ * is not a multiple of the effective swap width before swapping or encoding.
+ * Does not by itself persist the IFD or guarantee all compressed data has
+ * reached the file. Row advances to row+1 after encoder dispatch even when
+ * it fails. C++ defaults sample to zero. May allocate or replace handle-owned
+ * raw/strile buffers,
  * load deferred metadata, seek and write client I/O, and invoke
  * codec/tag/diagnostic callbacks. No handle or caller-buffer ownership
  * transfers. Failure is not transactional: buffers, codec progress,
@@ -3392,7 +3395,7 @@ extern int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row,
  * @param[in] sample Separate sample plane; ordinary contiguous access uses
  * zero.
  * @return Encoder callback status (normally one/zero), or minus one for
- * setup/seek rejection; zero must also be treated as failure.
+ * setup, seek, or postdecode-length rejection; zero is also failure.
  */
 extern int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row,
                              uint16_t sample);
