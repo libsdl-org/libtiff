@@ -786,17 +786,6 @@ if(tiff-tools)
   add_stdout_test(tiff2ps "ps-2" "-a -p -2" "images/miniswhite-1c-1b.tiff" TRUE)
   add_stdout_test(tiff2ps "ps-3" "-a -p -3" "images/miniswhite-1c-1b.tiff" TRUE)
   add_stdout_test(tiff2ps "eps-1" "-e -1" "images/miniswhite-1c-1b.tiff" TRUE)
-
-  # Test a tiled bilevel input, which tiffcrop assembles bit by bit.
-  add_test(NAME "tiffcrop-tiled-bilevel"
-           COMMAND "${CMAKE_COMMAND}"
-           "-DTIFFCROP=$<TARGET_FILE:tiffcrop>"
-           "-DTIFFCMP=$<TARGET_FILE:tiffcmp>"
-           "-DINFILE=${CMAKE_CURRENT_SOURCE_DIR}/images/miniswhite-1c-1b.tiff"
-           "-DTILED=${TEST_OUTPUT}/tiffcrop-tiled-bilevel-in.tiff"
-           "-DOUTFILE=${TEST_OUTPUT}/tiffcrop-tiled-bilevel-out.tiff"
-           ${tiff_test_extra_args}
-           -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffcropTiledBilevelTest.cmake")
 endif()
 
 if(TIFF_BUILD_UNITTESTS)

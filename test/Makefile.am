@@ -43,8 +43,7 @@ EXTRA_DIST = \
 	common.sh \
 	Tiff2PdfJpegPassthroughTest.cmake \
 	TiffTestCommon.cmake \
-	TiffTest.cmake \
-	TiffcropTiledBilevelTest.cmake
+	TiffTest.cmake
 
 # All of the tests to execute via 'make check'
 if TIFF_TESTS
@@ -58,8 +57,7 @@ XFAIL_TESTS =
 CLEANFILES = test_packbits.tif o-*
 
 JPEG_DEPENDENT_TESTSCRIPTS=\
-	tiff2pdf-jpeg-passthrough.sh \
-	tiffcrop-32bpp-None-jpeg.sh
+	tiff2pdf-jpeg-passthrough.sh
 
 if TIFF_TOOLS
 TIFF_TOOLS_DEPENDENT_CHECK_PROG=test_tiffmedian_samples
@@ -144,8 +142,7 @@ BASE_TESTSCRIPTS = \
 	tiff2ps-PS2.sh \
 	tiff2ps-PS3.sh \
 	tiff2ps-EPS1.sh \
-	tiff2pdf.sh \
-	tiffcrop-tiled-bilevel.sh
+	tiff2pdf.sh
 
 TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
 	$(JPEG_DEPENDENT_TESTSCRIPTS)

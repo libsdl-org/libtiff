@@ -301,4 +301,109 @@ INSTANTIATE_TEST_SUITE_P(Images, TiffcropZones,
                          testing::ValuesIn(tifftest::kToolImages),
                          transformName);
 
+/* ----------------------------- pipeline ------------------------------- */
+
+void setEnvVar(const char *name, const char *value)
+{
+#if defined(_WIN32)
+    _putenv_s(name, value);
+#else
+    setenv(name, value, 1);
+#endif
+}
+
+void unsetEnvVar(const char *name)
+{
+#if defined(_WIN32)
+    _putenv_s(name, "");
+#else
+    unsetenv(name);
+#endif
+}
+
+/* Port of tiffcrop-tiled-bilevel.sh: tiffcrop must copy a tiled bilevel
+ * image unchanged, whatever the heap holds. */
+TEST(TiffcropPipeline, TiledBilevelCopiesUnchanged)
+{
+    const std::string source = imagePath("miniswhite-1c-1b.tiff");
+    const std::string tiled = "tool_tiffcrop_tiled_bilevel_in.tiff";
+    const std::string out = "tool_tiffcrop_tiled_bilevel_out.tiff";
+
+    ToolResult tile = runTool(
+        "tiffcp", {"-c", "none", "-t", "-w", "16", "-l", "16", source, tiled});
+    ASSERT_EQ(tile.exitCode, 0) << "tiffcp failed; stderr:\n" << tile.errors;
+
+    /* The shell script exported MALLOC_PERTURB_=170 so that glibc fills
+     * new heap blocks with a nonzero byte, as AddressSanitizer does; it
+     * is inherited by the child and ignored by other C libraries, where
+     * the sanitizer builds cover the same ground. */
+    setEnvVar("MALLOC_PERTURB_", "170");
+    ToolResult crop = runTool("tiffcrop", {"-c", "none", "-s", tiled, out});
+    unsetEnvVar("MALLOC_PERTURB_");
+    ASSERT_EQ(crop.exitCode, 0) << "tiffcrop failed; stderr:\n" << crop.errors;
+
+    EXPECT_TRUE(structurallySound(out));
+
+    std::string error;
+    std::optional<DecodedImage> sourceImage = decodeRGBA(source, 0, &error);
+    ASSERT_TRUE(sourceImage.has_value()) << source << ": " << error;
+    std::optional<DecodedImage> outImage = decodeRGBA(out, 0, &error);
+    ASSERT_TRUE(outImage.has_value()) << out << ": " << error;
+    EXPECT_TRUE(imagesIdentical(*sourceImage, *outImage));
+
+    std::remove(tiled.c_str());
+    std::remove(out.c_str());
+}
+
+/* --------------------------- conversions ------------------------------ */
+
+/* Port of tiffcrop-32bpp-None-jpeg.sh: re-encode as YCbCr JPEG.  Despite
+ * its name, images/32bpp-None-jpeg.tiff is a 3-sample PackBits RGB image
+ * whose 16-row strips satisfy the JPEG codec (see the findings list). */
+TEST(TiffcropConvert, JpegFromRgb)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+
+    const std::string source = imagePath("32bpp-None-jpeg.tiff");
+    const std::string out = "tool_tiffcrop_jpeg_32bpp.tiff";
+
+    runTiffcropOk({"-c", "jpeg", source, out});
+
+    EXPECT_TRUE(structurallySound(out));
+    EXPECT_EQ(readTag16(out, TIFFTAG_COMPRESSION), COMPRESSION_JPEG);
+    EXPECT_EQ(readTag16(out, TIFFTAG_PHOTOMETRIC), PHOTOMETRIC_YCBCR);
+
+    std::string error;
+    std::optional<DecodedImage> sourceImage = decodeRGBA(source, 0, &error);
+    ASSERT_TRUE(sourceImage.has_value()) << source << ": " << error;
+    std::optional<DecodedImage> outImage = decodeRGBA(out, 0, &error);
+    ASSERT_TRUE(outImage.has_value()) << out << ": " << error;
+    /* Decode + re-encode through libjpeg is lossy, and 2x2 chroma
+     * subsampling smears sharp primary-colour edges; the tiffcp suite
+     * pins 200 for the same reason on a similar synthetic image. */
+    EXPECT_TRUE(imagesClose(*sourceImage, *outImage, 200));
+
+    std::remove(out.c_str());
+}
+
+/* Characterisation: when the codec refuses the strip geometry (JPEG
+ * requires RowsPerStrip to be a multiple of 16, and this source has
+ * 12-row strips of 4 samples), tiffcrop reports the failed write but
+ * still exits 0, leaving a truncated output with zero strip byte counts
+ * behind (see the findings list). */
+TEST(TiffcropConvert, FailedJpegEncodeStillExitsZero)
+{
+    SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
+
+    const std::string source = imagePath("32bpp-None.tiff");
+    const std::string out = "tool_tiffcrop_jpeg_failed.tiff";
+
+    ToolResult result = runTool("tiffcrop", {"-c", "jpeg", source, out});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.errors.find("can't write strip"), std::string::npos)
+        << result.errors;
+
+    std::remove(out.c_str());
+}
+
 } /* namespace */
