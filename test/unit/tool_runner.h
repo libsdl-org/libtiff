@@ -25,6 +25,11 @@
 #include <vector>
 
 #if defined(_WIN32)
+/* Keep windows.h from defining the min/max macros, which break
+ * std::min/std::max in the suites that include this header. */
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <process.h>
 #include <windows.h>
 #else

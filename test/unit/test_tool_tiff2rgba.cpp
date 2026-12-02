@@ -200,14 +200,17 @@ TEST(Tiff2RgbaOptions, MissingFileReportsButExitsZero)
      * still exits 0 when an input file cannot be opened (tools/
      * tiff2rgba.c main loop ignores the failed open's return).  Pinned
      * as-is; on the findings list to report upstream. */
+    const std::string out = "tool_tiff2rgba_missing_out.tiff";
     ToolResult result =
-        runTool("tiff2rgba", {"tiff2rgba-does-not-exist.tiff",
-                              "tool_tiff2rgba_missing_out.tiff"});
+        runTool("tiff2rgba", {"tiff2rgba-does-not-exist.tiff", out});
     EXPECT_EQ(result.exitCode, 0);
     EXPECT_FALSE(result.signalled);
     EXPECT_NE(result.errors.find("tiff2rgba-does-not-exist.tiff"),
               std::string::npos)
         << result.errors;
+    /* The tool opens the output before reading the input, so the failed
+     * run leaves an empty output file behind. */
+    std::remove(out.c_str());
 }
 
 } /* namespace */
