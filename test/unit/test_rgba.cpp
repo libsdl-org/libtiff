@@ -973,15 +973,12 @@ TEST(ReadRGBATile, EdgeTilesAreAnchoredAtTileTop)
 
 /*
  * TIFFReadRGBATileExt on a good tile matches TIFFReadRGBATile either way.
- * On a tile whose TileByteCounts entry is too small (half a tile), read
- * after a good tile on the same handle, stop_on_error 0 succeeds with
- * black pixels (the decoder zeroes the buffer) and stop_on_error 1 returns
- * 0 without writing the raster.
- *
- * On a fresh handle, where the short tile is the first read, the result
- * differs: both settings return 0 with an "Invalid tile byte count" error,
- * because the read buffer then has the short tile's (rounded-up) size
- * rather than a full tile's; see UncompressedTileSizeQuirk.
+ * A tile whose TileByteCounts entry is too small (half a tile) is
+ * rejected with an "Invalid tile byte count" error and an untouched
+ * raster, whatever stop_on_error says and whether or not a good tile was
+ * read first on the same handle: since upstream commit cd1c146c7 the
+ * uncompressed-mode check compares the tile's actual byte count with the
+ * tile size, so the result no longer depends on the read buffer's size.
  */
 TEST(ReadRGBATile, ExtStopOnErrorWithShortTile)
 {
@@ -1026,40 +1023,33 @@ TEST(ReadRGBATile, ExtStopOnErrorWithShortTile)
     }
     EXPECT_TRUE(cap.errors().empty());
 
+    /* The short tile fails identically after the good-tile read. */
+    for (int stop : {0, 1})
     {
         const Mark m = mark(cap);
         std::vector<uint32_t> raster(tw * th, kPoison);
-        EXPECT_EQ(TIFFReadRGBATileExt(tif.get(), tw, 0, raster.data(), 0), 1);
+        EXPECT_EQ(TIFFReadRGBATileExt(tif.get(), tw, 0, raster.data(), stop), 0)
+            << "stop " << stop;
         const auto errors = errorsSince(cap, m);
-        EXPECT_EQ(errors.size(), 1u);
-        EXPECT_TRUE(anyContains(errors, "Not enough data"));
-        for (size_t i = 0; i < raster.size(); i++)
-            EXPECT_TRUE(isPixel(raster[i], {0, 0, 0, 255})) << "entry " << i;
-    }
-    {
-        const Mark m = mark(cap);
-        std::vector<uint32_t> raster(tw * th, kPoison);
-        EXPECT_EQ(TIFFReadRGBATileExt(tif.get(), tw, 0, raster.data(), 1), 0);
-        const auto errors = errorsSince(cap, m);
-        EXPECT_EQ(errors.size(), 1u);
-        EXPECT_TRUE(anyContains(errors, "Not enough data"));
-        EXPECT_EQ(raster, std::vector<uint32_t>(tw * th, kPoison));
+        EXPECT_EQ(errors.size(), 1u) << "stop " << stop;
+        EXPECT_TRUE(anyContains(errors, "Invalid tile byte count"))
+            << "stop " << stop;
+        EXPECT_EQ(raster, std::vector<uint32_t>(tw * th, kPoison))
+            << "stop " << stop;
     }
     EXPECT_TRUE(cap.warnings().empty());
 }
 
 /*
- * Suspected bug, pinned as current behaviour: on a handle without memory
- * mapping (as MemoryTiff is), an uncompressed tiled image whose tile size
- * is not a multiple of 1024 bytes cannot be read through the RGBA
- * interface.  Each tile read compares the size of the raw read buffer,
- * which is rounded up to a multiple of 1024, with the tile size: here a
- * 16x16 RGB tile is 768 bytes and the buffer 1024, so the read fails with
- * "Invalid tile byte count for tile 0. Expected 768, got 1024" (the only
- * diagnostic), whatever stop_on_error is.  The same tile reads
- * correctly with TIFFReadEncodedTile.
+ * An uncompressed tiled image whose tile size is not a multiple of 1024
+ * bytes (a 16x16 RGB tile: 768 bytes) reads correctly through the RGBA
+ * interface.  On an unmapped handle such as MemoryTiff this used to fail
+ * with "Invalid tile byte count for tile 0. Expected 768, got 1024",
+ * because the check compared the rounded-up read-buffer size with the
+ * tile size; fixed upstream by commit cd1c146c7, which compares the
+ * tile's actual byte count instead.
  */
-TEST(ReadRGBATile, UncompressedTileSizeQuirk)
+TEST(ReadRGBATile, UncompressedOddSizeTileReads)
 {
     constexpr uint32_t tw = 16;
     constexpr uint32_t th = 16;
@@ -1071,28 +1061,23 @@ TEST(ReadRGBATile, UncompressedTileSizeQuirk)
     ASSERT_NE(tif, nullptr);
     for (int stop : {0, 1})
     {
-        const Mark m = mark(cap);
         std::vector<uint32_t> raster(tw * th, kPoison);
-        EXPECT_EQ(TIFFReadRGBATileExt(tif.get(), 0, 0, raster.data(), stop), 0)
+        EXPECT_EQ(TIFFReadRGBATileExt(tif.get(), 0, 0, raster.data(), stop), 1)
             << "stop " << stop;
-        const auto errors = errorsSince(cap, m);
-        EXPECT_EQ(errors.size(), 1u) << "stop " << stop;
-        EXPECT_TRUE(anyContains(
-            errors,
-            "Invalid tile byte count for tile 0. Expected 768, got 1024"))
-            << "stop " << stop;
+        for (uint32_t y = 0; y < th; y++)
+            for (uint32_t x = 0; x < tw; x++)
+                EXPECT_TRUE(
+                    isPixel(raster[y * tw + x], expected(3, th - 1 - y, x)))
+                    << "stop " << stop << " raster y " << y << " x " << x;
     }
-    {
-        const Mark m = mark(cap);
-        std::vector<uint32_t> raster(tw * th, kPoison);
-        EXPECT_EQ(TIFFReadRGBAImage(tif.get(), tw, th, raster.data(), 0), 0);
-        EXPECT_FALSE(errorsSince(cap, m).empty());
-    }
+    std::vector<uint32_t> whole(tw * th, kPoison);
+    EXPECT_EQ(TIFFReadRGBAImage(tif.get(), tw, th, whole.data(), 0), 1);
     std::vector<uint8_t> buf(tw * th * 3);
     EXPECT_EQ(TIFFReadEncodedTile(tif.get(), 0, buf.data(),
                                   static_cast<tmsize_t>(buf.size())),
               static_cast<tmsize_t>(buf.size()));
     EXPECT_EQ(buf, imageBytes(tw, th, 3));
+    EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
 

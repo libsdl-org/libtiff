@@ -1565,9 +1565,24 @@ static int LogL16GuessDataFmt(TIFFDirectory *td)
     return (SGILOGDATAFMT_UNKNOWN);
 }
 
-static tmsize_t multiply_ms(tmsize_t m1, tmsize_t m2)
+/**
+ * @brief Multiply translation-buffer extents with signed-size checking.
+ * @ingroup libtiff_private_sgilog
+ *
+ * Delegates to _TIFFMultiplySSize with the calling handle and label, so an
+ * overflow is reported through the per-handle error handler instead of
+ * returning a bare zero. No allocation, I/O, state or ownership effects.
+ *
+ * @param[in] tif Open TIFF handle used to report an overflow.
+ * @param[in] module Name of the calling function, used as the message label.
+ * @param[in] m1 Nonnegative first buffer extent.
+ * @param[in] m2 Nonnegative second buffer extent.
+ * @return Positive product, or zero for zero/rejected/overflowed operands.
+ */
+static tmsize_t multiply_ms(TIFF *tif, const char *module, tmsize_t m1,
+                            tmsize_t m2)
 {
-    return _TIFFMultiplySSize(NULL, m1, m2, NULL);
+    return _TIFFMultiplySSize(tif, m1, m2, module);
 }
 
 static int LogL16InitState(TIFF *tif)
@@ -1607,12 +1622,17 @@ static int LogL16InitState(TIFF *tif)
             return (0);
     }
     if (isTiled(tif))
-        sp->tbuflen = multiply_ms(td->td_tilewidth, td->td_tilelength);
+        sp->tbuflen =
+            multiply_ms(tif, module, td->td_tilewidth, td->td_tilelength);
     else if (td->td_rowsperstrip < td->td_imagelength)
-        sp->tbuflen = multiply_ms(td->td_imagewidth, td->td_rowsperstrip);
+        sp->tbuflen =
+            multiply_ms(tif, module, td->td_imagewidth, td->td_rowsperstrip);
     else
-        sp->tbuflen = multiply_ms(td->td_imagewidth, td->td_imagelength);
-    if (multiply_ms(sp->tbuflen, sizeof(int16_t)) == 0 ||
+        sp->tbuflen =
+            multiply_ms(tif, module, td->td_imagewidth, td->td_imagelength);
+    if (sp->tbuflen == 0)
+        return (0); /* already reported by multiply_ms() */
+    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(int16_t)) == 0 ||
         (sp->tbuf = (uint8_t *)_TIFFmallocExt(
              tif, (tmsize_t)((size_t)sp->tbuflen * sizeof(int16_t)))) == NULL)
     {
@@ -1714,12 +1734,18 @@ static int LogLuvInitState(TIFF *tif)
             return (0);
     }
     if (isTiled(tif))
-        sp->tbuflen = multiply_ms(td->td_tilewidth, td->td_tilelength);
+        sp->tbuflen =
+            multiply_ms(tif, module, td->td_tilewidth, td->td_tilelength);
     else if (td->td_rowsperstrip < td->td_imagelength)
-        sp->tbuflen = multiply_ms(td->td_imagewidth, td->td_rowsperstrip);
+        sp->tbuflen =
+            multiply_ms(tif, module, td->td_imagewidth, td->td_rowsperstrip);
     else
-        sp->tbuflen = multiply_ms(td->td_imagewidth, td->td_imagelength);
-    if (multiply_ms(sp->tbuflen, sizeof(uint32_t)) == 0 ||
+        sp->tbuflen =
+            multiply_ms(tif, module, td->td_imagewidth, td->td_imagelength);
+    if (sp->tbuflen == 0)
+        return (0); /* already reported by multiply_ms() */
+    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(uint32_t)) ==
+            0 ||
         (sp->tbuf = (uint8_t *)_TIFFmallocExt(
              tif, (tmsize_t)((size_t)sp->tbuflen * sizeof(uint32_t)))) == NULL)
     {

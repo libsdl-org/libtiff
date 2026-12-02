@@ -50,6 +50,33 @@ uint64_t _TIFFMultiply64(TIFF *tif, uint64_t first, uint64_t second,
     return first * second;
 }
 
+uint32_t _TIFFParseUInt32(const char *str, uint32_t default_value,
+                          uint32_t max_value)
+{
+    uint32_t val = 0;
+
+    if (str == NULL)
+        return default_value;
+    while (*str == ' ' || *str == '\t' || *str == '\n' || *str == '\v' ||
+           *str == '\f' || *str == '\r')
+        str++;
+    if (*str == '+')
+        str++;
+    if (*str < '0' || *str > '9')
+        return default_value;
+    do
+    {
+        const uint32_t digit = (uint32_t)(*str - '0');
+        if (digit > max_value || val > (max_value - digit) / 10)
+            return default_value;
+        val = val * 10 + digit;
+        str++;
+    } while (*str >= '0' && *str <= '9');
+    if (*str != '\0')
+        return default_value;
+    return val;
+}
+
 uint64_t _TIFFAdd64(TIFF *tif, uint64_t first, uint64_t second,
                     const char *where)
 {

@@ -501,6 +501,10 @@ void _TIFFFax3fillruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
     int32_t n, nw;
     int64_t *lp;
 
+    /* Zero the final partial byte before filling it. */
+    if (lastx & 7U)
+        buf[lastx >> 3] = 0;
+
     if ((erun - runs) & 1)
         *erun++ = 0;
     x = 0;

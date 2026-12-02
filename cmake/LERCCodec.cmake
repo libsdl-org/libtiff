@@ -27,7 +27,22 @@
 set(LERC_SUPPORT FALSE)
 set(LERC_STATIC FALSE)
 find_package(LERC)
-option(lerc "use libLerc (required for LERC compression)" ${LERC_FOUND})
+set(LERC_DEFAULT FALSE)
+if(LERC_FOUND AND ZIP_SUPPORT)
+    set(LERC_DEFAULT TRUE)
+endif()
+option(lerc "use libLerc (required for LERC compression)" ${LERC_DEFAULT})
+unset(LERC_DEFAULT)
+if(lerc AND NOT LERC_FOUND)
+    message(FATAL_ERROR "LERC support requested but libLerc was not found; "
+        "set LERC_ROOT or CMAKE_PREFIX_PATH to its installation prefix, "
+        "or configure with -Dlerc=OFF")
+endif()
+if(lerc AND NOT ZIP_SUPPORT)
+    message(FATAL_ERROR "LERC support requested but it requires zlib "
+        "support, which is not enabled; enable zlib, or configure with "
+        "-Dlerc=OFF")
+endif()
 if (lerc AND LERC_FOUND AND ZIP_SUPPORT)
     set(LERC_SUPPORT TRUE)
     if(NOT BUILD_SHARED_LIBS)

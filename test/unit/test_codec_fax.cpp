@@ -478,11 +478,11 @@ TEST_F(FaxRlew, MultiRowStripFailsToRoundTrip)
     TIFFClose(r);
 }
 
-TEST_F(Fax3, DecoderLeavesRowPaddingBitsUntouched)
+TEST_F(Fax3, DecoderZeroesRowPaddingBits)
 {
-    /* The run filler only writes the width's worth of bits in each
-     * row: the padding bits of the final byte keep whatever the
-     * caller's buffer held, so they do not round-trip. */
+    /* The decoder zero-fills the padding bits of each row's final
+     * partial byte (upstream !990, commit 5d35bedf1), so the padding
+     * no longer keeps whatever the caller's buffer held. */
     constexpr uint32_t kWidth = 5;              /* 3 padding bits per row */
     const std::vector<uint8_t> pixels = {0xB0}; /* pixels 1,0,1,1,0 */
     MemoryTiff mem;
@@ -493,7 +493,7 @@ TEST_F(Fax3, DecoderLeavesRowPaddingBitsUntouched)
     ASSERT_NE(r, nullptr);
     uint8_t out = 0xFF;
     ASSERT_EQ(TIFFReadEncodedStrip(r, 0, &out, 1), 1);
-    EXPECT_EQ(out, 0xB0 | 0x07); /* pixel bits decoded, padding kept */
+    EXPECT_EQ(out, 0xB0); /* pixel bits decoded, padding zeroed */
     EXPECT_TRUE(capture.errors().empty());
     TIFFClose(r);
 }

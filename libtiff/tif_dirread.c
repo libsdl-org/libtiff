@@ -7811,7 +7811,7 @@ static int TIFFFetchStripThing(TIFF *tif, TIFFDirEntry *dir, uint32_t nstrips,
         const char *pszMax = getenv("LIBTIFF_STRILE_ARRAY_MAX_RESIZE_COUNT");
         uint32_t max_nstrips = 1000000;
         if (pszMax)
-            max_nstrips = (uint32_t)atoi(pszMax);
+            max_nstrips = _TIFFParseUInt32(pszMax, 1000000, UINT32_MAX);
         TIFFReadDirEntryOutputErr(tif, TIFFReadDirEntryErrCount, module,
                                   fip ? fip->field_name : "unknown tagname",
                                   (nstrips <= max_nstrips));

@@ -29,6 +29,11 @@ set(LZMA_SUPPORT FALSE)
 find_package(liblzma)
 
 option(lzma "use liblzma (required for LZMA2 compression)" ${LIBLZMA_FOUND})
+if(lzma AND NOT LIBLZMA_FOUND)
+    message(FATAL_ERROR "LZMA2 support requested but liblzma was not "
+        "found; set liblzma_ROOT or CMAKE_PREFIX_PATH to its installation "
+        "prefix, or configure with -Dlzma=OFF")
+endif()
 if (lzma AND LIBLZMA_FOUND)
     set(LZMA_SUPPORT TRUE)
 endif()

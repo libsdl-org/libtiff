@@ -839,7 +839,6 @@ static int calcCopyToRasterParameter(TIFFRGBAImage *img, uint32_t *raster,
             break;
         default: /* NOTREACHED */
             return 0;
-            break;
     }
 
     /* Set increment (toskew) to next or previous line in raster.
@@ -996,6 +995,16 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             ycbcr_subsampled = 1;
             ycbcr_bpr = TIFFhowmany_32(tw, ycbcr_ss_h);
             ycbcr_bsz = (uint32_t)ycbcr_ss_h * ycbcr_ss_v + 2;
+            /* A column offset inside a sampling block cannot be
+             * represented by the packed YCbCr put routines. */
+            if (((uint32_t)img->col_offset % ycbcr_ss_h) != 0)
+            {
+                TIFFErrorExtR(tif, TIFFFileName(tif),
+                              "gtTileContig: column offset %d does not align "
+                              "to the YCbCr subsampling block",
+                              img->col_offset);
+                return 0;
+            }
         }
     }
 
@@ -1022,19 +1031,17 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             }
             if (ycbcr_subsampled)
             {
-                uint32_t rit =
-                    ((uint32_t)row + (uint32_t)img->row_offset) % th;
+                uint32_t rit = ((uint32_t)row + (uint32_t)img->row_offset) % th;
                 pos = (tmsize_t)(rit / ycbcr_ss_v) * ycbcr_bpr * ycbcr_bsz +
                       (tmsize_t)(fromskew / ycbcr_ss_h) * ycbcr_bsz;
             }
             else
             {
-                pos =
-                    (((uint32_t)row + (uint32_t)img->row_offset) % th) *
-                        TIFFTileRowSize(tif) +
-                    (((tmsize_t)fromskew * img->samplesperpixel *
-                      img->bitspersample) /
-                     8);
+                pos = (((uint32_t)row + (uint32_t)img->row_offset) % th) *
+                          TIFFTileRowSize(tif) +
+                      (((tmsize_t)fromskew * img->samplesperpixel *
+                        img->bitspersample) /
+                       8);
             }
             if (tocol + this_tw > wcpy)
             {
@@ -1335,6 +1342,7 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
     int ycbcr_subsampled = 0;
     uint32_t ycbcr_bpr = 0; /* blocks per strip row */
     uint32_t ycbcr_bsz = 0; /* bytes per block */
+    tmsize_t size_to_read;
 
     uint32_t wcpy;            /* samples to copy in raster width direction */
     uint32_t hcpy;            /* lines to copy in raster height direction */
@@ -1358,8 +1366,7 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                           &subsamplingver);
     if (subsamplinghor == 0 || subsamplingver == 0)
     {
-        TIFFErrorExtR(tif, TIFFFileName(tif),
-                      "Invalid YCbCr subsampling");
+        TIFFErrorExtR(tif, TIFFFileName(tif), "Invalid YCbCr subsampling");
         return 0;
     }
     if (img->photometric == PHOTOMETRIC_YCBCR && !isUpSampled(tif) &&
@@ -1368,6 +1375,16 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         ycbcr_subsampled = 1;
         ycbcr_bpr = TIFFhowmany_32(img->width, subsamplinghor);
         ycbcr_bsz = (uint32_t)subsamplinghor * subsamplingver + 2;
+        /* A column offset inside a sampling block cannot be represented by
+         * the packed YCbCr put routines. */
+        if (((uint32_t)img->col_offset % subsamplinghor) != 0)
+        {
+            TIFFErrorExtR(tif, TIFFFileName(tif),
+                          "gtStripContig: column offset %d does not align to "
+                          "the YCbCr subsampling block",
+                          img->col_offset);
+            return 0;
+        }
     }
 
     maxstripsize = TIFFStripSize(tif);
@@ -1408,10 +1425,11 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
          * -> rowsToReadFromStripStart */
         temp =
             (uint32_t)((int32_t)row + img->row_offset) % rowsperstrip + nrowsub;
-        if (scanline > 0 && temp > (size_t)(TIFF_TMSIZE_T_MAX / scanline))
+        size_to_read = TIFFVStripSize(tif, temp);
+        if (size_to_read <= 0)
         {
             TIFFErrorExtR(tif, TIFFFileName(tif),
-                          "Integer overflow in gtStripContig");
+                          "Invalid strip read size in gtStripContig");
             return 0;
         }
         if (_TIFFReadEncodedStripAndAllocBuffer(
@@ -1419,8 +1437,7 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 TIFFComputeStrip(tif,
                                  (uint32_t)((int32_t)row + img->row_offset), 0),
                 (void **)(&buf), maxstripsize,
-                (tmsize_t)((size_t)temp * (size_t)scanline)) ==
-                (tmsize_t)(-1) &&
+                size_to_read) == (tmsize_t)(-1) &&
             (buf == NULL || img->stoponerr))
         {
             ret = 0;
@@ -1443,13 +1460,12 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         }
         else
         {
-            pos =
-                (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) %
-                           rowsperstrip) *
-                    scanline +
-                (((tmsize_t)img->col_offset * img->samplesperpixel *
-                  img->bitspersample) /
-                 8);
+            pos = (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) %
+                             rowsperstrip) *
+                      scanline +
+                  (((tmsize_t)img->col_offset * img->samplesperpixel *
+                    img->bitspersample) /
+                   8);
         }
         /* roffset = offset into raster, where to write. */
         tmsize_t roffset = (tmsize_t)y * rwidth;

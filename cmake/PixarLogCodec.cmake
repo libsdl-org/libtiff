@@ -28,6 +28,11 @@
 # Pixar log format
 set(PIXARLOG_SUPPORT FALSE)
 option(pixarlog "support for Pixar log-format algorithm (requires Zlib)" ${ZLIB_SUPPORT})
+if(pixarlog AND NOT ZLIB_SUPPORT)
+    message(FATAL_ERROR "PixarLog support requested but it requires zlib "
+        "support, which is not enabled; enable zlib, or configure with "
+        "-Dpixarlog=OFF")
+endif()
 if(pixarlog AND ZLIB_SUPPORT)
     set(PIXARLOG_SUPPORT TRUE)
 endif()

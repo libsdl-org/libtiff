@@ -427,9 +427,9 @@ class YCbCrSubsampled : public ::testing::TestWithParam<Subsampling>
  * the two block rows are split across two strips of one block row each.
  *
  * The block count is chosen so that the strip's size in bytes is a
- * multiple of the vertical subsampling; otherwise the final block's
- * chroma is silently dropped on reading (see
- * StripReadDropsTailOfOddSizedStrip below).
+ * multiple of the vertical subsampling; strips without that property
+ * used to lose their tail on reading (upstream #945, fixed by
+ * 51cae3ff1) and are covered by OddSizedStripReadsCompletely below.
  */
 TEST_P(YCbCrSubsampled, ReadRGBAImagePinsConversionAndLayout)
 {
@@ -456,53 +456,18 @@ INSTANTIATE_TEST_SUITE_P(
     { return std::string(info.param.name); });
 
 /*
- * Convert one YCbCr triple with the public conversion machinery,
- * initialised exactly as the get path initialises it for a file without
- * YCbCrCoefficients/ReferenceBlackWhite tags (the CCIR 601-1 defaults).
- * The caller-allocated block follows doc/functions/TIFFcolor.rst, as in
- * test_color.cpp.
+ * Regression coverage for the packed-YCbCr strip read size (upstream
+ * issue #945, fixed by commit 51cae3ff1): for subsampled YCbCr,
+ * TIFFScanlineSize64 (tif_strip.c) is the sampling-row size divided by
+ * the vertical subsampling with truncation -- a 4x4 image 17 pixels
+ * wide has 5 blocks of 18 bytes per sampling row (90 bytes) and a
+ * 22-byte "scanline" -- and gtStripContig used to size its strip read
+ * as rows * scanline (88 bytes), silently dropping the final block's
+ * chroma.  It now sizes the read with TIFFVStripSize, so the whole
+ * strip is read and every pixel of the partial final block converts
+ * with its stored chroma.
  */
-Rgba convertYCbCr601(uint32_t y, int32_t cb, int32_t cr)
-{
-    const size_t header = (sizeof(TIFFYCbCrToRGB) + sizeof(long) - 1) /
-                          sizeof(long) * sizeof(long);
-    const size_t size = header + 4 * 256 * sizeof(TIFFRGBValue) +
-                        2 * 256 * sizeof(int) + 3 * 256 * sizeof(int32_t);
-    struct Deleter
-    {
-        void operator()(TIFFYCbCrToRGB *p) const { _TIFFfree(p); }
-    };
-    std::unique_ptr<TIFFYCbCrToRGB, Deleter> ycbcr(
-        static_cast<TIFFYCbCrToRGB *>(
-            _TIFFmalloc(static_cast<tmsize_t>(size))));
-    EXPECT_NE(ycbcr, nullptr);
-    float luma[3] = {0.299F, 0.587F, 0.114F};
-    float refBlackWhite[6] = {0.0F, 255.0F, 128.0F, 255.0F, 128.0F, 255.0F};
-    EXPECT_EQ(TIFFYCbCrToRGBInit(ycbcr.get(), luma, refBlackWhite), 0);
-    uint32_t r = 0, g = 0, b = 0;
-    TIFFYCbCrtoRGB(ycbcr.get(), y, cb, cr, &r, &g, &b);
-    return {static_cast<uint8_t>(r), static_cast<uint8_t>(g),
-            static_cast<uint8_t>(b), 255};
-}
-
-/*
- * Suspected bug, pinned as current behaviour: reading an uncompressed
- * subsampled YCbCr image through the strip-based RGBA path silently
- * drops the tail of each strip when the strip's byte size is not a
- * multiple of the vertical subsampling.  gtStripContig (tif_getimage.c)
- * sizes each strip read as rows * TIFFScanlineSize(), but for subsampled
- * YCbCr TIFFScanlineSize64 (tif_strip.c) is the sampling-row size
- * divided by the vertical subsampling with *truncation*: a 4x4 image 17
- * pixels wide has 5 blocks of 18 bytes per sampling row (90 bytes), a
- * "scanline" of 90 / 4 = 22 bytes, and a read of 4 * 22 = 88 bytes, so
- * the final block's Cb and Cr bytes are never read.  The read still
- * succeeds with no diagnostic; the last block converts with Cb = Cr = 0
- * (the strip buffer is zero-initialised on allocation and the dropped
- * bytes are never overwritten), so the rightmost pixels come out with
- * wildly wrong colours.  TIFFReadEncodedStrip decodes the same strip
- * completely and correctly.
- */
-TEST(YCbCrFormats, StripReadDropsTailOfOddSizedStrip)
+TEST(YCbCrFormats, OddSizedStripReadsCompletely)
 {
     const uint16_t hor = 4, ver = 4;
     const uint32_t w = 17, h = 8; /* 5 blocks x 18 bytes: 90 % 4 != 0 */
@@ -516,21 +481,13 @@ TEST(YCbCrFormats, StripReadDropsTailOfOddSizedStrip)
     ASSERT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1), 1);
     for (uint32_t row = 0; row < h; row++)
         for (uint32_t col = 0; col < w; col++)
-        {
-            const Rgba expected =
-                col < 16 ? plan(row, col).rgb
-                         /* The partial final block: its stored neutral
-                          * chroma (128, 128) is replaced by (0, 0). */
-                         : convertYCbCr601(plan(row, col).y, 0, 0);
-            EXPECT_TRUE(isPixel(rasterAt(raster, w, h, row, col), expected))
+            EXPECT_TRUE(
+                isPixel(rasterAt(raster, w, h, row, col), plan(row, col).rgb))
                 << "image row " << row << " col " << col;
-        }
-    /* ...and silently: no error or warning is reported. */
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 
-    /* The strip itself is intact: TIFFReadEncodedStrip returns all 90
-     * bytes, chroma included. */
+    /* TIFFReadEncodedStrip agrees: all 90 bytes, chroma included. */
     std::vector<uint8_t> strip(90);
     ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, strip.data(), 90), 90);
     const std::vector<uint8_t> written =

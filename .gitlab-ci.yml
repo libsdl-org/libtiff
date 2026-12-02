@@ -103,6 +103,22 @@ linux-cmake-make-old:
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Release
 
+# Build the OSS-Fuzz harnesses exactly as the production OSS-Fuzz build
+# does (contrib/oss-fuzz/build.sh) and run each one over its seed corpus,
+# so that a broken harness fails here instead of breaking OSS-Fuzz.
+linux-fuzzers:
+  stage: build
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  script:
+    - apt-get update && apt-get install -y clang nasm zip unzip curl
+    # The OSS-Fuzz container has none of these optional codecs, and
+    # build.sh's link line does not list them, so remove them to build the
+    # same libtiff configuration that OSS-Fuzz builds.
+    - apt-get remove -y libzstd-dev libwebp-dev liblerc-dev libdeflate-dev
+      || true
+    - sh build/gitlab-ci-fuzz
+
 gcc-cpp-compat:
   stage: compat
   rules:
