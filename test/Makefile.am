@@ -326,7 +326,7 @@ test_tiffmedian_samples_LDADD = $(LIBTIFF)
 test_tiffmedian_samples_CPPFLAGS = $(AM_CPPFLAGS) -DTIFFMEDIAN_PATH=\"$(top_builddir)/tools/tiffmedian$(EXEEXT)\"
 test_tiffcp_multibyte_separate_SOURCES = test_tiffcp_multibyte_separate.c
 test_tiffcp_multibyte_separate_LDADD = $(LIBTIFF)
-test_tiffcp_multibyte_separate_CPPFLAGS = -DTIFFCP_PATH=\"$(top_builddir)/tools/tiffcp\"
+test_tiffcp_multibyte_separate_CPPFLAGS = $(AM_CPPFLAGS) -DTIFFCP_PATH=\"$(top_builddir)/tools/tiffcp$(EXEEXT)\"
 custom_dir_SOURCES = custom_dir.c
 custom_dir_LDADD = $(LIBTIFF)
 thunder_decode_SOURCES = thunder_decode.c

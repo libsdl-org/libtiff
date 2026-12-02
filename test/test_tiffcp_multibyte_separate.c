@@ -1,4 +1,3 @@
-/* $Id$ */
 /*
  * Copyright (c) 2026, Doron Gal
  *
@@ -30,6 +29,12 @@
  * The test writes deterministic separate-planar reference images (16-bit and
  * an 8-bit control), runs the tiffcp conversions that exercise the three
  * sites, and compares the pixel data of each output against the reference.
+ *
+ * readSeparateStripsIntoBuffer() must also keep accepting single-sample
+ * images of any bit depth: with SamplesPerPixel == 1 the separate and
+ * contiguous layouts are identical and rows are copied whole, so sub-byte
+ * and 12-bit images are converted by the same path. That is covered by
+ * spp=1 cases at 1, 4 and 12 bits per sample.
  */
 
 #include "tif_config.h"
@@ -129,11 +134,12 @@ static int write_reference(const char *path, int tiled, unsigned int bps,
                     {
                         for (tx = 0; tx < 32; tx++)
                         {
-                            const unsigned char *src = plane +
+                            const unsigned char *src =
+                                plane +
                                 ((size_t)(tiley + ty) * WIDTH + tilex + tx) *
                                     bytes_per_sample;
-                            memcpy(tilebuf +
-                                       ((size_t)ty * 32 + tx) * bytes_per_sample,
+                            memcpy(tilebuf + ((size_t)ty * 32 + tx) *
+                                                 bytes_per_sample,
                                    src, bytes_per_sample);
                         }
                     }
@@ -150,8 +156,7 @@ static int write_reference(const char *path, int tiled, unsigned int bps,
         {
             for (y = 0; y < HEIGHT; y++)
             {
-                if (TIFFWriteScanline(tif,
-                                      plane + (size_t)y * planerowsize, y,
+                if (TIFFWriteScanline(tif, plane + (size_t)y * planerowsize, y,
                                       s) < 0)
                 {
                     free(plane);
@@ -234,8 +239,8 @@ static int check_pattern(const char *path)
                     ok = 0;
                     break;
                 }
-                tilebuf = (unsigned char *)malloc((size_t)tw * th *
-                                                  bytes_per_sample);
+                tilebuf =
+                    (unsigned char *)malloc((size_t)tw * th * bytes_per_sample);
                 if (tilebuf == NULL)
                 {
                     ok = 0;
@@ -244,8 +249,8 @@ static int check_pattern(const char *path)
                 for (tilex = 0; tilex < WIDTH; tilex += tw)
                 {
                     uint32_t tx, ntx = WIDTH - tilex < tw ? WIDTH - tilex : tw;
-                    if (TIFFReadTile(tif, tilebuf, tilex, y - (y % th), 0,
-                                     s) < 0)
+                    if (TIFFReadTile(tif, tilebuf, tilex, y - (y % th), 0, s) <
+                        0)
                     {
                         ok = 0;
                         break;
@@ -253,9 +258,8 @@ static int check_pattern(const char *path)
                     for (tx = 0; tx < ntx; tx++)
                     {
                         memcpy(rowbuf + ((size_t)tilex + tx) * bytes_per_sample,
-                               tilebuf +
-                                   ((size_t)(y % th) * tw + tx) *
-                                       bytes_per_sample,
+                               tilebuf + ((size_t)(y % th) * tw + tx) *
+                                             bytes_per_sample,
                                bytes_per_sample);
                     }
                 }
@@ -275,8 +279,7 @@ static int check_pattern(const char *path)
             {
                 unsigned int expect = pattern_value(s, x, y, bps);
                 unsigned int got;
-                const unsigned char *p =
-                    rowbuf + (size_t)x * bytes_per_sample;
+                const unsigned char *p = rowbuf + (size_t)x * bytes_per_sample;
                 if (bytes_per_sample == 1)
                     got = p[0];
                 else
@@ -284,9 +287,8 @@ static int check_pattern(const char *path)
                 if (got != expect)
                 {
                     fprintf(stderr,
-                            "%s: pixel mismatch sample %" PRIu16
-                            " x=%" PRIu32 " y=%" PRIu32
-                            ": got %u expected %u\n",
+                            "%s: pixel mismatch sample %" PRIu16 " x=%" PRIu32
+                            " y=%" PRIu32 ": got %u expected %u\n",
                             path, s, x, y, got, expect);
                     ok = 0;
                     break;
@@ -299,12 +301,172 @@ static int check_pattern(const char *path)
     return ok;
 }
 
+/*
+ * Single-sample images with sub-byte or 12-bit samples: with spp == 1 the
+ * separate and contiguous layouts are identical, so tiffcp converts them
+ * with a whole-row copy whatever the bit depth. Samples are packed
+ * MSB-first within each row, as TIFFFillOrder MSB2LSB requires.
+ */
+#define SB_WIDTH 37
+#define SB_HEIGHT 29
+
+static unsigned int sb_pattern(uint32_t x, uint32_t y, unsigned int bps)
+{
+    return (x * 5u + y * 3u + 1u) & ((1u << bps) - 1u);
+}
+
+static void sb_pack_row(unsigned char *row, uint32_t y, unsigned int bps)
+{
+    uint32_t x;
+    unsigned int b;
+    for (x = 0; x < SB_WIDTH; x++)
+    {
+        unsigned int v = sb_pattern(x, y, bps);
+        for (b = 0; b < bps; b++)
+        {
+            if ((v >> (bps - 1u - b)) & 1u)
+            {
+                size_t pos = (size_t)x * bps + b;
+                row[pos >> 3] |= (unsigned char)(0x80u >> (pos & 7u));
+            }
+        }
+    }
+}
+
+static int write_subbyte_reference(const char *path, unsigned int bps)
+{
+    TIFF *tif = TIFFOpen(path, "w");
+    unsigned char *row;
+    tmsize_t rowsize;
+    uint32_t y;
+
+    if (tif == NULL)
+    {
+        fprintf(stderr, "can not create %s\n", path);
+        return 0;
+    }
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, SB_WIDTH);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, SB_HEIGHT);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(tif, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 5);
+    rowsize = TIFFScanlineSize(tif);
+    row = (unsigned char *)malloc((size_t)rowsize);
+    if (row == NULL)
+    {
+        TIFFClose(tif);
+        return 0;
+    }
+    for (y = 0; y < SB_HEIGHT; y++)
+    {
+        memset(row, 0, (size_t)rowsize);
+        sb_pack_row(row, y, bps);
+        if (TIFFWriteScanline(tif, row, y, 0) < 0)
+        {
+            free(row);
+            TIFFClose(tif);
+            return 0;
+        }
+    }
+    free(row);
+    TIFFClose(tif);
+    return 1;
+}
+
+/* Verify a contiguous tiled single-sample output against sb_pattern(). */
+static int check_subbyte_tiles(const char *path, unsigned int bps)
+{
+    TIFF *tif = TIFFOpen(path, "r");
+    uint32_t w = 0, h = 0, tw = 0, th = 0, x, y, tilex, tiley;
+    uint16_t fbps = 0, spp = 0;
+    tmsize_t tilerowsize;
+    unsigned char *tilebuf;
+    int ok = 1;
+
+    if (tif == NULL)
+    {
+        fprintf(stderr, "can not open %s\n", path);
+        return 0;
+    }
+    TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &w);
+    TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &h);
+    TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &fbps);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &spp);
+    TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tw);
+    TIFFGetField(tif, TIFFTAG_TILELENGTH, &th);
+    if (w != SB_WIDTH || h != SB_HEIGHT || fbps != bps || spp != 1 ||
+        !TIFFIsTiled(tif) || tw == 0 || th == 0)
+    {
+        fprintf(stderr,
+                "%s: unexpected geometry w=%" PRIu32 " h=%" PRIu32
+                " bps=%" PRIu16 " spp=%" PRIu16 " tw=%" PRIu32 " th=%" PRIu32
+                "\n",
+                path, w, h, fbps, spp, tw, th);
+        TIFFClose(tif);
+        return 0;
+    }
+    tilerowsize = TIFFTileRowSize(tif);
+    tilebuf = (unsigned char *)malloc((size_t)TIFFTileSize(tif));
+    if (tilebuf == NULL || tilerowsize <= 0)
+    {
+        free(tilebuf);
+        TIFFClose(tif);
+        return 0;
+    }
+    for (tiley = 0; ok && tiley < h; tiley += th)
+    {
+        for (tilex = 0; ok && tilex < w; tilex += tw)
+        {
+            if (TIFFReadTile(tif, tilebuf, tilex, tiley, 0, 0) < 0)
+            {
+                fprintf(stderr,
+                        "%s: can not read tile at %" PRIu32 ",%" PRIu32 "\n",
+                        path, tilex, tiley);
+                ok = 0;
+                break;
+            }
+            for (y = tiley; ok && y < tiley + th && y < h; y++)
+            {
+                const unsigned char *rowp =
+                    tilebuf + (size_t)(y - tiley) * (size_t)tilerowsize;
+                for (x = tilex; x < tilex + tw && x < w; x++)
+                {
+                    unsigned int expect = sb_pattern(x, y, bps);
+                    unsigned int got = 0;
+                    unsigned int b;
+                    for (b = 0; b < bps; b++)
+                    {
+                        size_t pos = (size_t)(x - tilex) * bps + b;
+                        got = (got << 1) |
+                              ((rowp[pos >> 3] >> (7u - (pos & 7u))) & 1u);
+                    }
+                    if (got != expect)
+                    {
+                        fprintf(stderr,
+                                "%s: pixel mismatch x=%" PRIu32 " y=%" PRIu32
+                                ": got %u expected %u\n",
+                                path, x, y, got, expect);
+                        ok = 0;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    free(tilebuf);
+    TIFFClose(tif);
+    return ok;
+}
+
 static int run_tiffcp(const char *args, const char *in, const char *out)
 {
     char cmd[1024];
     int rc;
-    snprintf(cmd, sizeof(cmd), "\"%s\" %s \"%s\" \"%s\"", TIFFCP_PATH, args,
-             in, out);
+    snprintf(cmd, sizeof(cmd), "\"%s\" %s \"%s\" \"%s\"", TIFFCP_PATH, args, in,
+             out);
     rc = system(cmd);
     if (rc != 0)
     {
@@ -325,6 +487,40 @@ static void run_cell(const char *name, const char *args, const char *in,
         return;
     }
     if (!check_pattern(out))
+    {
+        fprintf(stderr, "FAIL: %s\n", name);
+        fflush(stdout);
+        fflush(stderr);
+        test_failed = 1;
+    }
+    else
+    {
+        printf("PASS: %s\n", name);
+        fflush(stdout);
+    }
+}
+
+static void run_subbyte_cell(unsigned int bps)
+{
+    char in[64], out[64], name[96];
+    snprintf(in, sizeof(in), "tcp-ms-sb%u-strips.tif", bps);
+    snprintf(out, sizeof(out), "tcp-ms-sb%u-out-tiles.tif", bps);
+    snprintf(name, sizeof(name), "%u-bit spp=1 separate strips->contig tiles",
+             bps);
+    printf("=== %s ===\n", name);
+    fflush(stdout);
+    if (!write_subbyte_reference(in, bps))
+    {
+        fprintf(stderr, "FAIL: can not write %s\n", in);
+        test_failed = 1;
+        return;
+    }
+    if (!run_tiffcp("-c none -p contig -t -w 16 -l 16", in, out))
+    {
+        test_failed = 1;
+        return;
+    }
+    if (!check_subbyte_tiles(out, bps))
     {
         fprintf(stderr, "FAIL: %s\n", name);
         fflush(stdout);
@@ -362,9 +558,8 @@ int main(void)
     run_cell("16-bit strips->tiles (readSeparateStripsIntoBuffer)",
              "-c none -t -w 32 -l 32", "tcp-ms-16-strips.tif",
              "tcp-ms-16-out-tiles.tif");
-    run_cell("16-bit tiles->strips (writeBufferToSeparateStrips)",
-             "-c none -s", "tcp-ms-16-tiles.tif",
-             "tcp-ms-16-out-strips.tif");
+    run_cell("16-bit tiles->strips (writeBufferToSeparateStrips)", "-c none -s",
+             "tcp-ms-16-tiles.tif", "tcp-ms-16-out-strips.tif");
     run_cell("16-bit tiles->tiles new size (writeBufferToSeparateTiles)",
              "-c none -t -w 16 -l 16", "tcp-ms-16-tiles.tif",
              "tcp-ms-16-out-tiles16.tif");
@@ -372,10 +567,17 @@ int main(void)
     /* 8-bit controls (pass before and after the fix) */
     run_cell("8-bit strips->tiles control", "-c none -t -w 32 -l 32",
              "tcp-ms-8-strips.tif", "tcp-ms-8-out-tiles.tif");
-    run_cell("8-bit tiles->strips control", "-c none -s",
-             "tcp-ms-8-tiles.tif", "tcp-ms-8-out-strips.tif");
+    run_cell("8-bit tiles->strips control", "-c none -s", "tcp-ms-8-tiles.tif",
+             "tcp-ms-8-out-strips.tif");
     run_cell("8-bit tiles->tiles new size control", "-c none -t -w 16 -l 16",
              "tcp-ms-8-tiles.tif", "tcp-ms-8-out-tiles16.tif");
+
+    /* spp=1 at 1, 4 and 12 bits per sample: whole-row copy through
+     * readSeparateStripsIntoBuffer(); regression test for the
+     * bytes-per-sample guard rejecting single-sample bit depths */
+    run_subbyte_cell(1);
+    run_subbyte_cell(4);
+    run_subbyte_cell(12);
 
     if (test_failed)
     {
