@@ -304,6 +304,18 @@ unit_api_pin_completeness: Makefile
 	echo 'exec $(SHELL) "$(abs_srcdir)/check_api_pins.sh" "$(abs_top_srcdir)/libtiff/libtiff.map" "$(abs_srcdir)/test_api_signatures.cpp"' >> $@-t && \
 	chmod +x $@-t && mv $@-t $@
 
+# The tiffcp suite drives the thumbnail tool, which is an EXTRA_PROGRAMS
+# member of tools/ that only its own "make check" reaches, so build it
+# from here too.  check_SCRIPTS is made before check-TESTS runs
+# (check-local is not); the phony target is never up to date, which
+# keeps the recursive make current when tools/ sources change.
+if TIFF_TOOLS
+check_SCRIPTS += tools-thumbnail
+.PHONY: tools-thumbnail
+tools-thumbnail:
+	$(MAKE) -C $(top_builddir)/tools thumbnail$(EXEEXT)
+endif
+
 TESTS = $(check_PROGRAMS) unit_api_pin_completeness
 
 endif
