@@ -61,7 +61,8 @@ endif
 # processes, so they need the tools to be built.
 if TIFF_TOOLS
 check_PROGRAMS += unit_tool_tiffcp unit_tool_tiffdump unit_tool_tiffinfo \
-	unit_tool_tiffsplit unit_tool_tiff2rgba unit_tool_tiff2bw
+	unit_tool_tiffsplit unit_tool_tiff2rgba unit_tool_tiff2bw \
+	unit_tool_tiffcrop
 endif
 
 unit_sanity_SOURCES = test_sanity.cpp
@@ -305,6 +306,13 @@ unit_tool_tiff2bw_SOURCES = test_tool_tiff2bw.cpp tool_runner.h \
 unit_tool_tiff2bw_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_tiff2bw_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_tool_tiffcrop_SOURCES = test_tool_tiffcrop.cpp tool_runner.h \
+	tool_test_images.h
+unit_tool_tiffcrop_CPPFLAGS = $(AM_CPPFLAGS) \
+	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
+unit_tool_tiffcrop_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 # Check that every symbol in the linker map has a pin in

@@ -787,10 +787,6 @@ if(tiff-tools)
   add_stdout_test(tiff2ps "ps-3" "-a -p -3" "images/miniswhite-1c-1b.tiff" TRUE)
   add_stdout_test(tiff2ps "eps-1" "-e -1" "images/miniswhite-1c-1b.tiff" TRUE)
 
-  # Test rotations
-  add_convert_tests(tiffcrop  R90        "-R90"                     TIFFIMAGES TRUE)
-  # Test flip (mirror)
-  add_convert_tests(tiffcrop  doubleflip "-F both"                  TIFFIMAGES TRUE)
   # Test extracting a section 60 pixels wide and 60 pixels high
   add_convert_tests(tiffcrop  extract    "-U px -E top -X 60 -Y 60" TIFFIMAGES TRUE)
   # Test extracting the first and fourth quarters from the left side.

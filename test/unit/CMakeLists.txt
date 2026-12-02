@@ -192,6 +192,11 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_tiff2bw PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2bw>")
   add_dependencies(unit_tool_tiff2bw tiff2bw)
+  # The tiffcrop suite also drives tiffcp (tiled-bilevel pipeline).
+  tiff_public_test(tool_tiffcrop)
+  target_compile_definitions(unit_tool_tiffcrop PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcrop>")
+  add_dependencies(unit_tool_tiffcrop tiffcrop tiffcp)
 endif()
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.
