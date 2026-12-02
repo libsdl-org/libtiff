@@ -46,6 +46,13 @@ target_include_directories(tiff_test_support PUBLIC
                            ${CMAKE_CURRENT_SOURCE_DIR}
                            $<TARGET_PROPERTY:tiff,INTERFACE_INCLUDE_DIRECTORIES>
                            $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
+# Carry GTest's usage definitions too: when gtest is a shared library (the
+# vcpkg default on Windows), code using it must see
+# GTEST_LINKED_AS_SHARED_LIBRARY so that its symbols are dllimport;
+# without it the support objects define them locally and the final link
+# fails with duplicate symbols (LNK2005).
+target_compile_definitions(tiff_test_support PRIVATE
+                           $<TARGET_PROPERTY:GTest::gtest,INTERFACE_COMPILE_DEFINITIONS>)
 target_compile_features(tiff_test_support PUBLIC cxx_std_20)
 target_compile_options(tiff_test_support PRIVATE ${tiff_unit_warnings})
 set_target_properties(tiff_test_support PROPERTIES

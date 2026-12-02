@@ -70,7 +70,14 @@ inline std::string slurpAndRemove(const std::string &path)
         text << in.rdbuf();
     }
     std::remove(path.c_str());
-    return text.str();
+    /* The tools write text to stdout and stderr, which the Windows C
+     * runtime expands to CRLF line endings; the tests assert on the
+     * POSIX text, so fold CRLF back to LF. */
+    std::string captured = text.str();
+    std::string::size_type at = 0;
+    while ((at = captured.find("\r\n", at)) != std::string::npos)
+        captured.erase(at, 1);
+    return captured;
 }
 
 /* A fresh name for a capture file in the current working directory. */
@@ -139,12 +146,12 @@ inline ToolResult runTool(const std::string &exe,
     sa.nLength = sizeof(sa);
     sa.lpSecurityDescriptor = nullptr;
     sa.bInheritHandle = TRUE;
-    HANDLE hOut = CreateFileA(outPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
-                              &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
-                              nullptr);
-    HANDLE hErr = CreateFileA(errPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
-                              &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
-                              nullptr);
+    HANDLE hOut =
+        CreateFileA(outPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa,
+                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE hErr =
+        CreateFileA(errPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa,
+                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     HANDLE hIn = CreateFileA("NUL", GENERIC_READ, 0, &sa, OPEN_EXISTING,
                              FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hOut == INVALID_HANDLE_VALUE || hErr == INVALID_HANDLE_VALUE ||
@@ -164,8 +171,8 @@ inline ToolResult runTool(const std::string &exe,
                                          commandLine.end());
     mutableCommandLine.push_back('\0');
     const BOOL created =
-        CreateProcessA(exe.c_str(), mutableCommandLine.data(), nullptr,
-                       nullptr, TRUE, 0, nullptr, nullptr, &si, &pi);
+        CreateProcessA(exe.c_str(), mutableCommandLine.data(), nullptr, nullptr,
+                       TRUE, 0, nullptr, nullptr, &si, &pi);
     CloseHandle(hIn);
     CloseHandle(hOut);
     CloseHandle(hErr);
@@ -191,10 +198,8 @@ inline ToolResult runTool(const std::string &exe,
     ToolResult result;
     const std::string outPath = internal::captureName("out");
     const std::string errPath = internal::captureName("err");
-    const int outFd =
-        open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
-    const int errFd =
-        open(errPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
+    const int outFd = open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
+    const int errFd = open(errPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
     if (outFd < 0 || errFd < 0)
     {
         if (outFd >= 0)

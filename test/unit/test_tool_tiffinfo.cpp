@@ -320,9 +320,12 @@ TEST(TiffinfoUsage, MissingFileFailsWithDiagnostic)
     EXPECT_NE(result.errors.find("tiffinfo-does-not-exist.tif"),
               std::string::npos)
         << result.errors;
-    EXPECT_NE(result.errors.find("No such file or directory"),
-              std::string::npos)
-        << result.errors;
+    /* POSIX TIFFOpen() reports strerror(ENOENT); the Win32 file I/O
+     * path reports a plain "Cannot open". */
+    const bool explained =
+        result.errors.find("No such file or directory") != std::string::npos ||
+        result.errors.find("Cannot open") != std::string::npos;
+    EXPECT_TRUE(explained) << result.errors;
 }
 
 TEST(TiffinfoUsage, NonTiffInputFailsWithDiagnostic)
