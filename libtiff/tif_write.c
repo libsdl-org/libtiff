@@ -943,20 +943,34 @@ static int TIFFGrowStrips(TIFF *tif, uint32_t delta, const char *module)
     uint64_t *new_stripbytecount;
 
     assert(td->td_planarconfig == PLANARCONFIG_CONTIG);
-    new_stripoffset = (uint64_t *)_TIFFreallocExt(
-        tif, td->td_stripoffset_p,
-        (tmsize_t)(((size_t)td->td_nstrips + (size_t)delta) *
-                   sizeof(uint64_t)));
+    /*
+     * Keep the grown arrays within the same 0x80000000U bytes limitation of
+     * TIFFWriteDirectoryTagData() that TIFFSetupStrips() enforces for the
+     * serialised tag, and compute the in-memory size of the arrays with an
+     * overflow check so that it cannot wrap on 32-bit platforms.
+     */
+    const uint64_t new_nstrips = (uint64_t)td->td_nstrips + delta;
+    if (new_nstrips >=
+        0x80000000U / ((tif->tif_flags & TIFF_BIGTIFF) ? 0x8U : 0x4U))
+    {
+        TIFFErrorExtR(tif, module,
+                      "Too large Strip/Tile Offsets/ByteCounts arrays");
+        return (0);
+    }
+    const tmsize_t arrays_size = _TIFFMultiplySSize(
+        tif, (tmsize_t)new_nstrips, (tmsize_t)sizeof(uint64_t), module);
+    if (arrays_size == 0)
+        return (0);
+    new_stripoffset =
+        (uint64_t *)_TIFFreallocExt(tif, td->td_stripoffset_p, arrays_size);
     /*
      * Update td_stripoffset_p immediately so the old pointer is not left
      * dangling if the second realloc fails.
      */
     if (new_stripoffset)
         td->td_stripoffset_p = new_stripoffset;
-    new_stripbytecount = (uint64_t *)_TIFFreallocExt(
-        tif, td->td_stripbytecount_p,
-        (tmsize_t)(((size_t)td->td_nstrips + (size_t)delta) *
-                   sizeof(uint64_t)));
+    new_stripbytecount =
+        (uint64_t *)_TIFFreallocExt(tif, td->td_stripbytecount_p, arrays_size);
     if (new_stripbytecount)
         td->td_stripbytecount_p = new_stripbytecount;
     if (new_stripoffset == NULL || new_stripbytecount == NULL)

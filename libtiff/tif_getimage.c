@@ -1011,7 +1011,7 @@ static int calcCopyToRasterParameter(TIFFRGBAImage *img, uint32_t *raster,
  * @return One for byte alignment, zero otherwise.
  */
 static int checkColOffsetByteAligned(TIFFRGBAImage *img, const char *module,
-                                     tmsize_t bitoffset)
+                                     uint64_t bitoffset)
 {
     if ((bitoffset % 8) != 0)
     {
@@ -1123,7 +1123,7 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
     }
     leftmost_toskew = (int32_t)skew_i64;
     if (!checkColOffsetByteAligned(img, "gtTileContig",
-                                   (tmsize_t)leftmost_fromskew *
+                                   (uint64_t)(uint32_t)leftmost_fromskew *
                                        img->samplesperpixel *
                                        img->bitspersample))
         return 0;
@@ -1183,20 +1183,39 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                 ret = 0;
                 break;
             }
+            /* Compute the tile-internal start offset in 64-bit so that it
+             * cannot wrap on 32-bit builds, and reject a start offset that
+             * lies outside the tile buffer. This only validates where the
+             * put routine starts reading, not how far it reads. */
+            const uint32_t trow =
+                ((uint32_t)row + (uint32_t)img->row_offset) % th;
+            uint64_t pos64;
             if (ycbcr_subsampled)
             {
-                uint32_t rit = ((uint32_t)row + (uint32_t)img->row_offset) % th;
-                pos = (tmsize_t)(rit / ycbcr_ss_v) * ycbcr_bpr * ycbcr_bsz +
-                      (tmsize_t)(fromskew / ycbcr_ss_h) * ycbcr_bsz;
+                pos64 = (uint64_t)(trow / ycbcr_ss_v) * ycbcr_bpr * ycbcr_bsz +
+                        (uint64_t)((uint32_t)fromskew / ycbcr_ss_h) * ycbcr_bsz;
             }
             else
             {
-                pos = (((uint32_t)row + (uint32_t)img->row_offset) % th) *
-                          TIFFTileRowSize(tif) +
-                      (((tmsize_t)fromskew * img->samplesperpixel *
-                        img->bitspersample) /
-                       8);
+                const tmsize_t trowsize = TIFFTileRowSize(tif);
+                if (trowsize <= 0)
+                {
+                    ret = 0;
+                    break;
+                }
+                pos64 = (uint64_t)trow * (uint64_t)trowsize +
+                        ((uint64_t)(uint32_t)fromskew * img->samplesperpixel *
+                         img->bitspersample) /
+                            8;
             }
+            if (pos64 >= (uint64_t)bufsize)
+            {
+                TIFFErrorExtR(tif, TIFFFileName(tif),
+                              "gtTileContig: tile offset out of range");
+                ret = 0;
+                break;
+            }
+            pos = (tmsize_t)pos64;
             if (tocol + this_tw > wcpy)
             {
                 /*
@@ -1361,7 +1380,7 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
     }
     leftmost_toskew = (int32_t)skew_i64;
     if (!checkColOffsetByteAligned(img, "gtTileSeparate",
-                                   (tmsize_t)leftmost_fromskew *
+                                   (uint64_t)(uint32_t)leftmost_fromskew *
                                        img->bitspersample))
         return 0;
     for (row = 0; ret != 0 && row < hcpy; row += nrow)
@@ -1438,9 +1457,28 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
 
             /* For SEPARATE the pos-offset is per sample and should not be
              * multiplied by img->samplesperpixel. */
-            pos = (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) % th) *
-                      TIFFTileRowSize(tif) +
-                  ((tmsize_t)fromskew * img->bitspersample / 8);
+            /* Compute the tile-internal start offset in 64-bit as in
+             * gtTileContig(). Each sample plane is tilesize bytes, so the
+             * offset must lie within one plane. */
+            const uint32_t trow =
+                (uint32_t)((int32_t)row + img->row_offset) % th;
+            const tmsize_t trowsize = TIFFTileRowSize(tif);
+            if (trowsize <= 0)
+            {
+                ret = 0;
+                break;
+            }
+            const uint64_t pos64 =
+                (uint64_t)trow * (uint64_t)trowsize +
+                ((uint64_t)(uint32_t)fromskew * img->bitspersample) / 8;
+            if (pos64 >= (uint64_t)tilesize)
+            {
+                TIFFErrorExtR(tif, TIFFFileName(tif),
+                              "gtTileSeparate: tile offset out of range");
+                ret = 0;
+                break;
+            }
+            pos = (tmsize_t)pos64;
             if (tocol + this_tw > wcpy)
             {
                 /*
@@ -1567,7 +1605,7 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
     }
 
     if (!checkColOffsetByteAligned(img, "gtStripContig",
-                                   (tmsize_t)img->col_offset *
+                                   (uint64_t)(uint32_t)img->col_offset *
                                        img->samplesperpixel *
                                        img->bitspersample))
         return 0;
@@ -1653,30 +1691,35 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             ret = 0;
             break;
         }
-        /* pos = read offset into strip-buffer where to start reading. */
+        /* pos = read offset into strip-buffer where to start reading.
+         * Compute it in 64-bit so that it cannot wrap on 32-bit builds, and
+         * reject a start offset that lies outside the strip buffer. This
+         * only validates where the put routine starts reading. */
+        const uint32_t row_in_strip =
+            (uint32_t)((int32_t)row + img->row_offset) % rowsperstrip;
+        uint64_t pos64;
         if (ycbcr_subsampled)
         {
-            uint32_t row_in_strip =
-                (uint32_t)((int32_t)row + img->row_offset) % rowsperstrip;
-            tmsize_t row_byte_offset =
-                (tmsize_t)(row_in_strip / subsamplingver) * ycbcr_bpr *
-                ycbcr_bsz;
-            tmsize_t col_byte_offset =
-                (img->col_offset != 0)
-                    ? (tmsize_t)((uint32_t)img->col_offset / subsamplinghor) *
-                          ycbcr_bsz
-                    : 0;
-            pos = row_byte_offset + col_byte_offset;
+            pos64 = (uint64_t)(row_in_strip / subsamplingver) * ycbcr_bpr *
+                        ycbcr_bsz +
+                    (uint64_t)((uint32_t)img->col_offset / subsamplinghor) *
+                        ycbcr_bsz;
         }
         else
         {
-            pos = (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) %
-                             rowsperstrip) *
-                      scanline +
-                  (((tmsize_t)img->col_offset * img->samplesperpixel *
-                    img->bitspersample) /
-                   8);
+            pos64 = (uint64_t)row_in_strip * (uint64_t)scanline +
+                    ((uint64_t)(uint32_t)img->col_offset *
+                     img->samplesperpixel * img->bitspersample) /
+                        8;
         }
+        if (pos64 >= (uint64_t)maxstripsize)
+        {
+            TIFFErrorExtR(tif, TIFFFileName(tif),
+                          "gtStripContig: strip offset out of range");
+            ret = 0;
+            break;
+        }
+        pos = (tmsize_t)pos64;
         /* roffset = offset into raster, where to write. */
         tmsize_t roffset = (tmsize_t)y * rwidth;
         (*put)(img, p_raster_start + roffset, 0, y, wcpy, nrow, fromskew,
@@ -1777,7 +1820,7 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
     }
 
     if (!checkColOffsetByteAligned(img, "gtStripSeparate",
-                                   (tmsize_t)img->col_offset *
+                                   (uint64_t)(uint32_t)img->col_offset *
                                        img->bitspersample))
         return 0;
 
@@ -1890,11 +1933,22 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
         }
 
         /* For SEPARATE the pos-offset is per sample and should not be
-         * multiplied by img->samplesperpixel. */
-        pos = (tmsize_t)((uint32_t)((int32_t)row + img->row_offset) %
-                         rowsperstrip) *
-                  scanline +
-              ((tmsize_t)img->col_offset * img->bitspersample / 8);
+         * multiplied by img->samplesperpixel. Compute it in 64-bit as in
+         * gtStripContig(); each sample plane is stripsize bytes, so the
+         * offset must lie within one plane. */
+        const uint64_t pos64 =
+            (uint64_t)((uint32_t)((int32_t)row + img->row_offset) %
+                       rowsperstrip) *
+                (uint64_t)scanline +
+            ((uint64_t)(uint32_t)img->col_offset * img->bitspersample) / 8;
+        if (pos64 >= (uint64_t)stripsize)
+        {
+            TIFFErrorExtR(tif, TIFFFileName(tif),
+                          "gtStripSeparate: strip offset out of range");
+            ret = 0;
+            break;
+        }
+        pos = (tmsize_t)pos64;
         tmsize_t roffset = (tmsize_t)y * rwidth;
         (*put)(img, p_raster_start + roffset, 0, y, wcpy, nrow, fromskew,
                toskew, p0 + pos, p1 + pos, p2 + pos,

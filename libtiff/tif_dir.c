@@ -208,10 +208,14 @@ void _TIFFsetDoubleArrayExt(TIFF *tif, double **dpp, const double *dp,
 static void setDoubleArrayOneValue(TIFF *tif, double **vpp, double value,
                                    size_t nmemb)
 {
+    tmsize_t bytes;
+
     if (*vpp)
         _TIFFfreeExt(tif, *vpp);
-    *vpp = (double *)_TIFFmallocExt(tif,
-                                    (tmsize_t)nmemb * (tmsize_t)sizeof(double));
+    /* Size the allocation in the same checked way as setByteArray(). */
+    bytes = _TIFFMultiplySSize(NULL, (tmsize_t)nmemb, (tmsize_t)sizeof(double),
+                               NULL);
+    *vpp = bytes ? (double *)_TIFFmallocExt(tif, bytes) : NULL;
     if (*vpp)
     {
         while (nmemb--)
@@ -1141,10 +1145,18 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             {
                 TIFFTagValue *new_customValues;
 
+                const tmsize_t new_custom_count =
+                    (tmsize_t)td->td_customValueCount + 1;
+                const tmsize_t custom_values_size =
+                    _TIFFMultiplySSize(tif, (tmsize_t)sizeof(TIFFTagValue),
+                                       new_custom_count, module);
+                if (custom_values_size == 0)
+                {
+                    status = 0;
+                    goto end;
+                }
                 new_customValues = (TIFFTagValue *)_TIFFreallocExt(
-                    tif, td->td_customValues,
-                    (tmsize_t)(sizeof(TIFFTagValue) *
-                               (size_t)(td->td_customValueCount + 1)));
+                    tif, td->td_customValues, custom_values_size);
                 if (!new_customValues)
                 {
                     TIFFErrorExtR(tif, module,
