@@ -17,6 +17,13 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
   if(fatal-warnings)
     list(APPEND tiff_unit_warnings -Werror)
   endif()
+  # GCC 11 reports false -Wstringop-overread warnings inside libstdc++'s
+  # std::vector::insert when optimising (Ubuntu 22.04 Release CI build);
+  # GCC 13 does not.
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
+     CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+    list(APPEND tiff_unit_warnings -Wno-stringop-overread)
+  endif()
 endif()
 
 # tiff_test_support provides the shared helpers (in-memory TIFF, diagnostic
