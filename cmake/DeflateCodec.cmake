@@ -28,6 +28,11 @@
 set(ZLIB_SUPPORT FALSE)
 find_package(ZLIB)
 option(zlib "use zlib (required for Deflate compression)" ${ZLIB_FOUND})
+if(zlib AND NOT ZLIB_FOUND)
+    message(FATAL_ERROR "zlib support requested but zlib was not found; "
+        "set ZLIB_ROOT or CMAKE_PREFIX_PATH to its installation prefix, "
+        "or configure with -Dzlib=OFF")
+endif()
 if(zlib AND ZLIB_FOUND)
     set(ZLIB_SUPPORT TRUE)
 endif()
@@ -36,7 +41,22 @@ set(ZIP_SUPPORT ${ZLIB_SUPPORT})
 # libdeflate
 set(LIBDEFLATE_SUPPORT FALSE)
 find_package(Deflate)
-option(libdeflate "use libdeflate (optional for faster Deflate support, still requires zlib)" ${Deflate_FOUND})
+set(LIBDEFLATE_DEFAULT FALSE)
+if(Deflate_FOUND AND ZIP_SUPPORT)
+    set(LIBDEFLATE_DEFAULT TRUE)
+endif()
+option(libdeflate "use libdeflate (optional for faster Deflate support, still requires zlib)" ${LIBDEFLATE_DEFAULT})
+unset(LIBDEFLATE_DEFAULT)
+if(libdeflate AND NOT Deflate_FOUND)
+    message(FATAL_ERROR "libdeflate support requested but libdeflate was "
+        "not found; set Deflate_ROOT or CMAKE_PREFIX_PATH to its "
+        "installation prefix, or configure with -Dlibdeflate=OFF")
+endif()
+if(libdeflate AND NOT ZIP_SUPPORT)
+    message(FATAL_ERROR "libdeflate support requested but it requires zlib "
+        "support, which is not enabled; enable zlib, or configure with "
+        "-Dlibdeflate=OFF")
+endif()
 if (libdeflate AND Deflate_FOUND AND ZIP_SUPPORT)
     set(LIBDEFLATE_SUPPORT TRUE)
 endif()

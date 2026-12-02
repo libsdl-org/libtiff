@@ -40,6 +40,9 @@ If you'd like to enter a new bug report, you can create a
 If you used AI tools to find or analyse the problem, please note the
 requirements for verifying reports in the :doc:`ai-policy`.
 
+If you are going to fix the bug yourself, see :doc:`labels` for how to
+label the issue and name the branch for your merge request.
+
 Of course, reporting bugs is no substitute for discussion.
 Please see the :doc:`mailinglist` page for further details.
 

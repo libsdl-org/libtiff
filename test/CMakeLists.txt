@@ -155,6 +155,12 @@ if(JPEG_SUPPORT)
   target_link_libraries(raw_decode PRIVATE tiff tiff_port JPEG::JPEG)
   list(APPEND simple_tests raw_decode)
 
+  # Helper for the tiff2pdf-jpeg-passthrough test; not a test by itself.
+  add_executable(test_tiff2pdf_jpeg ../placeholder.h)
+  target_sources(test_tiff2pdf_jpeg PRIVATE test_tiff2pdf_jpeg.c)
+  set_target_properties(test_tiff2pdf_jpeg PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_tiff2pdf_jpeg PRIVATE tiff tiff_port)
+
   if(LZW_SUPPORT)
     add_executable(test_codec_change_write ../placeholder.h)
     target_sources(test_codec_change_write PRIVATE test_codec_change_write.c)
@@ -197,6 +203,11 @@ target_sources(test_read_buffer_setup PRIVATE test_read_buffer_setup.c)
 set_target_properties(test_read_buffer_setup PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_read_buffer_setup PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_read_buffer_setup)
+add_executable(test_postdecode_length ../placeholder.h)
+target_sources(test_postdecode_length PRIVATE test_postdecode_length.c)
+set_target_properties(test_postdecode_length PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_postdecode_length PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_postdecode_length)
 add_executable(test_write_buffer_size ../placeholder.h)
 target_sources(test_write_buffer_size PRIVATE test_write_buffer_size.c)
 set_target_properties(test_write_buffer_size PROPERTIES LINKER_LANGUAGE CXX)
@@ -388,6 +399,12 @@ target_sources(test_sgilog_small_write_buffer PRIVATE test_sgilog_small_write_bu
 set_target_properties(test_sgilog_small_write_buffer PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_sgilog_small_write_buffer PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_sgilog_small_write_buffer)
+
+add_executable(test_sgilog_datafmt_change ../placeholder.h)
+target_sources(test_sgilog_datafmt_change PRIVATE test_sgilog_datafmt_change.c)
+set_target_properties(test_sgilog_datafmt_change PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_sgilog_datafmt_change PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_sgilog_datafmt_change)
 
 add_executable(test_ifd_loop_detection ../placeholder.h)
 target_sources(test_ifd_loop_detection PRIVATE test_ifd_loop_detection.c)
@@ -823,6 +840,19 @@ if(tiff-tools)
 
   # PDF
   add_stdout_test(tiff2pdf "" "" "images/miniswhite-1c-1b.tiff" TRUE)
+  if(JPEG_SUPPORT)
+    # Test JPEG passthrough of single- and multi-strip images.
+    add_test(NAME "tiff2pdf-jpeg-passthrough"
+             COMMAND "${CMAKE_COMMAND}"
+             "-DTIFFCP=$<TARGET_FILE:tiffcp>"
+             "-DTIFF2PDF=$<TARGET_FILE:tiff2pdf>"
+             "-DCHECKER=$<TARGET_FILE:test_tiff2pdf_jpeg>"
+             "-DINFILE_RGB=${CMAKE_CURRENT_SOURCE_DIR}/images/rgb-3c-8b.tiff"
+             "-DINFILE_GRAY=${CMAKE_CURRENT_SOURCE_DIR}/images/minisblack-1c-8b.tiff"
+             "-DTEST_OUTPUT=${TEST_OUTPUT}"
+             ${tiff_test_extra_args}
+             -P "${CMAKE_CURRENT_SOURCE_DIR}/Tiff2PdfJpegPassthroughTest.cmake")
+  endif()
 
   # PS
   add_stdout_test(tiff2ps "ps-1" "-a -p -1" "images/miniswhite-1c-1b.tiff" TRUE)

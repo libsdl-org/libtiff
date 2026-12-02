@@ -41,6 +41,11 @@ endif()
 
 option(jbig "use ISO JBIG compression (requires JBIT-KIT library)" ${JBIG_FOUND})
 
+if(jbig AND NOT JBIG_FOUND)
+    message(FATAL_ERROR "JBIG support requested but the JBIG-KIT library "
+        "was not found; set JBIG_ROOT or CMAKE_PREFIX_PATH to its "
+        "installation prefix, or configure with -Djbig=OFF")
+endif()
 if (jbig AND JBIG_FOUND)
     set(JBIG_SUPPORT TRUE)
 endif()
