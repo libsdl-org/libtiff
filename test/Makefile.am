@@ -69,7 +69,7 @@ JPEG_DEPENDENT_TESTSCRIPTS=\
 	tiffcrop-32bpp-None-jpeg.sh
 
 if TIFF_TOOLS
-TIFF_TOOLS_DEPENDENT_CHECK_PROG=test_tiffmedian_samples test_tiffcp_multibyte_separate
+TIFF_TOOLS_DEPENDENT_CHECK_PROG=test_tiffmedian_samples test_tiffcp_multibyte_separate test_tiffcp_exif
 else
 TIFF_TOOLS_DEPENDENT_CHECK_PROG=
 endif
@@ -339,6 +339,9 @@ test_webp_separate_LDADD = $(LIBTIFF)
 test_tiffmedian_samples_SOURCES = test_tiffmedian_samples.c
 test_tiffmedian_samples_LDADD = $(LIBTIFF)
 test_tiffmedian_samples_CPPFLAGS = $(AM_CPPFLAGS) -DTIFFMEDIAN_PATH=\"$(top_builddir)/tools/tiffmedian$(EXEEXT)\"
+test_tiffcp_exif_SOURCES = test_tiffcp_exif.c
+test_tiffcp_exif_LDADD = $(LIBTIFF)
+test_tiffcp_exif_CPPFLAGS = $(AM_CPPFLAGS) -DTIFFCP_PATH=\"$(top_builddir)/tools/tiffcp$(EXEEXT)\"
 test_jbig_decoded_size_SOURCES = test_jbig_decoded_size.c
 test_jbig_decoded_size_LDADD = $(LIBTIFF)
 test_tiffcp_multibyte_separate_SOURCES = test_tiffcp_multibyte_separate.c
