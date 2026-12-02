@@ -65,7 +65,7 @@ JPEG_DEPENDENT_TESTSCRIPTS=\
 	tiffcrop-32bpp-None-jpeg.sh
 
 if TIFF_TOOLS
-TIFF_TOOLS_DEPENDENT_CHECK_PROG=test_tiffmedian_samples
+TIFF_TOOLS_DEPENDENT_CHECK_PROG=test_tiffmedian_samples test_tiffcp_multibyte_separate
 else
 TIFF_TOOLS_DEPENDENT_CHECK_PROG=
 endif
@@ -330,6 +330,9 @@ test_tiffmedian_samples_LDADD = $(LIBTIFF)
 test_tiffmedian_samples_CPPFLAGS = $(AM_CPPFLAGS) -DTIFFMEDIAN_PATH=\"$(top_builddir)/tools/tiffmedian$(EXEEXT)\"
 test_jbig_decoded_size_SOURCES = test_jbig_decoded_size.c
 test_jbig_decoded_size_LDADD = $(LIBTIFF)
+test_tiffcp_multibyte_separate_SOURCES = test_tiffcp_multibyte_separate.c
+test_tiffcp_multibyte_separate_LDADD = $(LIBTIFF)
+test_tiffcp_multibyte_separate_CPPFLAGS = $(AM_CPPFLAGS) -DTIFFCP_PATH=\"$(top_builddir)/tools/tiffcp$(EXEEXT)\"
 custom_dir_SOURCES = custom_dir.c
 custom_dir_LDADD = $(LIBTIFF)
 thunder_decode_SOURCES = thunder_decode.c

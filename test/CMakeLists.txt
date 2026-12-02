@@ -509,6 +509,17 @@ target_sources(test_ycbcr_tile_row_size PRIVATE test_ycbcr_tile_row_size.c)
 set_target_properties(test_ycbcr_tile_row_size PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_ycbcr_tile_row_size PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_ycbcr_tile_row_size)
+if(tiff-tools)
+  add_executable(test_tiffcp_multibyte_separate ../placeholder.h)
+  target_sources(test_tiffcp_multibyte_separate
+                 PRIVATE test_tiffcp_multibyte_separate.c)
+  set_target_properties(test_tiffcp_multibyte_separate
+                        PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_tiffcp_multibyte_separate PRIVATE tiff tiff_port)
+  target_compile_definitions(test_tiffcp_multibyte_separate
+                             PRIVATE TIFFCP_PATH="$<TARGET_FILE:tiffcp>")
+  list(APPEND simple_tests test_tiffcp_multibyte_separate)
+endif()
 
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
