@@ -518,6 +518,7 @@ if(tiff-tools)
   target_link_libraries(test_tiffcp_multibyte_separate PRIVATE tiff tiff_port)
   target_compile_definitions(test_tiffcp_multibyte_separate
                              PRIVATE TIFFCP_PATH="$<TARGET_FILE:tiffcp>")
+  add_dependencies(test_tiffcp_multibyte_separate tiffcp)
   list(APPEND simple_tests test_tiffcp_multibyte_separate)
 endif()
 
