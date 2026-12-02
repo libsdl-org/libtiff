@@ -539,7 +539,8 @@ static int ZIPPreEncode(TIFF *tif, uint16_t s)
  * @ingroup libtiff_private_deflate
  *
  * Requires successful preencode and representable nonnegative
- * extents/capacity. Optional libdeflate is used only for full-strile input,
+ * extents/capacity; a state not initialised for encoding is diagnosed and
+ * rejected. Optional libdeflate is used only for full-strile input,
  * nonzero quality and a sufficient worst-case output bound; otherwise zlib
  * is used. Failure to allocate the libdeflate compressor is reported with
  * TIFFErrorExtR() but still falls back to zlib, so the call may succeed
@@ -555,8 +556,8 @@ static int ZIPPreEncode(TIFF *tif, uint16_t s)
  * @param[in] bp Borrowed readable cc-byte input; not modified or retained.
  * @param[in] cc Nonnegative input bytes.
  * @param[in] s Unused sample-plane argument.
- * @return One when input accepted, zero on dependency/flush failure or
- * repeated whole-strile backend use.
+ * @return One when input accepted, zero on wrong codec state,
+ * dependency/flush failure or repeated whole-strile backend use.
  */
 static int ZIPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 {
@@ -564,7 +565,12 @@ static int ZIPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     ZIPState *sp = ZIPEncoderState(tif);
 
     assert(sp != NULL);
-    assert(sp->state == ZSTATE_INIT_ENCODE);
+    if (sp->state != ZSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "ZIP codec state is not initialized for encoding");
+        return 0;
+    }
 
     (void)s;
 
@@ -700,19 +706,28 @@ static int ZIPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  *
  * Returns immediately for completed libdeflate mode. Otherwise runs
  * Z_FINISH until STREAM_END and flushes produced bytes. Requires successful
- * preencode and valid raw capacity. Failures can leave incomplete
+ * preencode and valid raw capacity; a state not initialised for encoding is
+ * diagnosed and rejected. Failures can leave incomplete
  * frames/changed file state; no IFD persistence, durability guarantee or
  * ownership transfer.
  *
  * @param[in,out] tif Non-NULL live Deflate handle with predictor-prefixed
  * state and coherent raw buffers; serialise operations.
- * @return One after completion, zero on dependency or flush failure.
+ * @return One after completion, zero on wrong codec state or dependency or
+ * flush failure.
  */
 static int ZIPPostEncode(TIFF *tif)
 {
     static const char module[] = "ZIPPostEncode";
     ZIPState *sp = ZIPEncoderState(tif);
     int state;
+
+    if (sp->state != ZSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "ZIP codec state is not initialized for encoding");
+        return 0;
+    }
 
 #if LIBDEFLATE_SUPPORT
     if (sp->libdeflate_state == 1)

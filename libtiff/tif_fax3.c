@@ -595,6 +595,10 @@ RETRY_WITHOUT_EOL_1D:
     }
     UNCACHE_STATE(tif, sp);
     return (1);
+RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    Fax3ClearUnwritten(has_buf, buf, occ);
+    UNCACHE_STATE(tif, sp);
+    return (-1);
 }
 
 #define SWAP(t, a, b)                                                          \
@@ -702,6 +706,10 @@ RETRY_WITHOUT_EOL_2D:
     }
     UNCACHE_STATE(tif, sp);
     return (1);
+RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    Fax3ClearUnwritten(has_buf, buf, occ);
+    UNCACHE_STATE(tif, sp);
+    return (-1);
 }
 #undef SWAP
 
@@ -932,7 +940,10 @@ static int Fax3SetupState(TIFF *tif)
     /*
       Assure that allocation computations do not overflow.
 
-      TIFFroundup and _TIFFMultiply32 return zero on integer overflow
+      TIFFroundup and _TIFFMultiply32 return zero on integer overflow.
+      TIFFroundup does so silently, so it is reported here; _TIFFMultiply32
+      reports its own overflow, and its operands are non-zero here, so a
+      zero result needs no second message.
     */
     if (dsp->runs != NULL)
     {
@@ -940,21 +951,25 @@ static int Fax3SetupState(TIFF *tif)
         dsp->runs = (uint32_t *)NULL;
     }
     dsp->nruns = TIFFroundup_32(rowpixels + 1, 32);
-    if (needsRefLine)
+    if (dsp->nruns == 0)
     {
-        dsp->nruns = _TIFFMultiply32(tif, dsp->nruns, 2, module);
-    }
-    /* totalRuns is the size actually allocated and cleared below. */
-    totalRuns = _TIFFMultiply32(tif, dsp->nruns, 2, module);
-    if ((dsp->nruns == 0) || (totalRuns == 0))
-    {
-        TIFFErrorExtR(tif, tif->tif_name,
+        TIFFErrorExtR(tif, module,
                       "Row pixels integer overflow (rowpixels %" PRIu32 ")",
                       rowpixels);
         return (0);
     }
-    dsp->runs = (uint32_t *)_TIFFCheckMalloc(
-        tif, totalRuns, sizeof(uint32_t), "for Group 3/4 run arrays");
+    if (needsRefLine)
+    {
+        dsp->nruns = _TIFFMultiply32(tif, dsp->nruns, 2, module);
+        if (dsp->nruns == 0)
+            return (0);
+    }
+    /* totalRuns is the size actually allocated and cleared below. */
+    totalRuns = _TIFFMultiply32(tif, dsp->nruns, 2, module);
+    if (totalRuns == 0)
+        return (0);
+    dsp->runs = (uint32_t *)_TIFFCheckMalloc(tif, totalRuns, sizeof(uint32_t),
+                                             "for Group 3/4 run arrays");
     if (dsp->runs == NULL)
         return (0);
     memset(dsp->runs, 0, totalRuns * sizeof(uint32_t));
@@ -2401,6 +2416,10 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
     }
     UNCACHE_STATE(tif, sp);
     return (1);
+RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    Fax3ClearUnwritten(has_buf, buf, occ);
+    UNCACHE_STATE(tif, sp);
+    return (-1);
 }
 #undef SWAP
 
@@ -2624,6 +2643,10 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
     }
     UNCACHE_STATE(tif, sp);
     return (1);
+RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    Fax3ClearUnwritten(has_buf, buf, occ);
+    UNCACHE_STATE(tif, sp);
+    return (-1);
 }
 
 /**

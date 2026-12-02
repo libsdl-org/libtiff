@@ -1030,7 +1030,8 @@ static int LERCPreEncode(TIFF *tif, uint16_t s)
  * @brief Stage the next LERC input bytes for later frame encoding.
  * @ingroup libtiff_private_lerc
  *
- * Requires successful preencode and nonnegative cc. Checks offset+cc
+ * Requires successful preencode and nonnegative cc; a state not initialised
+ * for encoding is diagnosed and rejected. Checks offset+cc
  * against decoded strile size, copies borrowed input and advances offset.
  * Does not compress until postencode; input remains unchanged. Rejection
  * diagnoses without copying. No client I/O or ownership transfer.
@@ -1042,7 +1043,8 @@ static int LERCPreEncode(TIFF *tif, uint16_t s)
  * @param[in] cc Nonnegative input byte extent within remaining staging
  * capacity.
  * @param[in] s Unused sample-plane compatibility argument.
- * @return One after staging, zero for excess input extent.
+ * @return One after staging, zero on wrong codec state or excess input
+ * extent.
  */
 static int LERCEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 {
@@ -1051,7 +1053,12 @@ static int LERCEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 
     (void)s;
     assert(sp != NULL);
-    assert(sp->state == LSTATE_INIT_ENCODE);
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC codec state is not initialized for encoding");
+        return 0;
+    }
 
     if ((uint64_t)sp->uncompressed_offset + (uint64_t)cc >
         sp->uncompressed_size)
@@ -1074,7 +1081,8 @@ static int LERCEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * compression.
  * @ingroup libtiff_private_lerc
  *
- * Requires exact staged byte count, valid scalar/geometry arithmetic and
+ * A state not initialised for encoding is diagnosed and rejected. Requires
+ * exact staged byte count, valid scalar/geometry arithmetic and
  * suitable masks; pixel-count and multiband byte-count products are checked
  * and an overflow is diagnosed. Compacts binary unassociated alpha into
  * validity masks or detects floating NaNs; per-band NaN masks require supported
@@ -1092,8 +1100,8 @@ static int LERCEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  *
  * @param[in,out] tif Non-NULL live LERC handle with valid current
  * geometry/state; serialise access.
- * @return One after encoding and payload flush, zero on detected
- * extent/mask/allocation/dependency/I/O failure.
+ * @return One after encoding and payload flush, zero on wrong codec state or
+ * detected extent/mask/allocation/dependency/I/O failure.
  */
 static int LERCPostEncode(TIFF *tif)
 {
@@ -1104,6 +1112,13 @@ static int LERCPostEncode(TIFF *tif)
     TIFFDirectory *td = &tif->tif_dir;
     int use_mask = 0;
     unsigned dst_nbands = td->td_samplesperpixel;
+
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LERC codec state is not initialized for encoding");
+        return 0;
+    }
 
     if (sp->uncompressed_offset != sp->uncompressed_size)
     {

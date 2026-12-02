@@ -186,7 +186,7 @@ static tmsize_t _tiffWriteProc(thandle_t fd, void *buf, tmsize_t size)
  * @ingroup libtiff_private_lifecycle
  *
  * Uses SetFilePointer; unsupported origins fall back to FILE_BEGIN. Failure
- * is detected through GetLastError() and replaced with zero. Position
+ * is detected through GetLastError() and reported as (uint64_t)-1. Position
  * preservation on failure is not guaranteed, and no library diagnostic is
  * emitted.
  *
@@ -194,8 +194,7 @@ static tmsize_t _tiffWriteProc(thandle_t fd, void *buf, tmsize_t size)
  * @param[in] off Byte offset, reinterpreted as a signed LONGLONG.
  * @param[in] whence SEEK_SET, SEEK_CUR or SEEK_END; any other value is
  * treated as SEEK_SET.
- * @return The Windows position, or zero on SetFilePointer failure; zero is
- * also a valid position.
+ * @return The Windows position, or (uint64_t)-1 on SetFilePointer failure.
  */
 static uint64_t _tiffSeekProc(thandle_t fd, uint64_t off, int whence)
 {
@@ -221,7 +220,7 @@ static uint64_t _tiffSeekProc(thandle_t fd, uint64_t off, int whence)
         SetFilePointer(fd, (LONG)offli.LowPart, &offli.HighPart, dwMoveMethod);
     if ((offli.LowPart == INVALID_SET_FILE_POINTER) &&
         (GetLastError() != NO_ERROR))
-        offli.QuadPart = 0;
+        return ((uint64_t)-1);
     return ((uint64_t)offli.QuadPart);
 }
 

@@ -181,7 +181,13 @@ int main(void)
     int ret = 0;
 
     if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG))
-        return 0;
+    {
+        /* Skip with status 77 (Autotools; CMake matches the message with
+         * SKIP_REGULAR_EXPRESSION). */
+        fprintf(stderr,
+                "SGILog compression support is not configured: skipped\n");
+        return 77;
+    }
     if (!make_tiff(logl, PHOTOMETRIC_LOGL, COMPRESSION_SGILOG, 1) ||
         !make_tiff(logluv, PHOTOMETRIC_LOGLUV, COMPRESSION_SGILOG24, 3))
     {

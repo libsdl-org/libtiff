@@ -241,7 +241,8 @@ int main(int argc, char *argv[])
     refbuf = (char *)_TIFFmalloc(TIFFhowmany8(xsize));
     if (rowbuf == NULL || refbuf == NULL)
     {
-        TIFFClose(out);
+        if (out != NULL)
+            TIFFClose(out);
         if (rowbuf)
             _TIFFfree(rowbuf);
         if (refbuf)
@@ -256,7 +257,6 @@ int main(int argc, char *argv[])
         if (out == NULL)
         {
             fprintf(stderr, "%s: Can not create fax.tif\n", argv[0]);
-            TIFFClose(out);
             if (rowbuf)
                 _TIFFfree(rowbuf);
             if (refbuf)
@@ -382,6 +382,16 @@ int main(int argc, char *argv[])
         }
         TIFFWriteDirectory(out);
     }
+    /*
+     * faxTIFF shares out's I/O procedures and its client data refers to the
+     * per-page input descriptors, which have already been closed, so only
+     * release its memory: TIFFClose() would invoke the close procedure.
+     * TIFFCleanup() flushes handles that are open for writing, but faxTIFF
+     * was switched to O_RDONLY right after it was opened, before any field
+     * was set on it, so the flush is skipped and nothing can reach the
+     * shared write procedure either.
+     */
+    TIFFCleanup(faxTIFF);
     TIFFClose(out);
     _TIFFfree(rowbuf);
     _TIFFfree(refbuf);

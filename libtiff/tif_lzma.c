@@ -445,7 +445,8 @@ static int LZMAPreEncode(TIFF *tif, uint16_t s)
  * @brief Consume input through the active liblzma encoder.
  * @ingroup libtiff_private_lzma
  *
- * Requires successful preencode and positive raw output capacity. Checks
+ * Requires successful preencode and positive raw output capacity; a state
+ * not initialised for encoding is diagnosed and rejected. Checks
  * size_t input conversion, calls lzma_code with RUN and flushes full raw
  * buffers. Input remains unchanged. Dependency/flush failure can leave
  * partial stream/file/cache progress and is not transactional; diagnostics
@@ -457,7 +458,8 @@ static int LZMAPreEncode(TIFF *tif, uint16_t s)
  * without modification.
  * @param[in] cc Nonnegative input byte count representable by size_t.
  * @param[in] s Unused sample-plane compatibility argument.
- * @return One when input consumed, zero on size/dependency/flush failure.
+ * @return One when input consumed, zero on wrong codec state or
+ * size/dependency/flush failure.
  */
 static int LZMAEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 {
@@ -465,7 +467,12 @@ static int LZMAEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
     LZMAState *sp = LZMAEncoderState(tif);
 
     assert(sp != NULL);
-    assert(sp->state == LSTATE_INIT_ENCODE);
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LZMA codec state is not initialized for encoding");
+        return 0;
+    }
 
     (void)s;
     sp->stream.next_in = bp;
@@ -510,19 +517,28 @@ static int LZMAEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
  * @ingroup libtiff_private_lzma
  *
  * Runs FINISH until STREAM_END and flushes every nonempty raw extent.
- * Requires valid preencode state. Errors can leave an incomplete stream and
+ * Requires valid preencode state; a state not initialised for encoding is
+ * diagnosed and rejected. Errors can leave an incomplete stream and
  * changed file/cursor state. Does not persist the IFD or promise storage
  * durability; no ownership transfer.
  *
  * @param[in,out] tif Non-NULL live LZMA handle with predictor-prefixed
  * state and valid raw buffers; serialise operations.
- * @return One after stream completion, zero on dependency or flush failure.
+ * @return One after stream completion, zero on wrong codec state or
+ * dependency or flush failure.
  */
 static int LZMAPostEncode(TIFF *tif)
 {
     static const char module[] = "LZMAPostEncode";
     LZMAState *sp = LZMAEncoderState(tif);
     lzma_ret ret;
+
+    if (sp->state != LSTATE_INIT_ENCODE)
+    {
+        TIFFErrorExtR(tif, module,
+                      "LZMA codec state is not initialized for encoding");
+        return 0;
+    }
 
     sp->stream.avail_in = 0;
     do

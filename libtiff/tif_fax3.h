@@ -193,6 +193,12 @@ extern const TIFFFaxTabEnt TIFFFaxBlackTable[];
  *
  * NB: to enable a debugging version of these macros define FAX3_DEBUG
  *     before including this file.  Trace output goes to stdout.
+ *
+ * When a run array would overflow, SETVALUE, CHECK_b1 and EXPAND2D (and so
+ * CLEANUP_RUNS and EXPAND1D, which use SETVALUE) report the error and then
+ * "goto RUN_OVERFLOW".  A function that uses them must define a label of
+ * that name which clears the unwritten part of the caller buffer, releases
+ * the cached decoder state and returns -1, as its other error paths do.
  */
 
 #ifndef EndOfData
@@ -334,6 +340,14 @@ static const char *StateNames[] = {
 #define SETVALUE(x)                                                            \
     do                                                                         \
     {                                                                          \
+        if (pa >= thisrun + sp->nruns)                                         \
+        {                                                                      \
+            TIFFErrorExtR(tif, module, "Buffer overflow at line %d of %s %u",  \
+                          sp->line, isTiled(tif) ? "tile" : "strip",           \
+                          isTiled(tif) ? tif->tif_dir.td_curtile               \
+                                       : tif->tif_dir.td_curstrip);            \
+            goto RUN_OVERFLOW;                                                 \
+        }                                                                      \
         *pa++ = RunLength + (x);                                               \
         printf("SETVALUE: %d\t%d\n", RunLength + (x), a0);                     \
         a0 += x;                                                               \
@@ -368,7 +382,7 @@ static const char *StateNames[] = {
                           sp->line, isTiled(tif) ? "tile" : "strip",           \
                           isTiled(tif) ? tif->tif_dir.td_curtile               \
                                        : tif->tif_dir.td_curstrip);            \
-            return (-1);                                                       \
+            goto RUN_OVERFLOW;                                                 \
         }                                                                      \
         *pa++ = (uint32_t)((uint32_t)RunLength + (uint32_t)(x));               \
         a0 += (int)(uint32_t)(x);                                              \
@@ -546,7 +560,7 @@ static const char *StateNames[] = {
                                   sp->line, isTiled(tif) ? "tile" : "strip",   \
                                   isTiled(tif) ? tif->tif_dir.td_curtile       \
                                                : tif->tif_dir.td_curstrip);    \
-                    return (-1);                                               \
+                    goto RUN_OVERFLOW;                                         \
                 }                                                              \
                 b1 += (int)(pb[0] + pb[1]);                                    \
                 pb += 2;                                                       \
@@ -568,7 +582,7 @@ static const char *StateNames[] = {
                               isTiled(tif) ? "tile" : "strip",                 \
                               isTiled(tif) ? tif->tif_dir.td_curtile           \
                                            : tif->tif_dir.td_curstrip);        \
-                return (-1);                                                   \
+                goto RUN_OVERFLOW;                                             \
             }                                                                  \
             LOOKUP8(7, TIFFFaxMainTable, eof2d);                               \
             switch (TabEnt->State)                                             \
@@ -583,7 +597,7 @@ static const char *StateNames[] = {
                             isTiled(tif) ? "tile" : "strip",                   \
                             isTiled(tif) ? tif->tif_dir.td_curtile             \
                                          : tif->tif_dir.td_curstrip);          \
-                        return (-1);                                           \
+                        goto RUN_OVERFLOW;                                     \
                     }                                                          \
                     b1 = b1 + (int)*pb++;                                      \
                     RunLength =                                                \
@@ -687,7 +701,7 @@ static const char *StateNames[] = {
                             isTiled(tif) ? "tile" : "strip",                   \
                             isTiled(tif) ? tif->tif_dir.td_curtile             \
                                          : tif->tif_dir.td_curstrip);          \
-                        return (-1);                                           \
+                        goto RUN_OVERFLOW;                                     \
                     }                                                          \
                     b1 = b1 + (int)*pb++;                                      \
                     break;                                                     \
@@ -702,7 +716,7 @@ static const char *StateNames[] = {
                             isTiled(tif) ? "tile" : "strip",                   \
                             isTiled(tif) ? tif->tif_dir.td_curtile             \
                                          : tif->tif_dir.td_curstrip);          \
-                        return (-1);                                           \
+                        goto RUN_OVERFLOW;                                     \
                     }                                                          \
                     b1 = b1 + (int)*pb++;                                      \
                     break;                                                     \
@@ -997,9 +1011,10 @@ static const char *StateNames[] = {
  *
  * Stores RunLength + @p x at the local pa and advances pa, adds @p x to
  * a0 and sets RunLength to 0. If pa has reached thisrun + sp->nruns it
- * instead reports "Buffer overflow" with TIFFErrorExtR() and executes
- * return (-1) from the enclosing function, without UNCACHE_STATE(). The
- * FAX3_DEBUG variant omits this check and prints the run to stdout.
+ * instead reports "Buffer overflow" with TIFFErrorExtR() and jumps to the
+ * enclosing function's RUN_OVERFLOW label, which clears the unwritten
+ * output, releases the cached state and returns -1. The FAX3_DEBUG variant
+ * omits this check and prints the run to stdout.
  * @p x is evaluated twice (three times with FAX3_DEBUG).
  *
  * @param[in] x Pixel count added to the pending RunLength.
@@ -1040,7 +1055,7 @@ static const char *StateNames[] = {
  * colour parity), or, if a0 still exceeds lastx with no runs left, a run of
  * lastx followed by a zero-length run. Writes pa, a0 and RunLength and the
  * run array at thisrun. Through SETVALUE() it can report "Buffer overflow"
- * and return (-1) from the enclosing function.
+ * and jump to the enclosing function's RUN_OVERFLOW label.
  */
 
 /**
@@ -1057,7 +1072,8 @@ static const char *StateNames[] = {
  * At the end of input it warns through prematureEOF() (incrementing
  * sp->eofReachedCount), runs CLEANUP_RUNS() and jumps to @p eoflab, so that
  * label must not run CLEANUP_RUNS() again. Through SETVALUE() it can report
- * "Buffer overflow" and return (-1) from the enclosing function. Defines
+ * "Buffer overflow" and jump to the enclosing function's RUN_OVERFLOW
+ * label. Defines
  * internal labels (eof1d, done1d, doneWhite1d, doneBlack1d), so it can be
  * used only once per function.
  *
@@ -1072,8 +1088,8 @@ static const char *StateNames[] = {
  * Unless pa is still at thisrun, advances the reference-line cursor pb two
  * runs at a time, adding both to b1, while b1 is at most a0 and below lastx.
  * Writes b1 and pb. If pb + 1 reaches sp->refruns + sp->nruns it reports
- * "Buffer overflow" with TIFFErrorExtR() and executes return (-1) from the
- * enclosing function.
+ * "Buffer overflow" with TIFFErrorExtR() and jumps to the enclosing
+ * function's RUN_OVERFLOW label.
  */
 
 /**
@@ -1095,8 +1111,8 @@ static const char *StateNames[] = {
  * row. At the end of input it warns through prematureEOF() (incrementing
  * sp->eofReachedCount), runs CLEANUP_RUNS() and jumps to @p eoflab. If the
  * current or reference run array would overflow it reports "Buffer
- * overflow" with TIFFErrorExtR() and executes return (-1) from the
- * enclosing function. Defines internal labels (eof2d, eol2d and others), so
+ * overflow" with TIFFErrorExtR() and jumps to the enclosing function's
+ * RUN_OVERFLOW label. Defines internal labels (eof2d, eol2d and others), so
  * it can be used only once per function.
  *
  * @param[in] eoflab Caller label jumped to after a premature end of input.

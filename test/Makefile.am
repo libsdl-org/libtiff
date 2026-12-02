@@ -90,8 +90,15 @@ else
 JPEG_LZW_DEPENDENT_CHECK_PROG=
 endif
 
+# 12-bit JPEG: libjpeg-turbo >= 3.0 dual mode, or a separate libjpeg12
+if HAVE_JPEG
 if HAVE_JPEGTURBO_DUAL_MODE_8_12
-JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12_write test_jpeg12_raw_read
+JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12
+else
+if HAVE_JPEG12
+JPEG12_DEPENDENT_CHECK_PROG=test_jpeg12
+endif
+endif
 else
 JPEG12_DEPENDENT_CHECK_PROG=
 endif
@@ -122,7 +129,7 @@ WEBP_DEPENDENT_CHECK_PROG=
 endif
 
 if HAVE_PIXARLOG
-PIXARLOG_DEPENDENT_CHECK_PROG=test_pixarlog_write
+PIXARLOG_DEPENDENT_CHECK_PROG=test_pixarlog_write test_pixarlog_stale_tags
 else
 PIXARLOG_DEPENDENT_CHECK_PROG=
 endif
@@ -136,7 +143,7 @@ if TIFF_TESTS
 check_PROGRAMS = \
 	read_from_user_buffer ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_user_buffer_decode_failure test_read_buffer_setup test_postdecode_length \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
-	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_ycbcr_rgba_strip_read_size test_tile_index_overflow test_exif_custom_ifd test_logluv_stale_tags test_pixarlog_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_signed_tags test_setbytearray_uaf test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_sgilog_datafmt_change test_colormap_bitspersample test_write_buffer_size test_dirwrite_asserts test_mixed_read_write logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_allocfail_set_field test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(TIFF_TOOLS_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_ycbcr_rgba_strip_read_size test_tile_index_overflow test_exif_custom_ifd test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_signed_tags test_setbytearray_uaf test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_sgilog_datafmt_change test_colormap_bitspersample test_write_buffer_size test_dirwrite_asserts test_mixed_read_write logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_allocfail_set_field test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(TIFF_TOOLS_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # Test scripts to execute
@@ -322,10 +329,8 @@ test_tiff2pdf_jpeg_SOURCES = test_tiff2pdf_jpeg.c
 test_tiff2pdf_jpeg_LDADD = $(LIBTIFF)
 test_codec_change_write_SOURCES = test_codec_change_write.c
 test_codec_change_write_LDADD = $(LIBTIFF)
-test_jpeg12_write_SOURCES = test_jpeg12_write.c
-test_jpeg12_write_LDADD = $(LIBTIFF)
-test_jpeg12_raw_read_SOURCES = test_jpeg12_raw_read.c
-test_jpeg12_raw_read_LDADD = $(LIBTIFF)
+test_jpeg12_SOURCES = test_jpeg12.c
+test_jpeg12_LDADD = $(LIBTIFF)
 
 test_webp_separate_SOURCES = test_webp_separate.c
 test_webp_separate_LDADD = $(LIBTIFF)
@@ -452,14 +457,15 @@ test_clear_unwritten_buffer_LDADD = $(LIBTIFF)
 test_pixarlog_write_SOURCES = test_pixarlog_write.c
 test_pixarlog_write_LDADD = $(LIBTIFF)
 
+test_pixarlog_stale_tags_SOURCES = test_pixarlog_stale_tags.c
+test_pixarlog_stale_tags_LDADD = $(LIBTIFF)
+
 test_logluv_stale_tags_SOURCES = test_logluv_stale_tags.c
 test_logluv_stale_tags_LDADD = $(LIBTIFF)
 
 test_fax3_padding_bits_SOURCES = test_fax3_padding_bits.c
 test_fax3_padding_bits_LDADD = $(LIBTIFF)
 
-test_pixarlog_stale_tags_SOURCES = test_pixarlog_stale_tags.c
-test_pixarlog_stale_tags_LDADD = $(LIBTIFF)
 test_ycbcr_tile_row_size_SOURCES = test_ycbcr_tile_row_size.c
 test_ycbcr_tile_row_size_LDADD = $(LIBTIFF)
 

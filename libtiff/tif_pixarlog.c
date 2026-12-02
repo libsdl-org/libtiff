@@ -2201,7 +2201,8 @@ static void PixarLogClose(TIFF *tif)
          * the codec also forces SampleFormat to UINT and stores 8-bit
          * data, so the old extrema no longer describe the samples.
          * We cannot use TIFFSetField() here because OkToChangeTag()
-         * blocks BPS changes after TIFF_BEENWRITING. */
+         * blocks BPS changes after TIFF_BEENWRITING.
+         * See LogLuvClose for the same class of issue. */
         if (td->td_bitspersample != 8)
         {
             for (int i = 0; i < 3; i++)
@@ -2212,6 +2213,7 @@ static void PixarLogClose(TIFF *tif)
                 td->td_transferfunction[i] = NULL;
             }
             td->td_colormap_count = 0;
+            td->td_colormap_alloc = 0;
             td->td_transferfunction_count = 0;
             TIFFClrFieldBit(tif, FIELD_COLORMAP);
             TIFFClrFieldBit(tif, FIELD_TRANSFERFUNCTION);

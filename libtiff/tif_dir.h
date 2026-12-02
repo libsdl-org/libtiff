@@ -205,15 +205,27 @@ typedef struct
     /** @brief Page index and total-page count as two uint16_t values. */
     uint16_t td_pagenumber[2];
     /**
-     * @brief Three owned palette planes of td_colormap_count entries each, or
+     * @brief Three owned palette planes of td_colormap_alloc entries each, or
      * NULL slots; presence is FIELD_COLORMAP, not the count.
+     *
+     * The first td_colormap_count entries of each plane describe the
+     * directory and are written with it. The planes, count and capacity are
+     * installed together and the count and capacity are zero when no plane
+     * is allocated. Narrowing BitsPerSample shortens the count but keeps the
+     * planes, so that widening BitsPerSample again up to the capacity
+     * restores the entries.
      */
     uint16_t *td_colormap[3];
     /**
-     * @brief Number of entries in each installed ColorMap plane, zero when
-     * none is installed; the only record of the plane length.
+     * @brief Number of entries in each ColorMap plane that the directory
+     * uses, zero when none is installed.
      */
     uint32_t td_colormap_count;
+    /**
+     * @brief Number of entries allocated in each ColorMap plane, zero when
+     * none is installed.
+     */
+    uint32_t td_colormap_alloc;
     /** @brief Highlight and shadow grayscale breakpoints. */
     uint16_t td_halftonehints[2];
     /** @brief Number of extra samples described by td_sampleinfo. */

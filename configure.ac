@@ -1011,6 +1011,8 @@ if test "$HAVE_JPEGTURBO_DUAL_MODE_8_12" = "no"; then
     fi
 fi
 
+AM_CONDITIONAL(HAVE_JPEG12, test "$HAVE_JPEG12" = 'yes')
+
 dnl ---------------------------------------------------------------------------
 dnl Check for C++.
 dnl ---------------------------------------------------------------------------

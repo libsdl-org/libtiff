@@ -256,8 +256,8 @@ static int setShortArrayWithCount(TIFF *tif, uint16_t **wpp, uint32_t *countp,
  * to.
  * @ingroup libtiff_private_tag_access
  *
- * Releases every plane, clears the recorded length with them, and unsets
- * FIELD_COLORMAP.  Safe to call when nothing is installed.
+ * Releases every plane, clears the recorded length and capacity with them,
+ * and unsets FIELD_COLORMAP.  Safe to call when nothing is installed.
  *
  * @param[in,out] tif Directory handle owning the planes.
  */
@@ -275,6 +275,7 @@ static void cancelColorMap(TIFF *tif)
         }
     }
     td->td_colormap_count = 0;
+    td->td_colormap_alloc = 0;
     TIFFClrFieldBit(tif, FIELD_COLORMAP);
 }
 
@@ -312,7 +313,8 @@ static void cancelTransferFunction(TIFF *tif)
  * All three planes hold @p count entries and are installed as a unit, so
  * that the length of the ColorMap never has to be derived from BitsPerSample
  * again.  A missing plane is rejected here rather than left as a NULL
- * pointer for TIFFWriteDirectory() to dereference.
+ * pointer for TIFFWriteDirectory() to dereference.  @p count is recorded as
+ * both the length and the capacity of the planes.
  *
  * @param[in,out] tif Directory handle receiving the ColorMap.
  * @param[in] ap Argument list positioned at three uint16_t arrays.
@@ -348,6 +350,7 @@ static int setColorMap(TIFF *tif, va_list ap, uint32_t count)
             return 0;
         }
     }
+    td->td_colormap_alloc = count;
     return 1;
 }
 
@@ -570,8 +573,9 @@ static void removeCustomValue(TIFFDirectory *td, int i)
  * Replacement copies the new value before releasing the old one, so input
  * may alias the stored value it replaces. Failure can discard old values or
  * alter codec/related tags; there is no rollback. A changed BitsPerSample
- * shortens the recorded length of a set ColorMap when narrower, and
- * otherwise cancels it with a warning; it always cancels a set
+ * sets the recorded length of a set ColorMap when the new length fits the
+ * allocated planes (so narrowing and widening again restores the entries),
+ * and otherwise cancels it with a warning; it always cancels a set
  * TransferFunction with a warning. ColorMap and TransferFunction reject a
  * NULL array before replacing anything, and report a copy failure after
  * discarding the whole table. A custom tag whose new
@@ -633,10 +637,12 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             /*
              * ColorMap and TransferFunction were allocated with
              * 2**BitsPerSample entries per plane, for the BitsPerSample in
-             * effect when they were set.  A different BitsPerSample leaves
-             * them the wrong length for the tag they describe, so cancel
-             * them, as SamplesPerPixel already does for SMinSampleValue and
-             * SMaxSampleValue (see
+             * effect when they were set.  A ColorMap keeps those planes for
+             * any BitsPerSample they are still long enough for, as below;
+             * beyond that capacity, and for the TransferFunction on any
+             * change, the tag would be the wrong length for the directory
+             * it describes, so cancel it, as SamplesPerPixel already does
+             * for SMinSampleValue and SMaxSampleValue (see
              * http://bugzilla.maptools.org/show_bug.cgi?id=2500), and as
              * SamplesPerPixel and ExtraSamples already do for the number of
              * TransferFunction curves (see
@@ -651,16 +657,17 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 if (TIFFFieldSet(tif, FIELD_COLORMAP))
                 {
                     /*
-                     * A narrower BitsPerSample needs fewer entries than are
-                     * already allocated, so the planes still describe the
-                     * directory and only the recorded length has to follow.
-                     * Discarding them would write a Palette image with no
-                     * ColorMap, which cannot be read back.
+                     * A BitsPerSample that needs no more entries than are
+                     * allocated leaves planes that still describe the
+                     * directory, so only the recorded length has to follow.
+                     * The capacity is kept, so narrowing and then widening
+                     * again restores the original entries.  Discarding the
+                     * planes would write a Palette image with no ColorMap,
+                     * which cannot be read back.
                      */
-                    uint64_t newcount =
-                        v < 32 ? (uint64_t)1 << v : (uint64_t)0;
+                    uint64_t newcount = v < 32 ? (uint64_t)1 << v : 0;
 
-                    if (newcount != 0 && newcount <= td->td_colormap_count)
+                    if (newcount != 0 && newcount <= td->td_colormap_alloc)
                         td->td_colormap_count = (uint32_t)newcount;
                     else
                     {
@@ -2168,6 +2175,7 @@ void TIFFFreeDirectory(TIFF *tif)
     CleanupField(td_colormap[1]);
     CleanupField(td_colormap[2]);
     td->td_colormap_count = 0;
+    td->td_colormap_alloc = 0;
     CleanupField(td_sampleinfo);
     CleanupField(td_subifd);
     CleanupField(td_inknames);
