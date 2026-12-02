@@ -1728,8 +1728,11 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
     if (rowstride == 0)
         return 0;
 
+    /* Interleaving samples requires whole bytes per sample. With a single
+     * sample per pixel the separate and contiguous layouts are identical,
+     * so rows are copied whole and any bit depth is accepted. */
     (void)TIFFGetField(in, TIFFTAG_BITSPERSAMPLE, &bps);
-    if (bps == 0 || (bps % 8) != 0 || spp == 0)
+    if (bps == 0 || spp == 0 || (spp > 1 && (bps % 8) != 0))
     {
         TIFFError(TIFFFileName(in),
                   "Error, cannot handle BitsPerSample=%" PRIu16 " with %" PRIu16
@@ -1764,6 +1767,11 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
                               "Error, can't read scanline %" PRIu32, row);
                     status = 0;
                     goto done;
+                }
+                if (spp == 1)
+                {
+                    _TIFFmemcpy(bp, sbuf, scanlinesize);
+                    continue;
                 }
                 while (n >= (tsize_t)bytes_per_sample)
                 {
