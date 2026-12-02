@@ -489,6 +489,12 @@ set_target_properties(test_pixarlog_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_pixarlog_stale_tags PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_pixarlog_stale_tags)
 
+add_executable(test_ycbcr_tile_row_size ../placeholder.h)
+target_sources(test_ycbcr_tile_row_size PRIVATE test_ycbcr_tile_row_size.c)
+set_target_properties(test_ycbcr_tile_row_size PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(test_ycbcr_tile_row_size PRIVATE tiff tiff_port)
+list(APPEND simple_tests test_ycbcr_tile_row_size)
+
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
   tiff_target_compile_as_cxx(${target})
