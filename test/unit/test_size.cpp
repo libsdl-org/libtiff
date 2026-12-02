@@ -467,12 +467,15 @@ struct TileCase
  * ceil(40 / t) * ceil(24 / t), times spp for separate planes: 3 * 2 = 6 for
  * t = 16 and 2 * 1 = 2 for t = 32.
  *
- * YCbCr 2x2: the tile row size ignores subsampling (t * 3), but the tile
- * size counts 6-sample blocks.  For t = 16: a sampling row is 16 / 2 = 8
- * blocks = 48 bytes, the tile 16 / 2 = 8 sampling rows = 384 bytes (half
+ * YCbCr 2x2: sizes count 6-sample blocks.  For t = 16: a sampling row is
+ * 16 / 2 = 8 blocks = 48 bytes covering 2 image rows, so the tile row size
+ * is 48 / 2 = 24; the tile is 16 / 2 = 8 sampling rows = 384 bytes (half
  * the 16 * 48 = 768 of unsubsampled data), and 5 rows are ceil(5 / 2) = 3
  * sampling rows = 144.  For t = 32: a sampling row is 16 blocks = 96 bytes,
- * the tile 16 sampling rows = 1536, and 5 rows 3 * 96 = 288.
+ * the tile row 48, the tile 16 sampling rows = 1536, and 5 rows 3 * 96 =
+ * 288.  In every case tile = t * tile row, as documented for
+ * TIFFTileRowSize (older releases returned t * 3 for YCbCr, ignoring
+ * subsampling, which broke that relationship).
  */
 const TileCase kTileCases[] = {
     {"Grey8_Tile16", kGrey8, 16, 16, 256, 80, 6},
@@ -486,8 +489,8 @@ const TileCase kTileCases[] = {
     {"RgbContig_Tile32", kRgbContig, 32, 96, 3072, 480, 2},
     {"RgbSeparate_Tile16", kRgbSeparate, 16, 16, 256, 80, 18},
     {"RgbSeparate_Tile32", kRgbSeparate, 32, 32, 1024, 160, 6},
-    {"YCbCr22_Tile16", kYCbCr22, 16, 48, 384, 144, 6},
-    {"YCbCr22_Tile32", kYCbCr22, 32, 96, 1536, 288, 2},
+    {"YCbCr22_Tile16", kYCbCr22, 16, 24, 384, 144, 6},
+    {"YCbCr22_Tile32", kYCbCr22, 32, 48, 1536, 288, 2},
 };
 
 void PrintTo(const TileCase &c, std::ostream *os) { *os << c.label; }
@@ -504,6 +507,8 @@ void checkTileSizes(TIFF *tif, ErrorCapture &cap, const TileCase &c)
     EXPECT_EQ(TIFFVTileSize64(tif, kVRows), c.vtile);
     EXPECT_EQ(TIFFVTileSize(tif, kVRows), static_cast<tmsize_t>(c.vtile));
     EXPECT_EQ(TIFFVTileSize64(tif, c.tileSize), c.tile);
+    /* Documented relationship: tile size = tile row size * tile length. */
+    EXPECT_EQ(TIFFTileSize64(tif), TIFFTileRowSize64(tif) * c.tileSize);
     EXPECT_EQ(TIFFNumberOfTiles(tif), c.tiles);
 
     EXPECT_TRUE(errorsSince(cap, m).empty());

@@ -4,7 +4,7 @@
 #
 # Google Test unit tests.  Each test_<name>.cpp is built into the
 # unit_<name> program.  There are two kinds of test program (see
-# doc/project/unit-tests.rst):
+# doc/sphinx/project/unit-tests.rst):
 #
 # - White-box tests of library internals are linked with -static against
 #   the static libtiff so that internal symbols are visible.

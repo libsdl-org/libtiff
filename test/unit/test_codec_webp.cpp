@@ -201,7 +201,7 @@ TEST_F(Webp, LevelAndLosslessTagBehaviour)
     EXPECT_TRUE(capture.warnings().empty());
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_WEBP_LEVEL, 101), 1);
     ASSERT_EQ(capture.warnings().size(), 1u);
-    EXPECT_TRUE(isDiag(capture.warnings()[0], "WebPVSetField",
+    EXPECT_TRUE(isDiag(capture.warnings()[0], "TWebPVSetField",
                        {"WEBP_LEVEL should be between 1 and 100"}));
     ASSERT_EQ(TIFFGetField(tif, TIFFTAG_WEBP_LEVEL, &value), 1);
     EXPECT_EQ(value, 101);
@@ -265,7 +265,8 @@ TEST_F(Webp, EncoderRejectsUnsupportedFormats)
                                         static_cast<tmsize_t>(pixels.size())),
                   static_cast<tmsize_t>(-1));
         ASSERT_FALSE(capture.errors().empty());
-        EXPECT_TRUE(isDiag(capture.errors()[0], "WebPSetupEncode", {c.phrase}));
+        EXPECT_TRUE(
+            isDiag(capture.errors()[0], "TWebPSetupEncode", {c.phrase}));
         TIFFClose(tif);
     }
 }
@@ -537,7 +538,7 @@ TEST_F(Webp, GarbageStreamFailsAndZeroFills)
         EXPECT_EQ(byte, 0); /* undecoded output is zeroed, not stale */
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(
-        isDiag(capture.errors()[0], "WebPDecode", {"WebPGetInfo", "failed"}));
+        isDiag(capture.errors()[0], "TWebPDecode", {"WebPGetInfo", "failed"}));
     TIFFClose(tif);
 }
 
@@ -562,7 +563,7 @@ TEST_F(Webp, BlobDimensionMismatchIsRejected)
     for (uint8_t byte : out)
         EXPECT_EQ(byte, 0);
     ASSERT_FALSE(capture.errors().empty());
-    EXPECT_TRUE(isDiag(capture.errors()[0], "WebPDecode",
+    EXPECT_TRUE(isDiag(capture.errors()[0], "TWebPDecode",
                        {"blob dimension is 8x8", "Expected 12x8"}));
     TIFFClose(tif);
 }
@@ -590,7 +591,7 @@ TEST_F(Webp, BlobWithAlphaInRgbFileIsRejected)
     for (uint8_t byte : out)
         EXPECT_EQ(byte, 0);
     ASSERT_FALSE(capture.errors().empty());
-    EXPECT_TRUE(isDiag(capture.errors()[0], "WebPDecode",
+    EXPECT_TRUE(isDiag(capture.errors()[0], "TWebPDecode",
                        {"band count is 4", "Expected 3"}));
     TIFFClose(tif);
 }
@@ -645,7 +646,7 @@ TEST_F(Webp, TruncatedStreamFailsAndZeroFills)
     for (uint8_t byte : out)
         EXPECT_EQ(byte, 0);
     ASSERT_FALSE(capture.errors().empty());
-    EXPECT_TRUE(isDiag(capture.errors()[0], "WebPDecode",
+    EXPECT_TRUE(isDiag(capture.errors()[0], "TWebPDecode",
                        {"Unable to decode WebP data"}));
     TIFFClose(tif);
 }
@@ -695,7 +696,7 @@ TEST_F(Webp, FractionalScanlineReadFailsButIsRecoverable)
     for (tmsize_t i = 0; i < fractional; i++)
         EXPECT_EQ(out[static_cast<size_t>(i)], 0);
     ASSERT_FALSE(capture.errors().empty());
-    EXPECT_TRUE(isDiag(capture.errors()[0], "WebPDecode",
+    EXPECT_TRUE(isDiag(capture.errors()[0], "TWebPDecode",
                        {"Fractional scanlines cannot be read"}));
 
     ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),

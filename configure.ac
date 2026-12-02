@@ -1011,6 +1011,8 @@ if test "$HAVE_JPEGTURBO_DUAL_MODE_8_12" = "no"; then
     fi
 fi
 
+AM_CONDITIONAL(HAVE_JPEG12, test "$HAVE_JPEG12" = 'yes')
+
 dnl ---------------------------------------------------------------------------
 dnl Check for C++.
 dnl ---------------------------------------------------------------------------
@@ -1292,9 +1294,9 @@ AM_CONDITIONAL([SPHINX], [test "$BUILD_SPHINX" = yes -a "$SPHINX_BUILD" != no -a
 
 if test "x$PYTHON_BIN" != "x"; then
   AC_MSG_CHECKING([generated manual pages])
-  TIFF_MAN1_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc" man | grep "\.1$"))
-  TIFF_MAN3_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc" man | grep "\.3tiff$"))
-  TIFF_MAN_RULES=$("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc" man | sed -e 's;$;: all-local;')
+  TIFF_MAN1_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc/sphinx" man | grep "\.1$"))
+  TIFF_MAN3_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc/sphinx" man | grep "\.3tiff$"))
+  TIFF_MAN_RULES=$("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc/sphinx" man | sed -e 's;$;: all-local;')
   AC_SUBST([TIFF_MAN1_GEN])
   AC_SUBST([TIFF_MAN3_GEN])
   AC_SUBST([TIFF_MAN_RULES])
@@ -1302,10 +1304,10 @@ if test "x$PYTHON_BIN" != "x"; then
   AC_MSG_RESULT([done])
 fi
 
-if test -d "${srcdir}/doc/man-prebuilt"; then
+if test -d "${srcdir}/doc/sphinx/man-prebuilt"; then
   AC_MSG_CHECKING([prebuilt manual pages])
-  TIFF_MAN1_PREBUILT=$(echo $(cd "${srcdir}/doc" && ls -1 man-prebuilt/*.1))
-  TIFF_MAN3_PREBUILT=$(echo $(cd "${srcdir}/doc" && ls -1 man-prebuilt/*.3tiff))
+  TIFF_MAN1_PREBUILT=$(echo $(cd "${srcdir}/doc/sphinx" && ls -1 man-prebuilt/*.1))
+  TIFF_MAN3_PREBUILT=$(echo $(cd "${srcdir}/doc/sphinx" && ls -1 man-prebuilt/*.3tiff))
   AC_SUBST([TIFF_MAN1_PREBUILT])
   AC_SUBST([TIFF_MAN3_PREBUILT])
   AC_MSG_RESULT([done])
@@ -1354,6 +1356,7 @@ AC_CONFIG_FILES([Makefile \
 		 contrib/tags/Makefile \
 		 contrib/win_dib/Makefile \
 		 doc/Makefile \
+		 doc/sphinx/Makefile \
 		 libtiff-4.pc \
 		 libtiff/Makefile \
 		 libtiff/tiffvers.h \

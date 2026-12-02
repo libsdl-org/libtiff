@@ -25,8 +25,9 @@
  * TIFF Library
  *
  * Write scanlines of a strip, read that strip back, then write to it again
- * on the same handle. Reading tears down the encoder state of the WebP and
- * ZSTD codecs; the second write must fail cleanly instead of using it.
+ * on the same handle. Reading tears down the encoder state of the WebP,
+ * ZSTD, Deflate, LZMA and LERC codecs; the second write must fail cleanly
+ * instead of using it.
  */
 
 #include "tif_config.h"
@@ -87,12 +88,17 @@ static int test_codec(uint16_t compression, const char *name)
             ret = 1;
         }
     }
-    /* Starting strip 1 flushes strip 0. */
-    if (ret == 0 && TIFFWriteScanline(tif, line, ROWSPERSTRIP, 0) != 1)
+    /*
+     * Starting strip 1 flushes strip 0. Strip 1 is written in full, as the
+     * read below flushes it and LERC can only encode a complete strip.
+     */
+    for (row = ROWSPERSTRIP; ret == 0 && row < HEIGHT; row++)
     {
-        fprintf(stderr, "%s: TIFFWriteScanline(%d) failed\n", name,
-                ROWSPERSTRIP);
-        ret = 1;
+        if (TIFFWriteScanline(tif, line, (uint32_t)row, 0) != 1)
+        {
+            fprintf(stderr, "%s: TIFFWriteScanline(%d) failed\n", name, row);
+            ret = 1;
+        }
     }
     if (ret == 0 &&
         TIFFReadEncodedStrip(tif, 0, strip, sizeof(strip)) != sizeof(strip))
@@ -119,5 +125,8 @@ int main(void)
     int ret = 0;
     ret |= test_codec(COMPRESSION_WEBP, "WebP");
     ret |= test_codec(COMPRESSION_ZSTD, "ZSTD");
+    ret |= test_codec(COMPRESSION_ADOBE_DEFLATE, "Deflate");
+    ret |= test_codec(COMPRESSION_LZMA, "LZMA");
+    ret |= test_codec(COMPRESSION_LERC, "LERC");
     return ret;
 }

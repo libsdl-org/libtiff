@@ -345,7 +345,7 @@ int t2p_process_ojpeg_tables(T2P *, TIFF *);
 #endif
 #ifdef JPEG_SUPPORT
 int t2p_process_jpeg_strip(unsigned char *, tsize_t *, unsigned char *, tsize_t,
-                           tsize_t *, tstrip_t, uint32_t);
+                           tsize_t *, tstrip_t, tstrip_t, uint32_t);
 #endif
 int t2p_tile_collapse_left(tdata_t, tsize_t, uint32_t, uint32_t, uint32_t);
 void t2p_write_advance_directory(T2P *, TIFF *);
@@ -2155,8 +2155,55 @@ void t2p_read_tiff_data(T2P *t2p, TIFF *input)
 #ifdef JPEG_SUPPORT
         if (t2p->tiff_compression == COMPRESSION_JPEG)
         {
-            t2p->pdf_transcode = T2P_TRANSCODE_RAW;
-            t2p->pdf_compression = T2P_COMPRESS_JPEG;
+            int passthrough_ok = 1;
+            if (!TIFFIsTiled(input) && TIFFNumberOfStrips(input) > 1)
+            {
+                /* Raw passthrough of a multi-strip image inserts restart
+                 * markers between the strips, together with a DRI marker
+                 * giving the number of MCUs per strip as the restart
+                 * interval.  That count must fit into the 16-bit field of
+                 * the DRI marker, and the total height into the 16-bit
+                 * height field of the SOF marker; re-encode the image when
+                 * they cannot. */
+                uint16_t hs = 1, vs = 1;
+                uint32_t rowsperstrip = 0;
+                uint64_t mcus_per_row, mcu_rows_in_strip;
+                if (t2p->tiff_photometric == PHOTOMETRIC_YCBCR)
+                {
+                    TIFFGetFieldDefaulted(input, TIFFTAG_YCBCRSUBSAMPLING, &hs,
+                                          &vs);
+                    if (hs < 1 || hs > 4)
+                        hs = 1;
+                    if (vs < 1 || vs > 4)
+                        vs = 1;
+                }
+                TIFFGetFieldDefaulted(input, TIFFTAG_ROWSPERSTRIP,
+                                      &rowsperstrip);
+                if (rowsperstrip > t2p->tiff_length)
+                    rowsperstrip = t2p->tiff_length;
+                mcus_per_row =
+                    ((uint64_t)t2p->tiff_width + (uint64_t)hs * 8 - 1) /
+                    ((uint64_t)hs * 8);
+                mcu_rows_in_strip =
+                    ((uint64_t)rowsperstrip + (uint64_t)vs * 8 - 1) /
+                    ((uint64_t)vs * 8);
+                if (t2p->tiff_length > 65535 ||
+                    mcus_per_row * mcu_rows_in_strip > 65535)
+                {
+                    TIFFWarning(
+                        TIFF2PDF_MODULE,
+                        "Can't pass through JPEG data of %s: the restart "
+                        "interval or image height is not representable, "
+                        "re-encoding it",
+                        TIFFFileName(input));
+                    passthrough_ok = 0;
+                }
+            }
+            if (passthrough_ok)
+            {
+                t2p->pdf_transcode = T2P_TRANSCODE_RAW;
+                t2p->pdf_compression = T2P_COMPRESS_JPEG;
+            }
         }
 #endif
         (void)0;
@@ -2316,6 +2363,55 @@ static void t2p_set_tiff_datasize(T2P *t2p, uint64_t k)
     t2p->tiff_datasize = (tmsize_t)k;
 }
 
+#if defined(JPEG_SUPPORT) || defined(OJPEG_SUPPORT)
+static const unsigned char jpeg_soi_marker[] = {0xff, 0xd8};
+static const unsigned char jpeg_eoi_marker[] = {0xff, 0xd9};
+static const unsigned char jpeg_app14_marker[] = {
+    0xff, 0xee, 0x00, 0x0e, 0x41, 0x64, 0x6f, 0x62,
+    0x65, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00};
+#endif
+
+#ifdef JPEG_SUPPORT
+/**
+        This function returns nonzero if the JPEG data contains the given
+   marker before the start-of-scan marker.
+*/
+static int t2p_jpeg_data_has_marker(const unsigned char *data, tsize_t len,
+                                    unsigned char marker)
+{
+    tsize_t i = 0;
+
+    while (i < len)
+    {
+        tsize_t datalen;
+        if (data[i] != 0xff)
+            return (0);
+        i++;
+        while (i < len && data[i] == 0xff)
+            i++;
+        if (i >= len)
+            return (0);
+        if (data[i] == marker)
+            return (1);
+        if (data[i] == 0xda) /* SOS - start of scan */
+            return (0);
+        /* SOI is the only pre-SOS marker without a length word */
+        if (data[i] == 0xd8)
+            datalen = 0;
+        else
+        {
+            if ((len - i) <= 2)
+                return (0);
+            datalen = (data[i + 1] << 8) | data[i + 2];
+            if (datalen < 2 || datalen >= (len - i))
+                return (0);
+        }
+        i += datalen + 1;
+    }
+    return (0);
+}
+#endif
+
 /**
         This function returns the necessary size of a data buffer to contain the
    raw or uncompressed image data from the input TIFF for a page.
@@ -2331,6 +2427,7 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
 #endif
     uint64_t k = 0;
 
+    (void)sbc; /* unused when no raw-transcodable codec is configured */
     if (t2p->pdf_transcode == T2P_TRANSCODE_RAW)
     {
 #if defined(CCITT_SUPPORT) || defined(ZIP_SUPPORT)
@@ -2421,18 +2518,29 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
         if (t2p->tiff_compression == COMPRESSION_JPEG)
         {
             uint32_t count = 0;
+
+            /* SOI marker */
+            k = checkAdd64(k, 2, t2p);
+
             if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0)
             {
                 if (count > 4)
                 {
-                    k += count;
+                    k = checkAdd64(k, count, t2p);
+                    if (jpt[0] == 0xff && jpt[1] == 0xd8)
+                    {
+                        k -= 2; /* don't use SOI of header */
+                    }
                     k -= 2; /* don't use EOI of header */
                 }
             }
-            else
+
+            /* APP14 marker */
+            if (t2p->tiff_photometric == PHOTOMETRIC_RGB)
             {
-                k = 2; /* SOI for first strip */
+                k = checkAdd64(k, sizeof(jpeg_app14_marker), t2p);
             }
+
             stripcount = TIFFNumberOfStrips(input);
             if (!TIFFGetField(input, TIFFTAG_STRIPBYTECOUNTS, &sbc))
             {
@@ -2446,11 +2554,27 @@ void t2p_read_tiff_size(T2P *t2p, TIFF *input)
             for (i = 0; i < stripcount; i++)
             {
                 k = checkAdd64(k, sbc[i], t2p);
-                /* Keep next two comments just for information: */
-                /* k -= 2; don't use EOI of strip */
-                /* k += 2; add space for restart marker */
+                if (sbc[i] >= 4)
+                {
+                    /* don't count SOI and EOI of strip */
+                    k -= 4;
+                }
+
+                /* Add reset marker space if this is not the last strip and if
+                 * we have multiple */
+                if (stripcount > 1 && i != stripcount - 1)
+                {
+                    k = checkAdd64(k, 2, t2p);
+                }
             }
-            k = checkAdd64(k, 2, t2p); /* use EOI of last strip */
+
+            /* We only add DRI markers when there is more than 1 stripe */
+            if (stripcount > 1)
+            {
+                k = checkAdd64(k, 6, t2p); /* for DRI marker of first strip */
+            }
+
+            k = checkAdd64(k, 2, t2p); /* for EOI marker after last strip */
             t2p_set_tiff_datasize(t2p, k);
             return;
         }
@@ -2635,10 +2759,6 @@ int t2p_tile_is_corner_edge(T2P_TILES tiles, ttile_t tile)
             t2p_tile_is_bottom_edge(tiles, tile));
 }
 
-#if defined(JPEG_SUPPORT) || defined(OJPEG_SUPPORT)
-static const unsigned char jpeg_eof_marker[] = {0xff, 0xd9};
-#endif
-
 /*
         This function reads the raster image data from the input TIFF for an
    image and writes the data to the output PDF XObject image dictionary stream.
@@ -2678,6 +2798,7 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
     const char mod[] = "t2p_readwrite_pdf_image()";
     tsize_t tsdummy = 0;
     (void)tsdummy;
+    (void)mod; /* unused when no raw-transcodable codec is configured */
 
     /* Fail if prior error (in particular, can't trust tiff_datasize) */
     if (t2p->t2p_error != T2P_ERR_OK)
@@ -2897,8 +3018,8 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 if (!((buffer[bufferoffset - 1] == 0xd9) &&
                       (buffer[bufferoffset - 2] == 0xff)))
                 {
-                    add_t2pWriteFile_check(output, (tdata_t)jpeg_eof_marker,
-                                           sizeof(jpeg_eof_marker), mod,
+                    add_t2pWriteFile_check(output, (tdata_t)jpeg_eoi_marker,
+                                           sizeof(jpeg_eoi_marker), mod,
                                            tsdummy);
                 }
                 _TIFFfree(buffer);
@@ -2909,9 +3030,9 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                                   mis-placed and we are not sure where it
                                   should be (if anywhere)
                                 */
-				TIFFError(TIFF2PDF_MODULE, 
-	"No support for OJPEG image %s with no JPEG File Interchange offset", 
-					TIFFFileName(input));
+                               TIFFError(TIFF2PDF_MODULE,
+                                         "No support for OJPEG image %s with no JPEG File Interchange offset",
+                                         TIFFFileName(input));
 				t2p->t2p_error = T2P_ERR_ERROR;
 				return(0);
 #endif
@@ -2933,14 +3054,7 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 return (0);
             }
             memset(buffer, 0, (size_t)t2p->tiff_datasize);
-            if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0)
-            {
-                if (count > 4)
-                {
-                    _TIFFmemcpy(buffer, jpt, count);
-                    bufferoffset += count - 2;
-                }
-            }
+
             stripcount = TIFFNumberOfStrips(input);
             TIFFGetField(input, TIFFTAG_STRIPBYTECOUNTS, &sbc);
             for (i = 0; i < stripcount; i++)
@@ -2965,6 +3079,56 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 return (0);
             }
             memset(stripbuffer, 0, max_striplength);
+
+            /* Write SOI marker */
+            _TIFFmemcpy(buffer, jpeg_soi_marker, sizeof(jpeg_soi_marker));
+            bufferoffset += (int)sizeof(jpeg_soi_marker);
+
+            /* Inject an APP14 (Adobe) marker, which is needed to render JPEG
+             * with raw 'R', 'G', 'B' components correctly in some viewers
+             * such as Apple's Preview program, unless the image already
+             * carries one, which is then copied from the first strip. */
+            if (t2p->tiff_photometric == PHOTOMETRIC_RGB)
+            {
+                striplength =
+                    TIFFReadRawStrip(input, 0, (tdata_t)stripbuffer, -1);
+                if (striplength < 0)
+                {
+                    TIFFError(TIFF2PDF_MODULE, "TIFFReadRawStrip() failed");
+                    _TIFFfree(stripbuffer);
+                    _TIFFfree(buffer);
+                    t2p->t2p_error = T2P_ERR_ERROR;
+                    return (0);
+                }
+                if (!t2p_jpeg_data_has_marker(stripbuffer, striplength, 0xee))
+                {
+                    _TIFFmemcpy(&(buffer[bufferoffset]), jpeg_app14_marker,
+                                sizeof(jpeg_app14_marker));
+                    bufferoffset += (int)sizeof(jpeg_app14_marker);
+                }
+            }
+
+            if (TIFFGetField(input, TIFFTAG_JPEGTABLES, &count, &jpt) != 0)
+            {
+                if (count > 4)
+                {
+                    /* Check for SOI marker in JPEG tables */
+                    if (jpt[0] == 0xff && jpt[1] == 0xd8)
+                    {
+                        /* Copy without SOI and EOI marker */
+                        _TIFFmemcpy(&(buffer[bufferoffset]), &(jpt[2]),
+                                    count - 4);
+                        bufferoffset += count - 4;
+                    }
+                    else
+                    {
+                        /* Copy without EOI marker */
+                        _TIFFmemcpy(&(buffer[bufferoffset]), jpt, count - 2);
+                        bufferoffset += count - 2;
+                    }
+                }
+            }
+
             for (i = 0; i < stripcount; i++)
             {
                 striplength =
@@ -2972,19 +3136,19 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                 if (striplength < 0)
                 {
                     TIFFError(TIFF2PDF_MODULE, "TIFFReadRawStrip() failed");
-                    _TIFFfree(samplebuffer);
+                    _TIFFfree(stripbuffer);
                     _TIFFfree(buffer);
                     t2p->t2p_error = T2P_ERR_ERROR;
                     return (0);
                 }
                 if (!t2p_process_jpeg_strip(stripbuffer, &striplength, buffer,
                                             t2p->tiff_datasize, &bufferoffset,
-                                            i, t2p->tiff_length))
+                                            i, stripcount, t2p->tiff_length))
                 {
                     TIFFError(TIFF2PDF_MODULE,
                               "Can't process JPEG data in input file %s",
                               TIFFFileName(input));
-                    _TIFFfree(samplebuffer);
+                    _TIFFfree(stripbuffer);
                     _TIFFfree(buffer);
                     t2p->t2p_error = T2P_ERR_ERROR;
                     return (0);
@@ -2992,8 +3156,8 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
             }
             add_t2pWriteFile_check(output, (tdata_t)buffer, bufferoffset, mod,
                                    tsdummy);
-            add_t2pWriteFile_check(output, (tdata_t)jpeg_eof_marker,
-                                   sizeof(jpeg_eof_marker), mod, tsdummy);
+            add_t2pWriteFile_check(output, (tdata_t)jpeg_eoi_marker,
+                                   sizeof(jpeg_eoi_marker), mod, tsdummy);
             _TIFFfree(stripbuffer);
             _TIFFfree(buffer);
             return (bufferoffset);
@@ -3499,6 +3663,7 @@ tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
     const char mod[] = "t2p_readwrite_pdf_image_tile()";
     tsize_t tsdummy = 0;
     (void)tsdummy;
+    (void)mod; /* unused when no raw-transcodable codec is configured */
 
     /* Fail if prior error (in particular, can't trust tiff_datasize) */
     if (t2p->t2p_error != T2P_ERR_OK)
@@ -3647,8 +3812,8 @@ tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
             bufferoffset += retTIFFReadRawTile;
             add_t2pWriteFile_check(output, (tdata_t)buffer, bufferoffset, mod,
                                    tsdummy);
-            add_t2pWriteFile_check(output, (tdata_t)jpeg_eof_marker,
-                                   sizeof(jpeg_eof_marker), mod, tsdummy);
+            add_t2pWriteFile_check(output, (tdata_t)jpeg_eoi_marker,
+                                   sizeof(jpeg_eoi_marker), mod, tsdummy);
             _TIFFfree(buffer);
             return (bufferoffset);
         }
@@ -4392,7 +4557,8 @@ int t2p_process_ojpeg_tables(T2P *t2p, TIFF *input)
 #ifdef JPEG_SUPPORT
 int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                            unsigned char *buffer, tsize_t buffersize,
-                           tsize_t *bufferoffset, tstrip_t no, uint32_t height)
+                           tsize_t *bufferoffset, tstrip_t no, tstrip_t stripes,
+                           uint32_t height)
 {
 
     tsize_t i = 0;
@@ -4402,6 +4568,8 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
         tsize_t datalen;
         uint16_t v_samp;
         uint16_t h_samp;
+        uint32_t image_width;
+        uint32_t image_height;
         int j;
         int ncomp;
 
@@ -4427,16 +4595,38 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
         switch (strip[i])
         {
             case 0xd8: /* SOI - start of image */
-                if (*bufferoffset + 2 > buffersize)
-                    return (0);
-                _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i - 1]), 2);
-                *bufferoffset += 2;
+                /* Don't copy SOI, it's already in the Jpeg tables or added
+                 * manually. */
+                break;
+            case 0xdd: /* DRI - define restart interval, for images that are
+                        * not striped but already have restart markers */
+                /* For a striped image our own DRI marker, inserted after the
+                 * SOF, governs instead; existing restart markers in the
+                 * entropy-coded data are rejected below. */
+                if (stripes > 1)
+                    break;
+                /* fallthrough */
+            case 0xfe: /* COM - comment */
+            case 0xe0: /* APP0 - application 0 (default header) */
+            case 0xee: /* APP14 - application 14 (Adobe) */
+                /* Only insert these markers for the first strip. */
+                /* They would be invalid if inserted after the SOF. */
+                if (no == 0)
+                {
+                    if (*bufferoffset + datalen + 2 > buffersize)
+                        return (0);
+                    _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i - 1]),
+                                datalen + 2);
+                    *bufferoffset += datalen + 2;
+                }
                 break;
             case 0xc0: /* SOF0 */
             case 0xc1: /* SOF1 */
             case 0xc3: /* SOF3 */
             case 0xc9: /* SOF9 */
             case 0xca: /* SOF10 */
+                /* Only insert SOF marker for first stripe */
+                /* You can't have multiple SOF's */
                 if (no == 0)
                 {
                     if (*bufferoffset + datalen + 2 + 6 > buffersize)
@@ -4460,23 +4650,78 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                         if ((samp & 0x0f) > v_samp)
                             v_samp = (samp & 0x0f);
                     }
-                    v_samp = (uint16_t)(v_samp * 8);
-                    h_samp = (uint16_t)(h_samp * 8);
+
+                    /* Get the strip height and the image width from the SOF,
+                     * to be used for the restart interval in the DRI.  The
+                     * height must be read before it is overwritten below. */
+                    image_height = (uint32_t)((buffer[*bufferoffset + 5] << 8) |
+                                              buffer[*bufferoffset + 6]);
+                    image_width = (uint32_t)((buffer[*bufferoffset + 7] << 8) |
+                                             buffer[*bufferoffset + 8]);
+
+                    /* Overwrite the height in the SOF, which holds the height
+                     * of a single strip, with the height of the whole image.
+                     * The SOF height field is 16 bits wide. */
+                    if (height > 65535)
+                        return (0);
                     buffer[*bufferoffset + 5] =
                         (unsigned char)((height >> 8) & 0xff);
                     buffer[*bufferoffset + 6] = (unsigned char)(height & 0xff);
+
                     *bufferoffset += datalen + 2;
+
+                    /* Only insert a DRI marker when the image has multiple
+                     * strips; this is to prevent breaking images with only 1
+                     * strip. */
+                    if (stripes > 1)
+                    {
+                        /* The MCU dimensions in pixels */
+                        uint32_t mcu_width_pixels = (uint32_t)h_samp * 8;
+                        uint32_t mcu_height_pixels = (uint32_t)v_samp * 8;
+
+                        /* The MCUs per row, rounded up */
+                        uint32_t mcus_per_row =
+                            (image_width + mcu_width_pixels - 1) /
+                            mcu_width_pixels;
+
+                        /* The number of MCU rows within a single strip,
+                         * rounded up */
+                        uint32_t mcu_rows_in_strip =
+                            (image_height + mcu_height_pixels - 1) /
+                            mcu_height_pixels;
+
+                        /* The total number of MCUs per strip, which is the
+                         * restart interval */
+                        uint32_t restart_interval =
+                            mcus_per_row * mcu_rows_in_strip;
+
+                        /* The restart interval must fit into the 16-bit
+                         * field of the DRI marker.  t2p_read_tiff_data()
+                         * avoids raw passthrough for images where it cannot,
+                         * so this is only reached if the SOF disagrees with
+                         * the TIFF tags. */
+                        if (restart_interval == 0 || restart_interval > 65535)
+                            return (0);
+
+                        /* Insert a DRI marker.  The DRI marker tells the
+                         * decoder the number of MCUs between restart markers,
+                         * which is important for images that have multiple
+                         * strips. */
+                        buffer[(*bufferoffset)++] = 0xff;
+                        buffer[(*bufferoffset)++] = 0xdd;
+                        buffer[(*bufferoffset)++] = 0x00;
+                        buffer[(*bufferoffset)++] = 0x04;
+                        buffer[(*bufferoffset)++] =
+                            (unsigned char)(restart_interval >> 8);
+                        buffer[(*bufferoffset)++] =
+                            (unsigned char)restart_interval;
+                    }
                 }
                 break;
             case 0xc4: /* DHT */
             case 0xdb: /* DQT */
-                if (*bufferoffset + datalen + 2 > buffersize)
-                    return (0);
-                _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i - 1]),
-                            datalen + 2);
-                *bufferoffset += datalen + 2;
-                break;
-            case 0xda: /* SOS */
+                /* Only insert DHT/DQT for the first stripe, it's not supported
+                 * to have this data after the SOS */
                 if (no == 0)
                 {
                     if (*bufferoffset + datalen + 2 > buffersize)
@@ -4485,8 +4730,23 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                                 datalen + 2);
                     *bufferoffset += datalen + 2;
                 }
+                break;
+            case 0xda: /* SOS */
+            {
+                tsize_t remainder;
+                if (no == 0)
+                {
+                    /* for the first strip, copy the full SOS */
+                    if (*bufferoffset + datalen + 2 > buffersize)
+                        return (0);
+                    _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i - 1]),
+                                datalen + 2);
+                    *bufferoffset += datalen + 2;
+                }
                 else
                 {
+                    /* for every other strip, insert the restart marker and
+                     * don't copy the SOS */
                     if (*bufferoffset + 2 > buffersize)
                         return (0);
                     buffer[(*bufferoffset)++] = 0xff;
@@ -4494,13 +4754,40 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                         (unsigned char)(0xd0 | ((no - 1) % 8));
                 }
                 i += datalen + 1;
+                remainder = *striplength - i;
+
+                /* Skip the EOI marker at the end of the strip, if present.
+                 * The remainder can be smaller than 2 for a degenerate strip
+                 * whose SOS segment is the last data in it, in which case
+                 * the trailing bytes of the SOS segment must not be
+                 * mistaken for an EOI marker. */
+                if (remainder >= 2 && strip[i + remainder - 2] == 0xff &&
+                    strip[i + remainder - 1] == 0xd9)
+                {
+                    remainder -= 2;
+                }
+
+                if (stripes > 1)
+                {
+                    /* Reject entropy-coded data that already contains
+                     * restart markers: they cannot be combined with the
+                     * restart markers inserted between the strips. */
+                    tsize_t s;
+                    for (s = 0; s + 1 < remainder; s++)
+                    {
+                        if (strip[i + s] == 0xff && strip[i + s + 1] >= 0xd0 &&
+                            strip[i + s + 1] <= 0xd7)
+                            return (0);
+                    }
+                }
+
                 /* copy remainder of strip */
-                if (*bufferoffset + *striplength - i > buffersize)
+                if (*bufferoffset + remainder > buffersize)
                     return (0);
-                _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i]),
-                            *striplength - i);
-                *bufferoffset += *striplength - i;
+                _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i]), remainder);
+                *bufferoffset += remainder;
                 return (1);
+            }
             default:
                 /* ignore any other marker */
                 break;
@@ -6494,10 +6781,15 @@ tsize_t t2p_write_pdf_xobject_stream_filter(ttile_t tile, T2P *t2p,
 {
 
     tsize_t written = 0;
+#if defined(CCITT_SUPPORT) || defined(ZIP_SUPPORT)
     char buffer[32];
     int buflen = 0;
+#endif
     const char mod[] = "t2p_write_pdf_xobject_stream_filter()";
 
+#ifndef CCITT_SUPPORT
+    (void)tile; /* only needed for the CCITT Group 4 parameters */
+#endif
     if (t2p->pdf_compression == T2P_COMPRESS_NONE)
     {
         return (written);

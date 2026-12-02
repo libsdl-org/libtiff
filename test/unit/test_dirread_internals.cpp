@@ -7,7 +7,7 @@
 // pulls that archive member (no duplicate symbols).  Caveats: tests must be
 // linked statically against the archive, unity builds must stay disabled for
 // this target, and the included file must remain compilable as C++.  See
-// doc/project/unit-tests.rst.
+// doc/sphinx/project/unit-tests.rst.
 
 #include "tif_dirread.c" // NOLINT(bugprone-suspicious-include)
 
