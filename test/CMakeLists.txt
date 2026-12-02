@@ -214,6 +214,14 @@ target_sources(read_from_user_buffer PRIVATE read_from_user_buffer.c)
 target_link_libraries(read_from_user_buffer PRIVATE tiff tiff_port)
 list(APPEND simple_tests read_from_user_buffer)
 
+if(JBIG_SUPPORT)
+  add_executable(test_jbig_decoded_size ../placeholder.h)
+  target_sources(test_jbig_decoded_size PRIVATE test_jbig_decoded_size.c)
+  set_target_properties(test_jbig_decoded_size PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_jbig_decoded_size PRIVATE tiff tiff_port)
+  list(APPEND simple_tests test_jbig_decoded_size)
+endif()
+
 add_executable(custom_dir ../placeholder.h)
 target_sources(custom_dir PRIVATE custom_dir.c)
 set_target_properties(custom_dir PROPERTIES LINKER_LANGUAGE CXX)
@@ -718,6 +726,10 @@ set_tests_properties(test_packbits_small_write_buffer PROPERTIES
   SKIP_REGULAR_EXPRESSION "PackBits compression support is not configured: skipped")
 set_tests_properties(logluv_fractional_rows PROPERTIES
   SKIP_REGULAR_EXPRESSION "SGILog compression support is not configured: skipped")
+if(JBIG_SUPPORT)
+  set_tests_properties(test_jbig_decoded_size PROPERTIES
+    SKIP_REGULAR_EXPRESSION "size gate not exercised: skipped")
+endif()
 
 if(tiff-tools)
   # PPM
