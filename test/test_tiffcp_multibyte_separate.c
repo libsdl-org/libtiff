@@ -466,8 +466,11 @@ static int run_tiffcp(const char *args, const char *in, const char *out)
 {
     char cmd[1024];
     int rc;
-    snprintf(cmd, sizeof(cmd), "\"%s\" %s \"%s\" \"%s\"", TIFFCP_PATH, args, in,
-             out);
+    /* Quote only the program path: on Windows, system() runs the command
+     * through cmd.exe, which strips the first and last quote when the
+     * command both starts with one and contains more than one pair. The
+     * file names are fixed and contain no spaces. */
+    snprintf(cmd, sizeof(cmd), "\"%s\" %s %s %s", TIFFCP_PATH, args, in, out);
     rc = system(cmd);
     if (rc != 0)
     {
@@ -579,6 +582,24 @@ int main(void)
     run_subbyte_cell(1);
     run_subbyte_cell(4);
     run_subbyte_cell(12);
+
+    /* Remove every file the test creates: make distcheck fails on files
+     * left in the build directory. */
+    {
+        static const char *const files[] = {
+            "tcp-ms-16-strips.tif",      "tcp-ms-16-tiles.tif",
+            "tcp-ms-8-strips.tif",       "tcp-ms-8-tiles.tif",
+            "tcp-ms-16-out-tiles.tif",   "tcp-ms-16-out-strips.tif",
+            "tcp-ms-16-out-tiles16.tif", "tcp-ms-8-out-tiles.tif",
+            "tcp-ms-8-out-strips.tif",   "tcp-ms-8-out-tiles16.tif",
+            "tcp-ms-sb1-strips.tif",     "tcp-ms-sb1-out-tiles.tif",
+            "tcp-ms-sb4-strips.tif",     "tcp-ms-sb4-out-tiles.tif",
+            "tcp-ms-sb12-strips.tif",    "tcp-ms-sb12-out-tiles.tif",
+        };
+        size_t i;
+        for (i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+            remove(files[i]);
+    }
 
     if (test_failed)
     {
