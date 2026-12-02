@@ -36,7 +36,7 @@ check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_
 	unit_get_set_field unit_field_info unit_custom_tags unit_query unit_size \
 	unit_scanline_io unit_strip_io unit_tile_io unit_directory \
 	unit_custom_directory unit_dirread_types unit_dirread_malformed \
-	unit_dirread_striles \
+	unit_dirread_striles unit_dirwrite_robustness \
 	unit_rgba unit_color unit_codec unit_codec_dumpmode \
 	unit_codec_fax unit_codec_jpeg unit_codec_lerc unit_codec_luv \
 	unit_codec_lzma unit_codec_lzw unit_codec_next unit_codec_packbits \
@@ -160,6 +160,10 @@ unit_dirread_malformed_LDADD = libtifftestsupport.la \
 
 unit_dirread_striles_SOURCES = test_dirread_striles.cpp
 unit_dirread_striles_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_dirwrite_robustness_SOURCES = test_dirwrite_robustness.cpp
+unit_dirwrite_robustness_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_color_SOURCES = test_color.cpp
