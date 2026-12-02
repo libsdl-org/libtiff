@@ -170,6 +170,8 @@ AM_CONDITIONAL(BUILD_STATIC, test "$enable_static" = "yes")
 dnl Avoid -Werror to interfere with feature detection
 SAVED_CFLAGS="$CFLAGS"
 CFLAGS=$(echo "$CFLAGS " | sed "s/-Werror //")
+SAVED_CXXFLAGS="$CXXFLAGS"
+CXXFLAGS=$(echo "$CXXFLAGS " | sed "s/-Werror //")
 
 dnl We don't need to add math library to all targets
 case "${host_os}" in
@@ -1316,6 +1318,7 @@ fi
 dnl ---------------------------------------------------------------------------
 
 CFLAGS="$SAVED_CFLAGS"
+CXXFLAGS="$SAVED_CXXFLAGS"
 
 dnl ---------------------------------------------------------------------------
 dnl Code coverage instrumentation (GCC or Clang only).  Done after the feature

@@ -4,6 +4,21 @@
 # against tiff_unit (a static archive exposing the library internals), or,
 # for black-box tests of the public API, against the regular tiff library.
 
+# Warnings for the unit tests.  cmake/CompilerChecks.cmake applies the
+# extra-warnings and fatal-warnings options to C sources only; apply their
+# equivalents to the C++ test sources here.
+set(tiff_unit_warnings)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
+   CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  list(APPEND tiff_unit_warnings -Wall)
+  if(extra-warnings)
+    list(APPEND tiff_unit_warnings -Wextra)
+  endif()
+  if(fatal-warnings)
+    list(APPEND tiff_unit_warnings -Werror)
+  endif()
+endif()
+
 # tiff_test_support provides the shared helpers (in-memory TIFF, diagnostic
 # capture, diagnostic checks) used by all the unit tests.  It uses only the
 # public API and takes just the libtiff and Google Test headers: each test
@@ -19,6 +34,7 @@ target_include_directories(tiff_test_support PUBLIC
                            $<TARGET_PROPERTY:tiff,INTERFACE_INCLUDE_DIRECTORIES>
                            $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
 target_compile_features(tiff_test_support PUBLIC cxx_std_20)
+target_compile_options(tiff_test_support PRIVATE ${tiff_unit_warnings})
 set_target_properties(tiff_test_support PROPERTIES
                       CXX_STANDARD 20
                       CXX_STANDARD_REQUIRED ON
@@ -34,6 +50,7 @@ function(tiff_unit_test name)
   target_link_libraries(unit_${name} PRIVATE
                         tiff_test_support tiff_unit tiff_port GTest::gtest_main)
   target_compile_features(unit_${name} PRIVATE cxx_std_20)
+  target_compile_options(unit_${name} PRIVATE ${tiff_unit_warnings})
   set_target_properties(unit_${name} PROPERTIES
                         CXX_STANDARD 20
                         CXX_STANDARD_REQUIRED ON
@@ -51,6 +68,7 @@ function(tiff_public_test name)
   target_link_libraries(unit_${name} PRIVATE
                         tiff_test_support tiff GTest::gtest_main)
   target_compile_features(unit_${name} PRIVATE cxx_std_20)
+  target_compile_options(unit_${name} PRIVATE ${tiff_unit_warnings})
   set_target_properties(unit_${name} PROPERTIES
                         CXX_STANDARD 20
                         CXX_STANDARD_REQUIRED ON
