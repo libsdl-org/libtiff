@@ -45,6 +45,11 @@ check_include_file(OpenGL/glu.h HAVE_OPENGL_GLU_H)
 
 option(tiff-opengl "use OpenGL (required for tiffgt viewer)" ${HAVE_OPENGL})
 
+if(tiff-opengl AND NOT HAVE_OPENGL)
+    message(FATAL_ERROR "OpenGL support requested but OpenGL, GLU or GLUT "
+        "was not found (required for the tiffgt viewer); configure with "
+        "-Dtiff-opengl=OFF to disable it")
+endif()
 if (tiff-opengl AND HAVE_OPENGL)
     set(OPENGL_SUPPORT TRUE)
 endif()

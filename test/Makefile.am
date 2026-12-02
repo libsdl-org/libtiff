@@ -39,9 +39,11 @@ EXTRA_DIST = \
 	$(IMAGES_EXTRA_DIST) \
 	CMakeLists.txt \
 	common.sh \
+	Tiff2PdfJpegPassthroughTest.cmake \
 	TiffSplitTest.cmake \
 	TiffTestCommon.cmake \
-	TiffTest.cmake
+	TiffTest.cmake \
+	TiffcropTiledBilevelTest.cmake
 
 # All of the tests to execute via 'make check'
 if TIFF_TESTS
@@ -55,6 +57,7 @@ XFAIL_TESTS =
 CLEANFILES = test_packbits.tif o-*
 
 JPEG_DEPENDENT_TESTSCRIPTS=\
+	tiff2pdf-jpeg-passthrough.sh \
 	tiff2rgba-quad-tile.jpg.sh \
 	tiff2rgba-ojpeg_zackthecat_subsamp22_single_strip.sh \
 	tiff2rgba-ojpeg_chewey_subsamp21_multi_strip.sh \
@@ -64,14 +67,14 @@ JPEG_DEPENDENT_TESTSCRIPTS=\
 	tiffcrop-32bpp-None-jpeg.sh
 
 if TIFF_TOOLS
-TIFF_TOOLS_DEPENDENT_CHECK_PROG=test_tiffmedian_samples
+TIFF_TOOLS_DEPENDENT_CHECK_PROG=test_tiffmedian_samples test_tiffcp_multibyte_separate
 else
 TIFF_TOOLS_DEPENDENT_CHECK_PROG=
 endif
 
 if HAVE_JPEG
 if TIFF_TOOLS
-JPEG_DEPENDENT_CHECK_PROG=raw_decode
+JPEG_DEPENDENT_CHECK_PROG=raw_decode test_tiff2pdf_jpeg
 JPEG_DEPENDENT_TESTSCRIPTS_TO_RUN=$(JPEG_DEPENDENT_TESTSCRIPTS)
 endif
 else
@@ -110,10 +113,12 @@ JBIG_DEPENDENT_TESTSCRIPTS=\
 	tiffcp-lzw-single-strip-jbig.sh
 
 if HAVE_JBIG
+JBIG_DEPENDENT_CHECK_PROG=test_jbig_decoded_size
 if TIFF_TOOLS
 JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN=$(JBIG_DEPENDENT_TESTSCRIPTS)
 endif
 else
+JBIG_DEPENDENT_CHECK_PROG=
 JBIG_DEPENDENT_TESTSCRIPTS_TO_RUN=
 endif
 
@@ -136,9 +141,9 @@ endif
 # Executable programs which need to be built in order to support tests
 if TIFF_TESTS
 check_PROGRAMS = \
-	read_from_user_buffer ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_user_buffer_decode_failure test_read_buffer_setup \
+	read_from_user_buffer ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_user_buffer_decode_failure test_read_buffer_setup test_postdecode_length \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
-	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_ycbcr_rgba_strip_read_size test_tile_index_overflow test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_signed_tags test_setbytearray_uaf test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_colormap_bitspersample test_write_buffer_size test_dirwrite_asserts test_mixed_read_write $(LZW_DEPENDENT_CHECK_PROG) test_allocfail_set_field test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(TIFF_TOOLS_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_ycbcr_rgba_strip_read_size test_tile_index_overflow test_exif_custom_ifd test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_signed_tags test_setbytearray_uaf test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_sgilog_datafmt_change test_colormap_bitspersample test_write_buffer_size test_dirwrite_asserts test_mixed_read_write logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_allocfail_set_field test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(TIFF_TOOLS_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # Test scripts to execute
@@ -206,6 +211,7 @@ BASE_TESTSCRIPTS = \
 	tiffcrop-R90-palette-1c-8b.sh \
 	tiffcrop-R90-rgb-3c-16b.sh \
 	tiffcrop-R90-rgb-3c-8b.sh \
+	tiffcrop-tiled-bilevel.sh \
 	tiff2bw-palette-1c-8b.sh \
 	tiff2bw-quad-lzw-compat.sh \
 	tiff2bw-rgb-3c-8b.sh \
@@ -311,12 +317,16 @@ short_tag_SOURCES = short_tag.c check_tag.c check_tag.h
 short_tag_LDADD = $(LIBTIFF)
 strip_rw_SOURCES = strip_rw.c strip.c strip.h test_arrays.c test_arrays.h
 strip_rw_LDADD = $(LIBTIFF)
+logluv_fractional_rows_SOURCES = logluv_fractional_rows.c
+logluv_fractional_rows_LDADD = $(LIBTIFF)
 rewrite_SOURCES = rewrite_tag.c
 rewrite_LDADD = $(LIBTIFF)
 read_from_user_buffer_SOURCES = read_from_user_buffer.c
 read_from_user_buffer_LDADD = $(LIBTIFF)
 raw_decode_SOURCES = raw_decode.c
 raw_decode_LDADD = $(LIBTIFF)
+test_tiff2pdf_jpeg_SOURCES = test_tiff2pdf_jpeg.c
+test_tiff2pdf_jpeg_LDADD = $(LIBTIFF)
 test_codec_change_write_SOURCES = test_codec_change_write.c
 test_codec_change_write_LDADD = $(LIBTIFF)
 test_jpeg12_SOURCES = test_jpeg12.c
@@ -327,12 +337,19 @@ test_webp_separate_LDADD = $(LIBTIFF)
 test_tiffmedian_samples_SOURCES = test_tiffmedian_samples.c
 test_tiffmedian_samples_LDADD = $(LIBTIFF)
 test_tiffmedian_samples_CPPFLAGS = $(AM_CPPFLAGS) -DTIFFMEDIAN_PATH=\"$(top_builddir)/tools/tiffmedian$(EXEEXT)\"
+test_jbig_decoded_size_SOURCES = test_jbig_decoded_size.c
+test_jbig_decoded_size_LDADD = $(LIBTIFF)
+test_tiffcp_multibyte_separate_SOURCES = test_tiffcp_multibyte_separate.c
+test_tiffcp_multibyte_separate_LDADD = $(LIBTIFF)
+test_tiffcp_multibyte_separate_CPPFLAGS = $(AM_CPPFLAGS) -DTIFFCP_PATH=\"$(top_builddir)/tools/tiffcp$(EXEEXT)\"
 custom_dir_SOURCES = custom_dir.c
 custom_dir_LDADD = $(LIBTIFF)
 thunder_decode_SOURCES = thunder_decode.c
 thunder_decode_LDADD = $(LIBTIFF)
 test_read_buffer_setup_SOURCES = test_read_buffer_setup.c
 test_read_buffer_setup_LDADD = $(LIBTIFF)
+test_postdecode_length_SOURCES = test_postdecode_length.c
+test_postdecode_length_LDADD = $(LIBTIFF)
 test_negative_size_args_SOURCES = test_negative_size_args.c
 test_negative_size_args_LDADD = $(LIBTIFF)
 
@@ -407,6 +424,8 @@ test_mixed_read_write_LDADD = $(LIBTIFF)
 
 test_sgilog_small_write_buffer_SOURCES = test_sgilog_small_write_buffer.c
 test_sgilog_small_write_buffer_LDADD = $(LIBTIFF)
+test_sgilog_datafmt_change_SOURCES = test_sgilog_datafmt_change.c
+test_sgilog_datafmt_change_LDADD = $(LIBTIFF)
 test_ifd_loop_detection_CFLAGS = -DSOURCE_DIR=\"@srcdir@\"
 test_ifd_loop_detection_SOURCES = test_ifd_loop_detection.c
 test_ifd_loop_detection_LDADD = $(LIBTIFF)
@@ -446,6 +465,12 @@ test_logluv_stale_tags_LDADD = $(LIBTIFF)
 
 test_fax3_padding_bits_SOURCES = test_fax3_padding_bits.c
 test_fax3_padding_bits_LDADD = $(LIBTIFF)
+
+test_ycbcr_tile_row_size_SOURCES = test_ycbcr_tile_row_size.c
+test_ycbcr_tile_row_size_LDADD = $(LIBTIFF)
+
+test_exif_custom_ifd_SOURCES = test_exif_custom_ifd.c
+test_exif_custom_ifd_LDADD = $(LIBTIFF)
 
 AM_CPPFLAGS = -I$(top_srcdir)/libtiff
 

@@ -8079,6 +8079,31 @@ static int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
         return (-1);
     }
 
+    /* This clause is taken from Tom Lane's tiffcp patch. The JPEG colour
+     * mode must be selected before the buffer sizes below are computed:
+     * with JPEGCOLORMODE_RGB the size functions report upsampled RGB
+     * sizes, which is what the reads deliver. */
+    if (input_compression == COMPRESSION_JPEG)
+    { /* Force conversion to RGB */
+        TIFFSetField(in, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
+    }
+    else
+    { /* Otherwise, can't handle subsampled input */
+        if (input_photometric == PHOTOMETRIC_YCBCR)
+        {
+            TIFFGetFieldDefaulted(in, TIFFTAG_YCBCRSUBSAMPLING,
+                                  &subsampling_horiz, &subsampling_vert);
+            if (subsampling_horiz != 1 || subsampling_vert != 1)
+            {
+                TIFFError("loadImage",
+                          "Can't copy/convert subsampled image with "
+                          "subsampling %" PRIu16 " horiz %" PRIu16 " vert",
+                          subsampling_horiz, subsampling_vert);
+                return (-1);
+            }
+        }
+    }
+
     if (TIFFIsTiled(in))
     {
         readunit = TILE;
@@ -8207,29 +8232,6 @@ static int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
                       stsize, nstrips, rowsperstrip, scanlinesize);
     }
 
-    if (input_compression == COMPRESSION_JPEG)
-    { /* Force conversion to RGB */
-        TIFFSetField(in, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB);
-    }
-    /* The clause up to the read statement is taken from Tom Lane's tiffcp patch
-     */
-    else
-    { /* Otherwise, can't handle subsampled input */
-        if (input_photometric == PHOTOMETRIC_YCBCR)
-        {
-            TIFFGetFieldDefaulted(in, TIFFTAG_YCBCRSUBSAMPLING,
-                                  &subsampling_horiz, &subsampling_vert);
-            if (subsampling_horiz != 1 || subsampling_vert != 1)
-            {
-                TIFFError("loadImage",
-                          "Can't copy/convert subsampled image with "
-                          "subsampling %" PRIu16 " horiz %" PRIu16 " vert",
-                          subsampling_horiz, subsampling_vert);
-                return (-1);
-            }
-        }
-    }
-
     read_buff = *read_ptr;
     /* +3 : add a few guard bytes since reverseSamples16bits() can read a bit
      * outside buffer */
@@ -8254,9 +8256,8 @@ static int loadImage(TIFF *in, struct image_data *image, struct dump_opts *dump,
         return (-1);
     }
 
-    read_buff[buffsize] = 0;
-    read_buff[buffsize + 1] = 0;
-    read_buff[buffsize + 2] = 0;
+    /* extractContigSamplesShifted8bits() ORs samples into this buffer. */
+    memset(read_buff, 0, (size_t)check_buffsize);
 
     *read_ptr = read_buff;
 

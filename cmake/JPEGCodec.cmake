@@ -80,6 +80,11 @@ if(NOT JPEG_FOUND)
 endif()
 
 option(jpeg "use libjpeg (required for JPEG compression)" ${JPEG_FOUND})
+if(jpeg AND NOT JPEG_FOUND)
+    message(FATAL_ERROR "JPEG support requested but libjpeg was not found; "
+        "set JPEG_ROOT or CMAKE_PREFIX_PATH to its installation prefix, "
+        "or configure with -Djpeg=OFF")
+endif()
 if (jpeg AND JPEG_FOUND)
     set(JPEG_SUPPORT TRUE)
 endif()
@@ -87,6 +92,11 @@ endif()
 # Old-jpeg
 set(OJPEG_SUPPORT FALSE)
 option(old-jpeg "support for Old JPEG compression (read-only)" ${JPEG_SUPPORT})
+if(old-jpeg AND NOT JPEG_SUPPORT)
+    message(FATAL_ERROR "Old JPEG support requested but it requires JPEG "
+        "support, which is not enabled; enable jpeg, or configure with "
+        "-Dold-jpeg=OFF")
+endif()
 if (old-jpeg AND JPEG_SUPPORT)
     set(OJPEG_SUPPORT TRUE)
 endif()
@@ -139,6 +149,11 @@ if (NOT HAVE_JPEGTURBO_DUAL_MODE_8_12)
         set(JPEG12_FOUND FALSE)
     endif()
     option(jpeg12 "enable libjpeg 8/12-bit dual mode (requires separate 12-bit libjpeg build)" ${JPEG12_FOUND})
+    if(jpeg12 AND NOT JPEG12_FOUND)
+        message(FATAL_ERROR "JPEG 8/12-bit dual mode requested but no "
+            "12-bit libjpeg was found; set JPEG12_INCLUDE_DIR and "
+            "JPEG12_LIBRARY, or configure with -Djpeg12=OFF")
+    endif()
     if (jpeg12 AND JPEG12_FOUND)
         set(JPEG_DUAL_MODE_8_12 TRUE)
         set(LIBJPEG_12_PATH "${JPEG12_INCLUDE_DIR}/jpeglib.h")

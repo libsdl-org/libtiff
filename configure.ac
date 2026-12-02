@@ -483,6 +483,10 @@ if test "x$enable_zlib" != "xno" ; then
 
 fi
 
+if test "x$enable_zlib" = "xyes" -a "$HAVE_ZLIB" != "yes" ; then
+  AC_MSG_ERROR([Zlib support requested but zlib was not found; use --with-zlib-include-dir and --with-zlib-lib-dir, or --disable-zlib])
+fi
+
 if test "$HAVE_ZLIB" = "yes" ; then
   AC_DEFINE(ZIP_SUPPORT,1,[Support Deflate compression])
   LIBS="-lz $LIBS"
@@ -539,7 +543,11 @@ fi
 if test "$HAVE_LIBDEFLATE" = "yes" -a "$HAVE_ZLIB" = "no" ; then
   AC_MSG_WARN([libdeflate available but zlib is not. libdeflate cannot be used])
   HAVE_LIBDEFLATE=no
-fi  
+fi
+
+if test "x$enable_libdeflate" = "xyes" -a "$HAVE_LIBDEFLATE" != "yes" ; then
+  AC_MSG_ERROR([libdeflate support requested but libdeflate was not found or zlib support is not available; use --with-libdeflate-include-dir and --with-libdeflate-lib-dir, enable zlib, or --disable-libdeflate])
+fi
 
 if test "$HAVE_LIBDEFLATE" = "yes" ; then
   AC_DEFINE(LIBDEFLATE_SUPPORT,1,[Support libdeflate enhanced compression])
@@ -567,6 +575,10 @@ if test "$HAVE_ZLIB" = "yes" -a "$HAVE_PIXARLOG" = "yes" ; then
 	    [Support Pixar log-format algorithm (requires Zlib)])
 else
   HAVE_PIXARLOG=no
+fi
+
+if test "x$enable_pixarlog" = "xyes" -a "$HAVE_PIXARLOG" != "yes" ; then
+  AC_MSG_ERROR([PixarLog support requested but it requires zlib support, which is not available; enable zlib or use --disable-pixarlog])
 fi
 
 AM_CONDITIONAL(HAVE_PIXARLOG, test "$HAVE_PIXARLOG" = 'yes')
@@ -617,6 +629,10 @@ if test "x$enable_jpeg" != "xno" ; then
 
 fi
 
+if test "x$enable_jpeg" = "xyes" -a "$HAVE_JPEG" != "yes" ; then
+  AC_MSG_ERROR([JPEG support requested but the IJG JPEG library was not found; use --with-jpeg-include-dir and --with-jpeg-lib-dir, or --disable-jpeg])
+fi
+
 if test "$HAVE_JPEG" = "yes" ; then
   AC_DEFINE(JPEG_SUPPORT,1,[Support JPEG compression (requires IJG JPEG library)])
   LIBS="-ljpeg $LIBS"
@@ -649,6 +665,10 @@ if test "$HAVE_JPEG" = "yes" -a "$HAVE_OJPEG" = "yes" ; then
 	    [Support Old JPEG compression (read-only)])
 else
   HAVE_OJPEG=no
+fi
+
+if test "x$enable_old_jpeg" = "xyes" -a "$HAVE_OJPEG" != "yes" ; then
+  AC_MSG_ERROR([Old JPEG support requested but it requires JPEG support, which is not available; enable jpeg or use --disable-old-jpeg])
 fi
 
 dnl ---------------------------------------------------------------------------
@@ -691,6 +711,10 @@ if test "x$enable_jbig" != "xno" ; then
     HAVE_JBIG=yes
   fi
 
+fi
+
+if test "x$enable_jbig" = "xyes" -a "$HAVE_JBIG" != "yes" ; then
+  AC_MSG_ERROR([JBIG support requested but the JBIG-KIT library was not found; use --with-jbig-include-dir and --with-jbig-lib-dir, or --disable-jbig])
 fi
 
 if test "$HAVE_JBIG" = "yes" ; then
@@ -755,6 +779,10 @@ if test "x$enable_lerc" != "xno" ; then
 
 fi
 
+if test "x$enable_lerc" = "xyes" -a "$HAVE_LERC" != "yes" ; then
+  AC_MSG_ERROR([LERC support requested but liblerc was not found; use --with-lerc-include-dir and --with-lerc-lib-dir, or --disable-lerc])
+fi
+
 if test "$HAVE_LERC" = "yes" ; then
   AC_DEFINE(LERC_SUPPORT,1,[Support lerc compression])
   LIBS="-l${lerc_lib_name} $LIBS"
@@ -813,6 +841,10 @@ if test "x$enable_lzma" != "xno" ; then
 
 fi
 
+if test "x$enable_lzma" = "xyes" -a "$HAVE_LZMA" != "yes" ; then
+  AC_MSG_ERROR([LZMA2 support requested but liblzma was not found; use --with-lzma-include-dir and --with-lzma-lib-dir, or --disable-lzma])
+fi
+
 if test "$HAVE_LZMA" = "yes" ; then
   AC_DEFINE(LZMA_SUPPORT,1,[Support LZMA2 compression])
   LIBS="-llzma $LIBS"
@@ -868,6 +900,10 @@ if test "x$enable_zstd" != "xno" ; then
 
 fi
 
+if test "x$enable_zstd" = "xyes" -a "$HAVE_ZSTD" != "yes" ; then
+  AC_MSG_ERROR([ZSTD support requested but libzstd was not found; use --with-zstd-include-dir and --with-zstd-lib-dir, or --disable-zstd])
+fi
+
 if test "$HAVE_ZSTD" = "yes" ; then
   AC_DEFINE(ZSTD_SUPPORT,1,[Support zstd compression])
   LIBS="-lzstd $LIBS"
@@ -921,6 +957,10 @@ if test "x$enable_webp" != "xno" ; then
     HAVE_WEBP=yes
   fi
 
+fi
+
+if test "x$enable_webp" = "xyes" -a "$HAVE_WEBP" != "yes" ; then
+  AC_MSG_ERROR([WEBP support requested but libwebp was not found; use --with-webp-include-dir and --with-webp-lib-dir, or --disable-webp])
 fi
 
 if test "$HAVE_WEBP" = "yes" ; then
@@ -1018,6 +1058,10 @@ if test "x$enable_opengl" != "xno" ; then
       -a "$no_glu" != "yes" -a "$no_glut" != "yes" ; then
     HAVE_OPENGL=yes
   fi
+fi
+
+if test "x$enable_opengl" = "xyes" -a "$HAVE_OPENGL" != "yes" ; then
+  AC_MSG_ERROR([OpenGL support requested but OpenGL, GLU or GLUT was not found (required by tiffgt); use --disable-opengl to disable it])
 fi
 
 AM_CONDITIONAL(HAVE_OPENGL, test "$HAVE_OPENGL" = "yes")
@@ -1197,9 +1241,9 @@ AM_CONDITIONAL([SPHINX], [test "$BUILD_SPHINX" = yes -a "$SPHINX_BUILD" != no -a
 
 if test "x$PYTHON_BIN" != "x"; then
   AC_MSG_CHECKING([generated manual pages])
-  TIFF_MAN1_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc" man | grep "\.1$"))
-  TIFF_MAN3_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc" man | grep "\.3tiff$"))
-  TIFF_MAN_RULES=$("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc" man | sed -e 's;$;: all-local;')
+  TIFF_MAN1_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc/sphinx" man | grep "\.1$"))
+  TIFF_MAN3_GEN=$(echo $("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc/sphinx" man | grep "\.3tiff$"))
+  TIFF_MAN_RULES=$("$PYTHON_BIN" "${srcdir}/cmake/list-manpages.py" "${srcdir}/doc/sphinx" man | sed -e 's;$;: all-local;')
   AC_SUBST([TIFF_MAN1_GEN])
   AC_SUBST([TIFF_MAN3_GEN])
   AC_SUBST([TIFF_MAN_RULES])
@@ -1207,10 +1251,10 @@ if test "x$PYTHON_BIN" != "x"; then
   AC_MSG_RESULT([done])
 fi
 
-if test -d "${srcdir}/doc/man-prebuilt"; then
+if test -d "${srcdir}/doc/sphinx/man-prebuilt"; then
   AC_MSG_CHECKING([prebuilt manual pages])
-  TIFF_MAN1_PREBUILT=$(echo $(cd "${srcdir}/doc" && ls -1 man-prebuilt/*.1))
-  TIFF_MAN3_PREBUILT=$(echo $(cd "${srcdir}/doc" && ls -1 man-prebuilt/*.3tiff))
+  TIFF_MAN1_PREBUILT=$(echo $(cd "${srcdir}/doc/sphinx" && ls -1 man-prebuilt/*.1))
+  TIFF_MAN3_PREBUILT=$(echo $(cd "${srcdir}/doc/sphinx" && ls -1 man-prebuilt/*.3tiff))
   AC_SUBST([TIFF_MAN1_PREBUILT])
   AC_SUBST([TIFF_MAN3_PREBUILT])
   AC_MSG_RESULT([done])
@@ -1238,6 +1282,7 @@ AC_CONFIG_FILES([Makefile \
 		 contrib/tags/Makefile \
 		 contrib/win_dib/Makefile \
 		 doc/Makefile \
+		 doc/sphinx/Makefile \
 		 libtiff-4.pc \
 		 libtiff/Makefile \
 		 libtiff/tiffvers.h \

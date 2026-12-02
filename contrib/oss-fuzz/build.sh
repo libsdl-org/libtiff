@@ -93,8 +93,16 @@ zip -j tif.zip \
     "$SRC/libtiff/test/images/logluv-3c-16b.tiff" \
     "$SRC/libtiff/test/images/test_float64_predictor2_le_lzw.tif" \
     "$SRC/libtiff/test/images/test_float64_predictor2_be_lzw.tif" \
-    "$SRC/libtiff/test/images/test_two_ifds.tif"
-cp tif.zip "$OUT/tiff_read_rgba_fuzzer_seed_corpus.zip"
-cp "$SRC/tiff.dict" "$OUT/tiff_read_rgba_fuzzer.dict"
-cp tif.zip "$OUT/tiff_decode_fuzzer_seed_corpus.zip"
-cp "$SRC/tiff.dict" "$OUT/tiff_decode_fuzzer.dict"
+    "$SRC/libtiff/test/images/test_two_ifds.tif" \
+    "$SRC/libtiff/test/images/custom_dir_EXIF_GPS.tiff" \
+    "$SRC/libtiff/test/images/tiff_with_subifd_chain.tif" \
+    "$SRC/libtiff/test/images/test_ifd_loop_subifd.tif"
+
+# Every harness that takes whole-TIFF input shares the seed corpus and
+# dictionary.  (write_fuzzer and tiff_packbits_fuzzer take raw non-TIFF
+# data, so they are deliberately not seeded from it.)
+for name in tiff_read_rgba_fuzzer tiff_decode_fuzzer tiff_read_strips_fuzzer \
+    tiff_custom_io_fuzzer tiff_directory_fuzzer tiff_read_exif_fuzzer; do
+    cp tif.zip "$OUT/${name}_seed_corpus.zip"
+    cp "$SRC/libtiff/contrib/oss-fuzz/tiff.dict" "$OUT/$name.dict"
+done

@@ -128,7 +128,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
     int ret = 0;
     if (raster != NULL)
     {
-        TIFFReadRGBAImage(tif, w, h, raster, 0);
+        /* The requested orientation is picked from the input so that the
+         * flip/rotate/transpose paths of all eight EXIF orientations are
+         * reachable, not only the ORIENTATION_BOTLEFT default.  The open
+         * above succeeded, so Size is at least the TIFF header size. */
+        int req_orientation = 1 + (Data[Size - 1] % 8);
+        TIFFReadRGBAImageOriented(tif, w, h, raster, req_orientation, 0);
 
         if (!TIFFIsTiled(tif))
         {

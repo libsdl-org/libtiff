@@ -1720,12 +1720,27 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
     tsize_t scanlinesize = TIFFScanlineSize(in);
     tsize_t rowstride;
     tdata_t scanline;
+    uint16_t bps = 0, bytes_per_sample;
     if (!scanlinesize)
         return 0;
     rowstride =
         _TIFFMultiplySSize(in, scanlinesize, spp, "separate row stride");
     if (rowstride == 0)
         return 0;
+
+    /* Interleaving samples requires whole bytes per sample. With a single
+     * sample per pixel the separate and contiguous layouts are identical,
+     * so rows are copied whole and any bit depth is accepted. */
+    (void)TIFFGetField(in, TIFFTAG_BITSPERSAMPLE, &bps);
+    if (bps == 0 || spp == 0 || (spp > 1 && (bps % 8) != 0))
+    {
+        TIFFError(TIFFFileName(in),
+                  "Error, cannot handle BitsPerSample=%" PRIu16 " with %" PRIu16
+                  " samples/pixel in %s",
+                  bps, spp, "readSeparateStripsIntoBuffer");
+        return 0;
+    }
+    bytes_per_sample = bps / 8;
 
     scanline = limitMalloc(scanlinesize);
     if (!scanline)
@@ -1742,7 +1757,7 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
             /* merge channels */
             for (s = 0; s < spp; s++)
             {
-                uint8_t *bp = bufp + s;
+                uint8_t *bp = bufp + (tmsize_t)s * bytes_per_sample;
                 tsize_t n = scanlinesize;
                 uint8_t *sbuf = (uint8_t *)scanline;
 
@@ -1753,8 +1768,18 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
                     status = 0;
                     goto done;
                 }
-                while (n-- > 0)
-                    *bp = *sbuf++, bp += spp;
+                if (spp == 1)
+                {
+                    _TIFFmemcpy(bp, sbuf, scanlinesize);
+                    continue;
+                }
+                while (n >= (tsize_t)bytes_per_sample)
+                {
+                    _TIFFmemcpy(bp, sbuf, bytes_per_sample);
+                    bp += (tmsize_t)spp * bytes_per_sample;
+                    sbuf += bytes_per_sample;
+                    n -= bytes_per_sample;
+                }
             }
             bufp += rowstride;
         }
@@ -2102,6 +2127,8 @@ DECLAREwriteFunc(writeBufferToSeparateStrips)
     }
     bytes_per_sample = bps / 8;
     rowsize64 = _TIFFMultiply64(out, imagewidth, spp, "separate row stride");
+    rowsize64 = _TIFFMultiply64(out, rowsize64, bytes_per_sample,
+                                "separate row stride");
     if (rowsize64 == 0 && imagewidth != 0 && spp != 0)
     {
         _TIFFfree(obuf);
@@ -2136,8 +2163,9 @@ DECLAREwriteFunc(writeBufferToSeparateStrips)
                     _TIFFfree(obuf);
                     return 0;
                 }
-                in_offset =
-                    _TIFFAddSSize(out, row_offset, s, "input buffer offset");
+                in_offset = _TIFFAddSSize(out, row_offset,
+                                          (tmsize_t)s * bytes_per_sample,
+                                          "input buffer offset");
                 if (in_offset == 0 && (row_offset != 0 || s != 0))
                 {
                     _TIFFfree(obuf);
@@ -2303,8 +2331,10 @@ DECLAREwriteFunc(writeBufferToSeparateTiles)
             {
                 uint64_t col_offset64 =
                     _TIFFMultiply64(out, colb, spp, "input buffer offset");
-                uint64_t input_offset64 =
-                    _TIFFAdd64(out, col_offset64, s, "input buffer offset");
+                uint64_t sample_offset64 =
+                    _TIFFMultiply64(out, s, bytes_per_sample, "sample offset");
+                uint64_t input_offset64 = _TIFFAdd64(
+                    out, col_offset64, sample_offset64, "input buffer offset");
                 tmsize_t input_offset = _TIFFCastUInt64ToSSize(
                     out, input_offset64, "input buffer offset");
                 if ((col_offset64 == 0 && colb != 0 && spp != 0) ||
