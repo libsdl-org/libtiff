@@ -60,6 +60,7 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
     int decodeStatus = 0;
     unsigned char *pImage = NULL;
     unsigned long decodedSizeUL;
+    uint64_t decodedSize64;
     tmsize_t decodedSize;
     (void)s;
 
@@ -110,10 +111,13 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
      * tmsize_t. Down-casting the decoded size to tmsize_t for the bounds
      * compare turns oversize values negative, which bypasses the compare and
      * lets the copy/zeroing below write out of bounds. Compare in the
-     * unsigned domain first and only then narrow to tmsize_t.
+     * unsigned domain first and only then narrow to tmsize_t. The compare
+     * uses a uint64_t local rather than casts so that it is not a
+     * constant-range compare on LLP64, where unsigned long is 32 bits.
      */
     decodedSizeUL = jbg_dec_getsize(&decoder);
-    if ((uint64_t)decodedSizeUL > (uint64_t)TIFF_TMSIZE_T_MAX)
+    decodedSize64 = decodedSizeUL;
+    if (decodedSize64 > (uint64_t)TIFF_TMSIZE_T_MAX)
     {
         TIFFErrorExtR(tif, "JBIG",
                       "Decoded %lu bytes, which exceeds the maximum supported "
