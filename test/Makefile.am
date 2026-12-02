@@ -39,6 +39,7 @@ EXTRA_DIST = \
 	$(IMAGES_EXTRA_DIST) \
 	CMakeLists.txt \
 	common.sh \
+	Tiff2PdfJpegPassthroughTest.cmake \
 	TiffSplitTest.cmake \
 	TiffTestCommon.cmake \
 	TiffTest.cmake \
@@ -56,6 +57,7 @@ XFAIL_TESTS =
 CLEANFILES = test_packbits.tif o-*
 
 JPEG_DEPENDENT_TESTSCRIPTS=\
+	tiff2pdf-jpeg-passthrough.sh \
 	tiff2rgba-quad-tile.jpg.sh \
 	tiff2rgba-ojpeg_zackthecat_subsamp22_single_strip.sh \
 	tiff2rgba-ojpeg_chewey_subsamp21_multi_strip.sh \
@@ -72,7 +74,7 @@ endif
 
 if HAVE_JPEG
 if TIFF_TOOLS
-JPEG_DEPENDENT_CHECK_PROG=raw_decode
+JPEG_DEPENDENT_CHECK_PROG=raw_decode test_tiff2pdf_jpeg
 JPEG_DEPENDENT_TESTSCRIPTS_TO_RUN=$(JPEG_DEPENDENT_TESTSCRIPTS)
 endif
 else
@@ -312,6 +314,8 @@ read_from_user_buffer_SOURCES = read_from_user_buffer.c
 read_from_user_buffer_LDADD = $(LIBTIFF)
 raw_decode_SOURCES = raw_decode.c
 raw_decode_LDADD = $(LIBTIFF)
+test_tiff2pdf_jpeg_SOURCES = test_tiff2pdf_jpeg.c
+test_tiff2pdf_jpeg_LDADD = $(LIBTIFF)
 test_codec_change_write_SOURCES = test_codec_change_write.c
 test_codec_change_write_LDADD = $(LIBTIFF)
 test_jpeg12_write_SOURCES = test_jpeg12_write.c
