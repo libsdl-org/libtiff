@@ -48,30 +48,31 @@ if(coverage)
 
   find_program(GCOVR_EXECUTABLE gcovr)
   if(GCOVR_EXECUTABLE)
-    set(GCOVR_COMMAND "${GCOVR_EXECUTABLE}")
+    add_custom_target(coverage
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/coverage"
+      COMMAND "${GCOVR_EXECUTABLE}"
+              --root "${CMAKE_SOURCE_DIR}"
+              ${GCOVR_GCOV_ARGS}
+              --filter "${CMAKE_SOURCE_DIR}/libtiff/"
+              # tif_jpeg.c is compiled twice (8/12-bit) with differing lines
+              --merge-mode-functions merge-use-line-min
+              # search the build tree (not --root) for .gcda/.gcno files; this
+              # must precede --txt, which would otherwise take it as its output
+              "${CMAKE_BINARY_DIR}"
+              --html-details "coverage/index.html"
+              --cobertura "coverage/cobertura.xml"
+              --txt
+      WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+      COMMENT "Generating code coverage report in ${CMAKE_BINARY_DIR}/coverage"
+      VERBATIM)
   else()
-    # Defer the failure to when the target is built.
-    set(GCOVR_COMMAND ${CMAKE_COMMAND} -E echo
-      "FATAL: gcovr not found: install it (e.g. 'pip install gcovr') and reconfigure" &&
-      ${CMAKE_COMMAND} -E false)
+    # Defer the failure to when the target is built: report the problem,
+    # then fail with a separate command.
+    add_custom_target(coverage
+      COMMAND ${CMAKE_COMMAND} -E echo
+              "FATAL: gcovr not found: install it (e.g. 'pip install gcovr') and reconfigure"
+      COMMAND ${CMAKE_COMMAND} -E false
+      VERBATIM)
     message(STATUS "gcovr not found; the 'coverage' target will fail until it is installed")
   endif()
-
-  add_custom_target(coverage
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/coverage"
-    COMMAND ${GCOVR_COMMAND}
-            --root "${CMAKE_SOURCE_DIR}"
-            ${GCOVR_GCOV_ARGS}
-            --filter "${CMAKE_SOURCE_DIR}/libtiff/"
-            # tif_jpeg.c is compiled twice (8/12-bit) with differing lines
-            --merge-mode-functions merge-use-line-min
-            # search the build tree (not --root) for .gcda/.gcno files; this
-            # must precede --txt, which would otherwise take it as its output
-            "${CMAKE_BINARY_DIR}"
-            --html-details "coverage/index.html"
-            --cobertura "coverage/cobertura.xml"
-            --txt
-    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-    COMMENT "Generating code coverage report in ${CMAKE_BINARY_DIR}/coverage"
-    VERBATIM)
 endif()
