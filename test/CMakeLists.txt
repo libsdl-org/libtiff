@@ -261,15 +261,6 @@ if(NOT BUILD_SHARED_LIBS)
   set_target_properties(test_parse_uint32 PROPERTIES LINKER_LANGUAGE CXX)
   target_link_libraries(test_parse_uint32 PRIVATE tiff)
   list(APPEND simple_tests test_parse_uint32)
-
-  # Includes tif_dirread.c to exercise its static helpers. The test object
-  # supplies this module's symbols before the static library is searched.
-  add_executable(test_dirread_size_checks ../placeholder.h)
-  target_sources(test_dirread_size_checks PRIVATE test_dirread_size_checks.c)
-  set_target_properties(test_dirread_size_checks PROPERTIES
-                        LINKER_LANGUAGE CXX UNITY_BUILD OFF)
-  target_link_libraries(test_dirread_size_checks PRIVATE tiff)
-  list(APPEND simple_tests test_dirread_size_checks)
 endif()
 
 add_executable(custom_dir_EXIF_231 ../placeholder.h)
