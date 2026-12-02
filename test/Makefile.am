@@ -185,10 +185,7 @@ BASE_TESTSCRIPTS = \
 	tiffcrop-R90-palette-1c-8b.sh \
 	tiffcrop-R90-rgb-3c-16b.sh \
 	tiffcrop-R90-rgb-3c-8b.sh \
-	tiffcrop-tiled-bilevel.sh \
-	tiff2bw-palette-1c-8b.sh \
-	tiff2bw-quad-lzw-compat.sh \
-	tiff2bw-rgb-3c-8b.sh
+	tiffcrop-tiled-bilevel.sh
 
 TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
 	$(JPEG_DEPENDENT_TESTSCRIPTS)
@@ -455,26 +452,6 @@ memcheck:
 ptrcheck:
 	$(MAKE) MEMCHECK='valgrind --tool=exp-ptrcheck --quiet $(VALGRIND_EXTRA_OPTS)' check
 
-# tiff2bw is pretty lame so currently only the generated scripts
-# tiff2bw-palette-1c-8b.sh, tiff2bw-quad-lzw-compat.sh, and
-# tiff2bw-rgb-3c-8b.sh pass tests.
-generate-tiff2bw-tests:
-	for file in $(TIFFIMAGES) ; \
-	do \
-	base=`basename $$file .tiff` ; \
-	testscript=$(srcdir)/tiff2bw-$$base.sh ; \
-	( \
-	  echo "#!/bin/sh" ; \
-	  echo "# Generated file, master is Makefile.am" ; \
-	  echo ". \$${srcdir:-.}/common.sh" ; \
-	  echo "infile=\"\$$srcdir/$$file\"" ; \
-	  echo "outfile=\"o-tiff2bw-$$base.tiff\"" ; \
-	  echo "f_test_convert \"\$$TIFF2BW\" \$$infile \$$outfile" ; \
-	  echo "f_tiffinfo_validate \$$outfile" ; \
-	) > $$testscript ; \
-	chmod +x $$testscript ; \
-	done
-
 # Test rotations
 generate-tiffcrop-R90-tests:
 	for file in $(TIFFIMAGES) ; \
@@ -554,5 +531,4 @@ generate-tiffcrop-tests: \
 	generate-tiffcrop-extractz14-tests
 
 generate-tests: \
-	generate-tiff2bw-tests \
 	generate-tiffcrop-tests

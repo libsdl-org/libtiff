@@ -22,13 +22,6 @@
 # LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
 # OF THIS SOFTWARE.
 
-# Images for tiff2bw (8-bit RGB only)
-set(RGBIMAGES
-    images/palette-1c-8b.tiff
-    images/rgb-3c-8b.tiff
-    images/quad-lzw-compat.tiff
-)
-
 # This list should contain all of the TIFF files in the 'images'
 # subdirectory which are intended to be used as input images for
 # tests.  All of these files should use the extension ".tiff".
@@ -793,9 +786,6 @@ if(tiff-tools)
   add_stdout_test(tiff2ps "ps-2" "-a -p -2" "images/miniswhite-1c-1b.tiff" TRUE)
   add_stdout_test(tiff2ps "ps-3" "-a -p -3" "images/miniswhite-1c-1b.tiff" TRUE)
   add_stdout_test(tiff2ps "eps-1" "-e -1" "images/miniswhite-1c-1b.tiff" TRUE)
-
-  # BW
-  add_convert_tests(tiff2bw default      ""                         RGBIMAGES TRUE)
 
   # Test rotations
   add_convert_tests(tiffcrop  R90        "-R90"                     TIFFIMAGES TRUE)
