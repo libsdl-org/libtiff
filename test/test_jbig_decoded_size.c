@@ -158,6 +158,7 @@ int main(void)
     {
         fprintf(stderr, "FAIL: control decode returned %lld\n",
                 (long long)control);
+        remove(TEST_FILE);
         return 1;
     }
 
@@ -170,6 +171,7 @@ int main(void)
     {
         fprintf(stderr, "jbg_dec_getsize() interposition unavailable with "
                         "this linkage; size gate not exercised: skipped\n");
+        remove(TEST_FILE);
         return 77;
     }
 
@@ -184,10 +186,13 @@ int main(void)
         fprintf(stderr,
                 "FAIL: oversize decoded size accepted (returned %lld)\n",
                 (long long)trigger);
+        remove(TEST_FILE);
         return 1;
     }
 
     printf("PASS: oversize decoded size rejected (%lld bytes requested)\n",
            (long long)trigger);
+    /* make distcheck fails on files left in the build directory */
+    remove(TEST_FILE);
     return 0;
 }
