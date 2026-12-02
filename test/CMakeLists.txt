@@ -475,6 +475,15 @@ if(tiff-tools)
                              PRIVATE TIFFMEDIAN_PATH="$<TARGET_FILE:tiffmedian>")
   add_dependencies(test_tiffmedian_samples tiffmedian)
   list(APPEND simple_tests test_tiffmedian_samples)
+
+  add_executable(test_tiffcp_exif ../placeholder.h)
+  target_sources(test_tiffcp_exif PRIVATE test_tiffcp_exif.c)
+  set_target_properties(test_tiffcp_exif PROPERTIES LINKER_LANGUAGE CXX)
+  target_link_libraries(test_tiffcp_exif PRIVATE tiff tiff_port)
+  target_compile_definitions(test_tiffcp_exif
+                             PRIVATE TIFFCP_PATH="$<TARGET_FILE:tiffcp>")
+  add_dependencies(test_tiffcp_exif tiffcp)
+  list(APPEND simple_tests test_tiffcp_exif)
 endif()
 
 add_executable(test_RGBAImageYCbCrOffsets ../placeholder.h)
