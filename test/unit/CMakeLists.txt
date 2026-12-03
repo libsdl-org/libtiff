@@ -206,6 +206,10 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_tiff2pdf PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2pdf>")
   add_dependencies(unit_tool_tiff2pdf tiff2pdf tiffcp)
+  tiff_public_test(tool_ppm2tiff)
+  target_compile_definitions(unit_tool_ppm2tiff PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:ppm2tiff>")
+  add_dependencies(unit_tool_ppm2tiff ppm2tiff)
 endif()
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.

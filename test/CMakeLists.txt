@@ -752,14 +752,6 @@ if(JBIG_SUPPORT)
     SKIP_REGULAR_EXPRESSION "size gate not exercised: skipped")
 endif()
 
-if(tiff-tools)
-  # PPM
-  add_convert_test(ppm2tiff miniswhite "" "images/miniswhite-1c-1b.pbm" TRUE)
-  add_convert_test(ppm2tiff minisblack "" "images/minisblack-1c-8b.pgm" TRUE)
-  add_convert_test(ppm2tiff rgb        "" "images/rgb-3c-16b.ppm"       TRUE)
-  add_convert_test(ppm2tiff rgb        "" "images/rgb-3c-8b.ppm"        TRUE)
-
-endif()
 
 if(TIFF_BUILD_UNITTESTS)
   add_subdirectory(unit)

@@ -132,9 +132,6 @@ endif
 
 # Test scripts to execute
 BASE_TESTSCRIPTS = \
-	ppm2tiff_pbm.sh \
-	ppm2tiff_pgm.sh \
-	ppm2tiff_ppm.sh \
 	fax2tiff.sh
 
 TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
