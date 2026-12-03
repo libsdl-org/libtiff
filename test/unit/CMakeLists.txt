@@ -214,6 +214,10 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_fax2tiff PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:fax2tiff>")
   add_dependencies(unit_tool_fax2tiff fax2tiff)
+  tiff_public_test(tool_tiffmedian)
+  target_compile_definitions(unit_tool_tiffmedian PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffmedian>")
+  add_dependencies(unit_tool_tiffmedian tiffmedian)
 endif()
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.

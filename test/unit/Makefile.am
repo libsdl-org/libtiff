@@ -63,7 +63,7 @@ if TIFF_TOOLS
 check_PROGRAMS += unit_tool_tiffcp unit_tool_tiffdump unit_tool_tiffinfo \
 	unit_tool_tiffsplit unit_tool_tiff2rgba unit_tool_tiff2bw \
 	unit_tool_tiffcrop unit_tool_tiff2ps unit_tool_tiff2pdf \
-	unit_tool_ppm2tiff unit_tool_fax2tiff
+	unit_tool_ppm2tiff unit_tool_fax2tiff unit_tool_tiffmedian
 endif
 
 unit_sanity_SOURCES = test_sanity.cpp
@@ -338,6 +338,12 @@ unit_tool_fax2tiff_SOURCES = test_tool_fax2tiff.cpp tool_runner.h
 unit_tool_fax2tiff_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
 unit_tool_fax2tiff_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_tool_tiffmedian_SOURCES = test_tool_tiffmedian.cpp tool_runner.h
+unit_tool_tiffmedian_CPPFLAGS = $(AM_CPPFLAGS) \
+	-DTIFFTEST_TOOLS_DIR='"$(abs_top_builddir)/tools"'
+unit_tool_tiffmedian_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 # Check that every symbol in the linker map has a pin in
