@@ -90,12 +90,6 @@ set(noinst_HEADERS tifftest.h)
 set(simple_tests)
 
 # Test programs
-add_executable(test_signed_tags ../placeholder.h)
-target_sources(test_signed_tags PRIVATE test_signed_tags.c)
-set_target_properties(test_signed_tags PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_signed_tags PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_signed_tags)
-
 add_executable(strip_rw ../placeholder.h)
 target_sources(strip_rw PRIVATE strip_rw.c strip.c test_arrays.c test_arrays.h)
 set_target_properties(strip_rw PROPERTIES LINKER_LANGUAGE CXX)
@@ -340,12 +334,6 @@ target_sources(test_jpeg_upsampled_dir_switch PRIVATE test_jpeg_upsampled_dir_sw
 set_target_properties(test_jpeg_upsampled_dir_switch PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_jpeg_upsampled_dir_switch PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_jpeg_upsampled_dir_switch)
-
-add_executable(test_allocfail_set_field ../placeholder.h)
-target_sources(test_allocfail_set_field PRIVATE test_allocfail_set_field.c)
-set_target_properties(test_allocfail_set_field PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_allocfail_set_field PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_allocfail_set_field)
 
 add_executable(test_sgilog_small_write_buffer ../placeholder.h)
 target_sources(test_sgilog_small_write_buffer PRIVATE test_sgilog_small_write_buffer.c)

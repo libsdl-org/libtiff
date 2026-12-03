@@ -14,8 +14,10 @@
  */
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -328,6 +330,122 @@ TEST(Memory, MallocBufferIsValidStripDestination)
     ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf.get(), size), size);
     EXPECT_EQ(_TIFFmemcmp(buf.get(), pixels.data(), size), 0);
     EXPECT_TRUE(cap.errors().empty());
+}
+
+/* ===================================================================== */
+/* ported from test/test_allocfail_set_field.c                           */
+/*                                                                       */
+/* Read a directory, and set a tag, under every cumulated memory limit   */
+/* up to the one at which it succeeds.  When the value of a tag cannot   */
+/* be allocated, the tag must not be reported as set with a NULL value.  */
+/* ===================================================================== */
+
+/* Write the test file: a 4x1 image with a 999-byte ImageDescription and
+ * an InkSet tag. */
+void writeAllocFailFile(MemoryTiff &mem, const std::string &description)
+{
+    ErrorCapture cap;
+    uint8_t row[4] = {0, 1, 2, 3};
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, 4), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(
+        TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+        1);
+    ASSERT_EQ(
+        TIFFSetField(tif.get(), TIFFTAG_IMAGEDESCRIPTION, description.c_str()),
+        1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_INKSET, INKSET_CMYK), 1);
+    ASSERT_EQ(TIFFWriteScanline(tif.get(), row, 0, 0), 1);
+}
+
+/* Far above the limit at which the directory is first read in full (under
+ * 5000 bytes on a 64-bit build), so that a regression that stops it from
+ * ever being read fails instead of looping forever. */
+constexpr tmsize_t kAllocFailMaxLimit = 100000;
+
+TEST(Memory, CumulatedAllocLimitNeverLeavesNullTagValue)
+{
+    const std::string description(999, 'x');
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeAllocFailFile(mem, description));
+
+    /* Open under every cumulated limit until the directory is read in
+     * full.  Whenever ImageDescription reports as set, its value must not
+     * be NULL. */
+    for (tmsize_t limit = 1;; limit++)
+    {
+        ASSERT_LE(limit, kAllocFailMaxLimit)
+            << "directory still not read in full";
+        ErrorCapture cap;
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(cap.options(), limit);
+        TiffPtr tif = adopt(mem.open("r", cap.options()));
+        if (!tif)
+            continue;
+        int loaded = 0;
+        const char *desc = nullptr;
+        uint16_t inkset = 0;
+        if (TIFFGetField(tif.get(), TIFFTAG_IMAGEDESCRIPTION, &desc))
+        {
+            ASSERT_NE(desc, nullptr)
+                << "limit " << limit << ": ImageDescription set to NULL";
+            loaded++;
+        }
+        if (TIFFGetField(tif.get(), TIFFTAG_INKSET, &inkset))
+            loaded++;
+        if (loaded == 2)
+            break;
+    }
+}
+
+TEST(Memory, FailedSetFieldDoesNotInstallTag)
+{
+    std::string description(999, 'x');
+    MemoryTiff mem;
+
+    /* TIFFPrintDirectory() needs memory for the InkSet value; its sink is
+     * never read.  tmpfile() may legitimately fail (e.g. without the
+     * permission to create files), in which case the print is skipped, as
+     * in the original program. */
+    FILE *sink = std::tmpfile();
+
+    /* Set a description of every length with little memory left: once the
+     * description no longer fits, a subsequently failing TIFFSetField()
+     * must not leave the tag reported as set. */
+    bool descriptionRejected = false;
+    for (size_t len = 0; len < description.size() && !descriptionRejected;
+         len++)
+    {
+        ErrorCapture cap;
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(
+            cap.options(), (tmsize_t)(2 * (description.size() + 1)));
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        const std::string prefix = description.substr(0, len);
+        if (!TIFFSetField(tif.get(), TIFFTAG_IMAGEDESCRIPTION, prefix.c_str()))
+        {
+            descriptionRejected = true;
+        }
+        else if (!TIFFSetField(tif.get(), TIFFTAG_INKSET, INKSET_CMYK))
+        {
+            /* TIFFGetField() dereferences the stored value. */
+            uint16_t inkset = 0;
+            ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_INKSET, &inkset), 0)
+                << "InkSet set after a failed TIFFSetField()";
+        }
+        else if (sink)
+        {
+            TIFFPrintDirectory(tif.get(), sink, 0);
+        }
+    }
+    EXPECT_TRUE(descriptionRejected)
+        << "the description fitted under the limit at every length";
+
+    if (sink)
+        fclose(sink);
 }
 
 } // namespace
