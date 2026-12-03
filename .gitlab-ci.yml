@@ -248,8 +248,10 @@ macos26-debug:
 # The Windows runners are the slowest and have the least capacity, so they
 # determine the overall pipeline duration.  To reduce the load:
 #
-# - Windows jobs depend only on basic-build (via needs) so they start as
-#   soon as possible, rather than waiting for the compat stage.
+# - Windows jobs depend only on basic-build and clang-format-check (via
+#   needs) so they start as soon as possible, rather than waiting for the
+#   compat stage, but do not use the Windows runners for a revision that
+#   fails to build or is incorrectly formatted.
 # - Only the Release configuration runs automatically for merge requests
 #   and branches.  Historically, nearly every configuration-specific
 #   Windows failure was Release-only (optimizer-dependent warnings such as
@@ -259,7 +261,7 @@ macos26-debug:
 
 .windows-common:
   stage: build
-  needs: [basic-build]
+  needs: [basic-build, clang-format-check]
 
 .windows-release-rules:
   rules:
