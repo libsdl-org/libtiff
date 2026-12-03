@@ -40,6 +40,7 @@ libtifftestsupport_la_CPPFLAGS = $(AM_CPPFLAGS) \
 	-DTIFFTEST_REFS_DIR='"$(abs_top_srcdir)/test/refs"'
 
 check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_dirread_internals unit_dirread \
+	unit_field_roundtrip \
 	unit_public_sanity unit_raw_tiff unit_api_signatures unit_open unit_open_options unit_error \
 	unit_get_set_field unit_field_info unit_custom_tags unit_query unit_size \
 	unit_scanline_io unit_strip_io unit_tile_io unit_directory \
@@ -92,6 +93,10 @@ unit_dirread_internals_LDADD = libtifftestsupport.la \
 
 unit_dirread_SOURCES = test_dirread.cpp
 unit_dirread_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
+
+unit_field_roundtrip_SOURCES = test_field_roundtrip.cpp
+unit_field_roundtrip_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 # Black-box tests of the public API link the regular (shared) library.

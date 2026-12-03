@@ -106,13 +106,13 @@ PIXARLOG_DEPENDENT_CHECK_PROG=
 endif
 
 if BUILD_STATIC
-STATIC_CHECK_PROGS=rational_precision2double test_write_read_tags test_overflow_ext test_hash_set test_parse_uint32
+STATIC_CHECK_PROGS=test_overflow_ext test_hash_set test_parse_uint32
 endif
 
 # Executable programs which need to be built in order to support tests
 if TIFF_TESTS
 check_PROGRAMS = \
-	read_from_user_buffer strip_rw rewrite custom_dir custom_dir_EXIF_231 test_user_buffer_decode_failure test_read_buffer_setup test_postdecode_length \
+	read_from_user_buffer strip_rw rewrite custom_dir test_user_buffer_decode_failure test_read_buffer_setup test_postdecode_length \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
 	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_ycbcr_rgba_strip_read_size test_tile_index_overflow test_exif_custom_ifd test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_sgilog_datafmt_change test_write_buffer_size test_dirwrite_asserts test_mixed_read_write logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop test_jpeg_separate_short_scanline test_ojpeg_short_scanlines $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
@@ -220,13 +220,6 @@ test_hash_set_SOURCES = test_hash_set.c
 test_hash_set_LDADD = $(LIBTIFF)
 test_hash_set_LDFLAGS = -static
 
-rational_precision2double_SOURCES = rational_precision2double.c
-rational_precision2double_LDADD = $(LIBTIFF)
-rational_precision2double_LDFLAGS = -static
-
-test_write_read_tags_SOURCES = test_write_read_tags.c
-test_write_read_tags_LDADD = $(LIBTIFF)
-test_write_read_tags_LDFLAGS = -static
 
 test_overflow_ext_SOURCES = test_overflow_ext.c
 test_overflow_ext_LDADD = $(LIBTIFF)
@@ -236,8 +229,6 @@ test_parse_uint32_LDADD = $(LIBTIFF)
 test_parse_uint32_LDFLAGS = -static
 endif
 
-custom_dir_EXIF_231_SOURCES = custom_dir_EXIF_231.c
-custom_dir_EXIF_231_LDADD = $(LIBTIFF)
 test_dirwrite_asserts_SOURCES = test_dirwrite_asserts.c
 test_dirwrite_asserts_LDADD = $(LIBTIFF)
 defer_strile_loading_SOURCES = defer_strile_loading.c
