@@ -32,21 +32,18 @@ LIBTIFF = $(top_builddir)/libtiff/libtiff.la
 # Environment parameters to be used during tests
 TESTS_ENVIRONMENT = \
 	MAKE="$(MAKE)" \
-	MAKEFLAGS="$(MAKEFLAGS)" \
-	MEMCHECK="$(MEMCHECK)"
+	MAKEFLAGS="$(MAKEFLAGS)"
 
 EXTRA_DIST = \
 	$(REFFILES) \
-	$(TESTSCRIPTS) \
 	$(IMAGES_EXTRA_DIST) \
 	CMakeLists.txt \
-	common.sh \
 	TiffTestCommon.cmake \
 	TiffTest.cmake
 
 # All of the tests to execute via 'make check'
 if TIFF_TESTS
-TESTS = $(check_PROGRAMS) $(TESTSCRIPTS_TO_RUN)
+TESTS = $(check_PROGRAMS)
 endif
 
 # Tests which are expected to fail
@@ -55,16 +52,12 @@ XFAIL_TESTS =
 # Extra files which should be cleaned by 'make clean'
 CLEANFILES = test_packbits.tif o-*
 
-JPEG_DEPENDENT_TESTSCRIPTS=
-
 if HAVE_JPEG
 if TIFF_TOOLS
 JPEG_DEPENDENT_CHECK_PROG=raw_decode
-JPEG_DEPENDENT_TESTSCRIPTS_TO_RUN=$(JPEG_DEPENDENT_TESTSCRIPTS)
 endif
 else
 JPEG_DEPENDENT_CHECK_PROG=
-JPEG_DEPENDENT_TESTSCRIPTS_TO_RUN=
 endif
 
 if HAVE_JPEG
@@ -122,19 +115,6 @@ check_PROGRAMS = \
 	read_from_user_buffer ascii_tag long_tag short_tag strip_rw rewrite custom_dir custom_dir_EXIF_231 test_user_buffer_decode_failure test_read_buffer_setup test_postdecode_length \
 	defer_strile_loading defer_strile_writing test_directory test_IFD_enlargement test_open_options \
 	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ifd_loop_detection test_ycbcr_rgba_strip_read_size test_tile_index_overflow test_exif_custom_ifd test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_signed_tags test_setbytearray_uaf test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_sgilog_datafmt_change test_colormap_bitspersample test_write_buffer_size test_dirwrite_asserts test_mixed_read_write logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_allocfail_set_field test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop test_jpeg_separate_short_scanline test_ojpeg_short_scanlines $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
-endif
-
-# Test scripts to execute
-BASE_TESTSCRIPTS =
-
-TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
-	$(JPEG_DEPENDENT_TESTSCRIPTS)
-
-if TIFF_TOOLS
-TESTSCRIPTS_TO_RUN=$(BASE_TESTSCRIPTS) \
-	$(JPEG_DEPENDENT_TESTSCRIPTS_TO_RUN)
-else
-TESTSCRIPTS_TO_RUN=
 endif
 
 # This list should contain the references files
@@ -379,11 +359,9 @@ AM_CPPFLAGS = -I$(top_srcdir)/libtiff
 # suppressions by creating a .valgrindrc file with content like:
 # --memcheck:suppressions=mysupp.supp
 memcheck:
-	$(MAKE) MEMCHECK='valgrind --tool=memcheck --leak-check=full --read-var-info=yes \
-	--error-exitcode=2 --track-origins=yes --num-callers=12 \
-	--quiet $(VALGRIND_EXTRA_OPTS)' check
-
-# ptrcheck: valgrind's experimental pointer checking tool.
-ptrcheck:
-	$(MAKE) MEMCHECK='valgrind --tool=exp-ptrcheck --quiet $(VALGRIND_EXTRA_OPTS)' check
+	$(MAKE) $(AM_MAKEFLAGS) check \
+	LOG_COMPILER='valgrind --tool=memcheck --leak-check=full \
+	--read-var-info=yes --error-exitcode=2 --track-origins=yes \
+	--num-callers=12 --quiet --trace-children=yes \
+	$(VALGRIND_EXTRA_OPTS)'
 

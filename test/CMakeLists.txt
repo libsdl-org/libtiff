@@ -43,19 +43,8 @@ set(TIFFIMAGES
     images/testfax3_bug_513.tiff
     images/32bpp-None.tiff
 )
-# TIFF images using old-jpeg.  Unused unless JPEG support is enabled.
-set(TIFFIMAGES_OJPEG)
-
 if(JPEG_SUPPORT)
     list(APPEND TIFFIMAGES images/quad-tile.jpg.tiff)
-endif()
-
-if (OJPEG_SUPPORT)
-    list(APPEND TIFFIMAGES_OJPEG
-        images/ojpeg_zackthecat_subsamp22_single_strip.tiff
-        images/ojpeg_chewey_subsamp21_multi_strip.tiff
-        images/ojpeg_single_strip_no_rowsperstrip.tiff
-    )
 endif()
 
 set(BMPIMAGES
@@ -88,6 +77,9 @@ set(IMAGES_EXTRA_DIST
     images/README.txt
     images/miniswhite-1c-1b.g3
     images/32bpp-None-jpeg.tiff
+    images/ojpeg_zackthecat_subsamp22_single_strip.tiff
+    images/ojpeg_chewey_subsamp21_multi_strip.tiff
+    images/ojpeg_single_strip_no_rowsperstrip.tiff
     ${BMPIMAGES}
     ${GIFIMAGES}
     ${PNMIMAGES}
@@ -553,32 +545,6 @@ if(CYGWIN)
   list(APPEND tiff_test_extra_args "-DCYGWIN=${CYGWIN}")
 endif()
 
-function(tiff_test_convert name command1 command2 command3 infile outfile validate)
-  add_test(NAME "${name}"
-           COMMAND "${CMAKE_COMMAND}"
-           "-DCONVERT_COMMAND1=${command1}"
-           "-DCONVERT_COMMAND2=${command2}"
-           "-DCONVERT_COMMAND3=${command3}"
-           "-DINFILE=${infile}"
-           "-DOUTFILE=${outfile}"
-           "-DVALIDATE=${validate}"
-           ${tiff_test_extra_args}
-           -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffTest.cmake")
-endfunction()
-
-function(tiff_test_stdout name suffix command infile outfile)
-  if (suffix)
-     set(name "${name}-${suffix}")
-  endif()
-  add_test(NAME "${name}"
-           COMMAND "${CMAKE_COMMAND}"
-           "-DSTDOUT_COMMAND=${command}"
-           "-DINFILE=${infile}"
-           "-DOUTFILE=${outfile}"
-           ${tiff_test_extra_args}
-           -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffTest.cmake")
-endfunction()
-
 function(tiff_test_stdout_noargs name command)
   add_test(NAME "${name}"
           COMMAND "${CMAKE_COMMAND}"
@@ -588,130 +554,6 @@ function(tiff_test_stdout_noargs name command)
           WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
   set_tests_properties("${name}" PROPERTIES ENVIRONMENT
           "srcdir=${CMAKE_CURRENT_SOURCE_DIR}")
-endfunction()
-
-function(tiff_test_reader name command infile)
-  add_test(NAME "${name}"
-           COMMAND "${CMAKE_COMMAND}"
-           "-DREADER_COMMAND=${command}"
-           "-DINFILE=${infile}"
-           ${tiff_test_extra_args}
-           -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffTest.cmake")
-endfunction()
-
-function(add_convert_test_multi_out_in commandname1 commandname2 commandname3
-      categoryname commandargs1 commandargs2 commandargs3
-      image validate)
-  string(REPLACE " " "^" escaped_commandargs1 "${commandargs1}")
-  string(REPLACE " " "^" escaped_commandargs2 "${commandargs2}")
-  string(REPLACE " " "^" escaped_commandargs3 "${commandargs3}")
-  get_filename_component(name "${image}" NAME)
-  get_filename_component(base "${image}" NAME_WE)
-  set(testname "${commandname1}-${categoryname}-${base}")
-  if(commandname1)
-    set(command1
-        "$<TARGET_FILE:${commandname1}>^${escaped_commandargs1}")
-  else()
-    set(command1)
-  endif()
-  if(commandname2)
-    set(command2
-        "$<TARGET_FILE:${commandname2}>^${escaped_commandargs2}")
-  else()
-    set(command2)
-  endif()
-  if(commandname3)
-    set(command3
-        "$<TARGET_FILE:${commandname3}>^${escaped_commandargs3}")
-  else()
-    set(command3)
-  endif()
-  set(infile "${TEST_OUTPUT}/${image}")
-  set(outfile "${TEST_OUTPUT}/${commandname1}-${categoryname}-${base}.tiff")
-  tiff_test_convert("${testname}" "${command1}" "${command2}" "${command3}"
-                    "${infile}" "${outfile}" "${validate}")
-endfunction()
-
-function(add_convert_test_multi commandname1 commandname2 commandname3
-      categoryname commandargs1 commandargs2 commandargs3
-      image validate)
-  string(REPLACE " " "^" escaped_commandargs1 "${commandargs1}")
-  string(REPLACE " " "^" escaped_commandargs2 "${commandargs2}")
-  string(REPLACE " " "^" escaped_commandargs3 "${commandargs3}")
-  get_filename_component(name "${image}" NAME)
-  get_filename_component(base "${image}" NAME_WE)
-  set(testname "${commandname1}-${categoryname}-${base}")
-  if(commandname1)
-    set(command1
-        "$<TARGET_FILE:${commandname1}>^${escaped_commandargs1}")
-  else()
-    set(command1)
-  endif()
-  if(commandname2)
-    set(command2
-        "$<TARGET_FILE:${commandname2}>^${escaped_commandargs2}")
-  else()
-    set(command2)
-  endif()
-  if(commandname3)
-    set(command3
-        "$<TARGET_FILE:${commandname3}>^${escaped_commandargs3}")
-  else()
-    set(command3)
-  endif()
-  set(infile "${CMAKE_CURRENT_SOURCE_DIR}/${image}")
-  set(outfile "${TEST_OUTPUT}/${commandname1}-${categoryname}-${base}.tiff")
-  tiff_test_convert("${testname}" "${command1}" "${command2}" "${command3}"
-                    "${infile}" "${outfile}" "${validate}")
-endfunction()
-
-function(add_convert_test commandname
-      categoryname commandargs
-      image validate)
-    add_convert_test_multi("${commandname}" "" ""
-                           "${categoryname}" "${commandargs}" "" ""
-                           "${image}" "${validate}")
-endfunction()
-
-function(add_convert_tests_multi commandname1 commandname2 commandname3
-      categoryname
-      commandargs1 commandargs2 commandargs3
-      images validate)
-  foreach(file ${${images}})
-    add_convert_test_multi("${commandname1}" "${commandname2}"
-                           "${commandname3}" "${categoryname}"
-                           "${commandargs1}" "${commandargs2}"
-                           "${commandargs3}" "${file}" "${validate}")
-  endforeach()
-endfunction()
-
-function(add_convert_tests commandname categoryname commandargs images validate)
-  foreach(file ${${images}})
-    add_convert_test("${commandname}" "${categoryname}"
-                     "${commandargs}" "${file}" "${validate}")
-  endforeach()
-endfunction()
-
-function(add_stdout_test commandname suffix commandargs image)
-  string(REPLACE " " "^" escaped_commandargs "${commandargs}")
-  get_filename_component(name "${image}" NAME)
-  get_filename_component(base "${image}" NAME_WE)
-  set(testname "${commandname}-${base}")
-  set(command "$<TARGET_FILE:${commandname}>^${escaped_commandargs}")
-  set(infile "${CMAKE_CURRENT_SOURCE_DIR}/${image}")
-  set(outfile "${TEST_OUTPUT}/${commandname}-${name}")
-  string(REGEX REPLACE "\\.tiff\$" "" name "${name}")
-  tiff_test_stdout("${testname}" "${suffix}" "${command}" "${infile}" "${outfile}")
-endfunction()
-
-function(add_reader_test commandname commandargs image)
-  string(REPLACE " " "^" escaped_commandargs "${commandargs}")
-  get_filename_component(name "${image}" NAME)
-  get_filename_component(base "${image}" NAME_WE)
-  set(testname "${commandname}-${base}")
-  set(command "$<TARGET_FILE:${commandname}>^${escaped_commandargs}")
-  set(infile "${CMAKE_CURRENT_SOURCE_DIR}/${image}")
-  tiff_test_reader("${testname}" "${command}" "${infile}")
 endfunction()
 
 # Plain executables with no arguments
