@@ -201,6 +201,11 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_tiff2ps PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2ps>")
   add_dependencies(unit_tool_tiff2ps tiff2ps)
+  # The tiff2pdf suite also drives tiffcp (JPEG passthrough inputs).
+  tiff_public_test(tool_tiff2pdf)
+  target_compile_definitions(unit_tool_tiff2pdf PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2pdf>")
+  add_dependencies(unit_tool_tiff2pdf tiff2pdf tiffcp)
 endif()
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.

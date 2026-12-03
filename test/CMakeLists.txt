@@ -148,12 +148,6 @@ if(JPEG_SUPPORT)
   target_link_libraries(raw_decode PRIVATE tiff tiff_port JPEG::JPEG)
   list(APPEND simple_tests raw_decode)
 
-  # Helper for the tiff2pdf-jpeg-passthrough test; not a test by itself.
-  add_executable(test_tiff2pdf_jpeg ../placeholder.h)
-  target_sources(test_tiff2pdf_jpeg PRIVATE test_tiff2pdf_jpeg.c)
-  set_target_properties(test_tiff2pdf_jpeg PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_tiff2pdf_jpeg PRIVATE tiff tiff_port)
-
   if(LZW_SUPPORT)
     add_executable(test_codec_change_write ../placeholder.h)
     target_sources(test_codec_change_write PRIVATE test_codec_change_write.c)
@@ -764,22 +758,6 @@ if(tiff-tools)
   add_convert_test(ppm2tiff minisblack "" "images/minisblack-1c-8b.pgm" TRUE)
   add_convert_test(ppm2tiff rgb        "" "images/rgb-3c-16b.ppm"       TRUE)
   add_convert_test(ppm2tiff rgb        "" "images/rgb-3c-8b.ppm"        TRUE)
-
-  # PDF
-  add_stdout_test(tiff2pdf "" "" "images/miniswhite-1c-1b.tiff" TRUE)
-  if(JPEG_SUPPORT)
-    # Test JPEG passthrough of single- and multi-strip images.
-    add_test(NAME "tiff2pdf-jpeg-passthrough"
-             COMMAND "${CMAKE_COMMAND}"
-             "-DTIFFCP=$<TARGET_FILE:tiffcp>"
-             "-DTIFF2PDF=$<TARGET_FILE:tiff2pdf>"
-             "-DCHECKER=$<TARGET_FILE:test_tiff2pdf_jpeg>"
-             "-DINFILE_RGB=${CMAKE_CURRENT_SOURCE_DIR}/images/rgb-3c-8b.tiff"
-             "-DINFILE_GRAY=${CMAKE_CURRENT_SOURCE_DIR}/images/minisblack-1c-8b.tiff"
-             "-DTEST_OUTPUT=${TEST_OUTPUT}"
-             ${tiff_test_extra_args}
-             -P "${CMAKE_CURRENT_SOURCE_DIR}/Tiff2PdfJpegPassthroughTest.cmake")
-  endif()
 
 endif()
 

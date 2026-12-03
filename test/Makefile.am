@@ -41,7 +41,6 @@ EXTRA_DIST = \
 	$(IMAGES_EXTRA_DIST) \
 	CMakeLists.txt \
 	common.sh \
-	Tiff2PdfJpegPassthroughTest.cmake \
 	TiffTestCommon.cmake \
 	TiffTest.cmake
 
@@ -56,8 +55,7 @@ XFAIL_TESTS =
 # Extra files which should be cleaned by 'make clean'
 CLEANFILES = test_packbits.tif o-*
 
-JPEG_DEPENDENT_TESTSCRIPTS=\
-	tiff2pdf-jpeg-passthrough.sh
+JPEG_DEPENDENT_TESTSCRIPTS=
 
 if TIFF_TOOLS
 TIFF_TOOLS_DEPENDENT_CHECK_PROG=test_tiffmedian_samples
@@ -67,7 +65,7 @@ endif
 
 if HAVE_JPEG
 if TIFF_TOOLS
-JPEG_DEPENDENT_CHECK_PROG=raw_decode test_tiff2pdf_jpeg
+JPEG_DEPENDENT_CHECK_PROG=raw_decode
 JPEG_DEPENDENT_TESTSCRIPTS_TO_RUN=$(JPEG_DEPENDENT_TESTSCRIPTS)
 endif
 else
@@ -137,8 +135,7 @@ BASE_TESTSCRIPTS = \
 	ppm2tiff_pbm.sh \
 	ppm2tiff_pgm.sh \
 	ppm2tiff_ppm.sh \
-	fax2tiff.sh \
-	tiff2pdf.sh
+	fax2tiff.sh
 
 TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
 	$(JPEG_DEPENDENT_TESTSCRIPTS)
@@ -233,8 +230,6 @@ read_from_user_buffer_SOURCES = read_from_user_buffer.c
 read_from_user_buffer_LDADD = $(LIBTIFF)
 raw_decode_SOURCES = raw_decode.c
 raw_decode_LDADD = $(LIBTIFF)
-test_tiff2pdf_jpeg_SOURCES = test_tiff2pdf_jpeg.c
-test_tiff2pdf_jpeg_LDADD = $(LIBTIFF)
 test_codec_change_write_SOURCES = test_codec_change_write.c
 test_codec_change_write_LDADD = $(LIBTIFF)
 test_jpeg12_SOURCES = test_jpeg12.c
