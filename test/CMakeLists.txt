@@ -188,12 +188,6 @@ if(JBIG_SUPPORT)
   list(APPEND simple_tests test_jbig_decoded_size)
 endif()
 
-add_executable(custom_dir ../placeholder.h)
-target_sources(custom_dir PRIVATE custom_dir.c)
-set_target_properties(custom_dir PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(custom_dir PRIVATE tiff tiff_port)
-list(APPEND simple_tests custom_dir)
-
 # Uses private functions from static library
 if(NOT BUILD_SHARED_LIBS)
   add_executable(test_hash_set ../placeholder.h)
@@ -323,13 +317,6 @@ set_target_properties(test_sgilog_datafmt_change PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_sgilog_datafmt_change PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_sgilog_datafmt_change)
 
-add_executable(test_ifd_loop_detection ../placeholder.h)
-target_sources(test_ifd_loop_detection PRIVATE test_ifd_loop_detection.c)
-set_target_properties(test_ifd_loop_detection PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_ifd_loop_detection PRIVATE tiff tiff_port)
-target_compile_definitions(test_ifd_loop_detection PRIVATE SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\")
-list(APPEND simple_tests test_ifd_loop_detection)
-
 add_executable(test_tile_index_overflow ../placeholder.h)
 target_sources(test_tile_index_overflow PRIVATE test_tile_index_overflow.c)
 set_target_properties(test_tile_index_overflow PROPERTIES LINKER_LANGUAGE CXX)
@@ -412,12 +399,6 @@ target_sources(test_ycbcr_tile_row_size PRIVATE test_ycbcr_tile_row_size.c)
 set_target_properties(test_ycbcr_tile_row_size PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_ycbcr_tile_row_size PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_ycbcr_tile_row_size)
-add_executable(test_exif_custom_ifd ../placeholder.h)
-target_sources(test_exif_custom_ifd PRIVATE test_exif_custom_ifd.c)
-set_target_properties(test_exif_custom_ifd PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_exif_custom_ifd PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_exif_custom_ifd)
-
 add_executable(test_ojpeg_short_scanlines ../placeholder.h)
 target_sources(test_ojpeg_short_scanlines PRIVATE test_ojpeg_short_scanlines.c)
 set_target_properties(test_ojpeg_short_scanlines PROPERTIES LINKER_LANGUAGE CXX)
@@ -435,7 +416,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
   foreach(target
           strip_rw
           rewrite
-          custom_dir
           defer_strile_loading
           defer_strile_writing
           )

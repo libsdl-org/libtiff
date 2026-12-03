@@ -29,6 +29,7 @@
 #include <gtest/gtest.h>
 
 #include "raw_tiff.h"
+#include "tiff_image_compare.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
 
@@ -778,4 +779,252 @@ TEST_P(DirReadMalformed, NextIfdJustPastEofStopsChainCleanly)
                        {"Can not read TIFF directory count"}));
     EXPECT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
     expectImageReadsBack(tif.get());
+}
+
+/* ===================================================================== */
+/* ported from test/test_ifd_loop_detection.c                            */
+/*                                                                       */
+/* IFD loop detection when reading through the IFDs of a file            */
+/* sequentially or arbitrarily, within chained SubIFDs, and in           */
+/* TIFFLinkDirectory() when appending IFDs (issue #788).  The read       */
+/* cases use four crafted images from test/images.                       */
+/* ===================================================================== */
+
+namespace
+{
+
+using tifftest::imagePath;
+
+/* Opens a crafted image read-only with captured diagnostics. */
+TiffPtr openImage(const char *name, ErrorCapture &cap)
+{
+    return adopt(TIFFOpenExt(imagePath(name).c_str(), "r", cap.options()));
+}
+
+/* Whether the IFD identification number in the PageName tag matches. */
+::testing::AssertionResult loopIsRequestedDirectory(TIFF *tif, int requested)
+{
+    char *ptr = nullptr;
+    if (!TIFFGetField(tif, TIFFTAG_PAGENAME, &ptr))
+        return ::testing::AssertionFailure() << "can't get the PageName tag";
+    const char *aux = ptr != nullptr ? strchr(ptr, ' ') : nullptr;
+    if (ptr == nullptr || aux == nullptr || strncmp(aux, " th.", 4) != 0)
+        return ::testing::AssertionFailure()
+               << "can't parse the IFD number from PageName \""
+               << (ptr != nullptr ? ptr : "(null)") << "\"";
+    if (atoi(ptr) == requested)
+        return ::testing::AssertionSuccess();
+    return ::testing::AssertionFailure() << "expected directory " << requested
+                                         << " but loaded \"" << ptr << "\"";
+}
+
+/* The basic 1x1 RGB page of the write-link-loop case, with a PageName
+ * identifying the IFD. */
+void writeLoopPage(TIFF *t, int i)
+{
+    char pageName[32];
+    unsigned char buf[3] = {0, 127, 255};
+    snprintf(pageName, sizeof(pageName), "%d th. IFD", i);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PAGENAME, pageName), 1);
+    ASSERT_NE(TIFFWriteScanline(t, buf, 0, 0), -1);
+}
+
+} // namespace
+
+TEST(IfdLoop, LoopToSelf)
+{
+    ErrorCapture cap;
+    {
+        /* (1): the IFD links to itself; the next read fails. */
+        TiffPtr tif = openImage("test_ifd_loop_to_self.tif", cap);
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(TIFFReadDirectory(tif.get()), 0);
+    }
+    {
+        /* (2): the loop is not counted. */
+        TiffPtr tif = openImage("test_ifd_loop_to_self.tif", cap);
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), 1u);
+    }
+}
+
+TEST(IfdLoop, LoopToFirst)
+{
+    ErrorCapture cap;
+    {
+        /* (3)-(9): the second IFD links back to the first. */
+        TiffPtr tif = openImage("test_ifd_loop_to_first.tif", cap);
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        EXPECT_EQ(TIFFReadDirectory(t), 1);
+        EXPECT_EQ(TIFFReadDirectory(t), 0);
+        EXPECT_EQ(TIFFSetDirectory(t, 1), 1);
+        EXPECT_EQ(TIFFReadDirectory(t), 0);
+        EXPECT_EQ(TIFFSetDirectory(t, 0), 1);
+        EXPECT_EQ(TIFFReadDirectory(t), 1);
+        EXPECT_EQ(TIFFReadDirectory(t), 0);
+    }
+    {
+        /* (10) */
+        TiffPtr tif = openImage("test_ifd_loop_to_first.tif", cap);
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), 2u);
+    }
+}
+
+TEST(IfdLoop, TwoIfds)
+{
+    ErrorCapture cap;
+    {
+        /* (11)-(22): a loop-free two-IFD file for comparison. */
+        TiffPtr tif = openImage("test_two_ifds.tif", cap);
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        EXPECT_EQ(TIFFReadDirectory(t), 1);
+        EXPECT_EQ(TIFFReadDirectory(t), 0);
+        EXPECT_EQ(TIFFSetDirectory(t, 1), 1);
+        EXPECT_EQ(TIFFReadDirectory(t), 0);
+        EXPECT_EQ(TIFFSetDirectory(t, 0), 1);
+        EXPECT_EQ(TIFFReadDirectory(t), 1);
+        EXPECT_EQ(TIFFReadDirectory(t), 0);
+        EXPECT_EQ(TIFFSetDirectory(t, 0), 1);
+        EXPECT_EQ(TIFFSetDirectory(t, 1), 1);
+        EXPECT_EQ(TIFFSetDirectory(t, 2), 0);
+        EXPECT_EQ(TIFFSetDirectory(t, 1), 1);
+        EXPECT_EQ(TIFFSetDirectory(t, 0), 1);
+    }
+    {
+        /* (23) */
+        TiffPtr tif = openImage("test_two_ifds.tif", cap);
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), 2u);
+    }
+}
+
+TEST(IfdLoop, SubIfdLoop)
+{
+    /* test_ifd_loop_subifd.tif has seven main IFDs (0-6, PageName numbers
+     * 0-6) and three SubIFDs (200-202) in IFD 1.  Main IFD 4 loops back
+     * to main IFD 2; SubIFD 2 loops back to SubIFD 1. */
+    ErrorCapture cap;
+    TiffPtr tif = openImage("test_ifd_loop_subifd.tif", cap);
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+
+    /* (30)-(31): of six further reads, the fifth fails. */
+    int i;
+    for (i = 0; i < 6; i++)
+        if (!TIFFReadDirectory(t))
+            break;
+    EXPECT_EQ(i, 4) << "the fifth TIFFReadDirectory() should have failed";
+    EXPECT_TRUE(loopIsRequestedDirectory(t, 4));
+
+    /* (32)-(34): the SubIFD chain loops after its last member. */
+    ASSERT_EQ(TIFFSetDirectory(t, 1), 1);
+    uint16_t numSubIfds = 0;
+    void *ptr = nullptr;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_SUBIFD, &numSubIfds, &ptr), 1);
+    ASSERT_EQ(numSubIfds, 3) << "no or wrong SubIFDs within the main IFD";
+    toff_t subIfdOffsets[3];
+    memcpy(subIfdOffsets, ptr, numSubIfds * sizeof(subIfdOffsets[0]));
+    for (i = 0; i < numSubIfds; i++)
+    {
+        ASSERT_EQ(TIFFSetSubDirectory(t, subIfdOffsets[i]), 1);
+        EXPECT_TRUE(loopIsRequestedDirectory(t, 200 + i));
+        int n;
+        for (n = 0; n < numSubIfds; n++)
+            if (!TIFFReadDirectory(t))
+                break;
+        EXPECT_EQ(i + n, 2)
+            << "the third SubIFD TIFFReadDirectory() should have failed";
+    }
+    ASSERT_EQ(TIFFSetDirectory(t, 3), 1);
+    EXPECT_TRUE(loopIsRequestedDirectory(t, 3));
+}
+
+TEST(IfdLoop, WriteLinkLoop)
+{
+    /* IFD loop detection in TIFFLinkDirectory() when appending (issue
+     * #788), over the four open modes, with the loop in the first and in
+     * the second IFD. */
+    for (const char *mode : {"wl", "wb", "w8l", "w8b"})
+    {
+        SCOPED_TRACE(mode);
+        for (int i = 0; i < 2; i++)
+        {
+            SCOPED_TRACE("loop in IFD " + std::to_string(i));
+            MemoryTiff mem;
+            ErrorCapture cap;
+            uint64_t offsetBase[2] = {0, 0};
+            {
+                TiffPtr tif = adopt(mem.open(mode, cap.options()));
+                ASSERT_NE(tif, nullptr);
+                TIFF *t = tif.get();
+                for (int k = 0; k <= i; k++)
+                {
+                    ASSERT_NO_FATAL_FAILURE(writeLoopPage(t, k));
+                    ASSERT_EQ(TIFFWriteDirectory(t), 1);
+                    ASSERT_EQ(TIFFSetDirectory(t, (tdir_t)k), 1);
+                    offsetBase[k] = TIFFCurrentDirOffset(t);
+                    TIFFCreateDirectory(t);
+                }
+
+                /* Patch the next-directory offset of the i-th IFD back to
+                 * the first IFD, directly through the client procs. */
+                TIFFSeekProc seekProc = TIFFGetSeekProc(t);
+                TIFFReadWriteProc readProc = TIFFGetReadProc(t);
+                TIFFReadWriteProc writeProc = TIFFGetWriteProc(t);
+                if (!TIFFIsBigTIFF(t))
+                {
+                    (void)seekProc(TIFFClientdata(t), offsetBase[i], 0);
+                    uint16_t cnt = 0;
+                    (void)readProc(TIFFClientdata(t), &cnt, 2);
+                    if (TIFFIsByteSwapped(t))
+                        TIFFSwabShort(&cnt);
+                    (void)seekProc(TIFFClientdata(t),
+                                   offsetBase[i] + cnt * 12U + 2U, 0);
+                    ASSERT_LE(offsetBase[0], UINT32_MAX);
+                    uint32_t wt = (uint32_t)offsetBase[0];
+                    if (TIFFIsByteSwapped(t))
+                        TIFFSwabLong(&wt);
+                    (void)writeProc(TIFFClientdata(t), &wt, 4);
+                }
+                else
+                {
+                    (void)seekProc(TIFFClientdata(t), offsetBase[i], 0);
+                    uint64_t cnt64 = 0;
+                    (void)readProc(TIFFClientdata(t), &cnt64, 8);
+                    if (TIFFIsByteSwapped(t))
+                        TIFFSwabLong8(&cnt64);
+                    (void)seekProc(TIFFClientdata(t),
+                                   offsetBase[i] + cnt64 * 20U + 8U, 0);
+                    uint64_t wt64 = offsetBase[0];
+                    if (TIFFIsByteSwapped(t))
+                        TIFFSwabLong8(&wt64);
+                    (void)writeProc(TIFFClientdata(t), &wt64, 8);
+                }
+            }
+
+            /* Appending another IFD triggered issue #788: TIFFOpen() in
+             * append mode does not read the looped IFD but sets up a
+             * default IFD for writing; TIFFLinkDirectory() must detect
+             * the loop and TIFFWriteDirectory() fail.  The dirty
+             * directory left behind exercises the rewrite traversal in
+             * TIFFClose(). */
+            std::string appendMode = mode;
+            appendMode[0] = 'a';
+            TiffPtr tif = adopt(mem.open(appendMode.c_str(), cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(writeLoopPage(tif.get(), i + 1));
+            EXPECT_EQ(TIFFWriteDirectory(tif.get()), 0)
+                << "appending to a looped IFD chain was expected to fail";
+        }
+    }
 }
