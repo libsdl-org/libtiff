@@ -197,6 +197,10 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_tiffcrop PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcrop>")
   add_dependencies(unit_tool_tiffcrop tiffcrop tiffcp)
+  tiff_public_test(tool_tiff2ps)
+  target_compile_definitions(unit_tool_tiff2ps PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2ps>")
+  add_dependencies(unit_tool_tiff2ps tiff2ps)
 endif()
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.

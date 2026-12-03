@@ -781,11 +781,6 @@ if(tiff-tools)
              -P "${CMAKE_CURRENT_SOURCE_DIR}/Tiff2PdfJpegPassthroughTest.cmake")
   endif()
 
-  # PS
-  add_stdout_test(tiff2ps "ps-1" "-a -p -1" "images/miniswhite-1c-1b.tiff" TRUE)
-  add_stdout_test(tiff2ps "ps-2" "-a -p -2" "images/miniswhite-1c-1b.tiff" TRUE)
-  add_stdout_test(tiff2ps "ps-3" "-a -p -3" "images/miniswhite-1c-1b.tiff" TRUE)
-  add_stdout_test(tiff2ps "eps-1" "-e -1" "images/miniswhite-1c-1b.tiff" TRUE)
 endif()
 
 if(TIFF_BUILD_UNITTESTS)

@@ -138,10 +138,6 @@ BASE_TESTSCRIPTS = \
 	ppm2tiff_pgm.sh \
 	ppm2tiff_ppm.sh \
 	fax2tiff.sh \
-	tiff2ps-PS1.sh \
-	tiff2ps-PS2.sh \
-	tiff2ps-PS3.sh \
-	tiff2ps-EPS1.sh \
 	tiff2pdf.sh
 
 TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
