@@ -758,3 +758,125 @@ TEST_F(CodecTest, MaxCompressionRatioForRegisteredCodecIsUnknown)
 }
 
 } // namespace
+
+/* ===================================================================== */
+/* ported from test/test_codec_change_write.c                            */
+/*                                                                       */
+/* Writing a directory after its compression scheme was changed: the     */
+/* private tags of the previous codec must not be written.  JPEGTables   */
+/* and Predictor share a codec field bit, so the stale tag of one codec  */
+/* looks set once the other's tag is set.                                */
+/* ===================================================================== */
+
+namespace
+{
+
+uint32_t ccwGet16(const uint8_t *p, bool big)
+{
+    return big ? ((uint32_t)p[0] << 8) | p[1] : ((uint32_t)p[1] << 8) | p[0];
+}
+
+uint32_t ccwGet32(const uint8_t *p, bool big)
+{
+    return big ? (ccwGet16(p, true) << 16) | ccwGet16(p + 2, true)
+               : (ccwGet16(p + 2, false) << 16) | ccwGet16(p, false);
+}
+
+/* Whether the first IFD of the classic file has an entry for `tag`.  The
+ * bytes are parsed directly because libtiff does not report every entry
+ * of the file through its API. */
+::testing::AssertionResult fileHasTag(const std::vector<uint8_t> &data,
+                                      uint32_t tag)
+{
+    if (data.size() < 8)
+        return ::testing::AssertionFailure() << "short header";
+    const bool big = data[0] == 'M';
+    const uint32_t off = ccwGet32(&data[4], big);
+    if (off + 2 > data.size())
+        return ::testing::AssertionFailure() << "IFD offset out of range";
+    const uint32_t n = ccwGet16(&data[off], big);
+    for (uint32_t i = 0; i < n; i++)
+    {
+        const size_t entry = off + 2 + (size_t)i * 12;
+        if (entry + 12 > data.size())
+            return ::testing::AssertionFailure() << "truncated IFD";
+        if (ccwGet16(&data[entry], big) == tag)
+            return ::testing::AssertionSuccess();
+    }
+    return ::testing::AssertionFailure() << "tag " << tag << " not present";
+}
+
+/* Set the compression to `first`, then to `second`, each followed by a
+ * horizontal predictor if requested, and write one row. */
+void writeCodecChangeFile(MemoryTiff &mem, ErrorCapture &cap, uint16_t first,
+                          bool firstPredictor, uint16_t second,
+                          bool secondPredictor)
+{
+    constexpr int kW = 16;
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kW), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, first), 1);
+    if (firstPredictor)
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, second), 1);
+    if (secondPredictor)
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL), 1);
+    unsigned char row[kW];
+    memset(row, 0x42, sizeof(row));
+    ASSERT_GE(TIFFWriteScanline(t, row, 0, 0), 0);
+    ASSERT_EQ(TIFFWriteDirectory(t), 1);
+}
+
+/* The compression and predictor read back, and the file has no entry for
+ * `strayTag`, a private tag of the previous codec. */
+void checkCodecChangeFile(MemoryTiff &mem, ErrorCapture &cap,
+                          uint16_t compression, uint16_t predictor,
+                          uint32_t strayTag)
+{
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    uint16_t v = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_COMPRESSION, &v), 1);
+    EXPECT_EQ(v, compression);
+    if (predictor)
+    {
+        v = 0;
+        ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_PREDICTOR, &v), 1);
+        EXPECT_EQ(v, predictor);
+    }
+    EXPECT_FALSE(fileHasTag(mem.data(), strayTag))
+        << "stray tag " << strayTag << " of the previous codec was written";
+}
+
+} // namespace
+
+TEST(CodecChangeWrite, PreviousCodecTagsAreNotWritten)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_JPEG) ||
+        !TIFFIsCODECConfigured(COMPRESSION_LZW))
+        GTEST_SKIP() << "JPEG and LZW codecs both needed";
+    {
+        /* JPEG then LZW + predictor: no stale JPEGTables. */
+        MemoryTiff mem;
+        ErrorCapture cap;
+        ASSERT_NO_FATAL_FAILURE(writeCodecChangeFile(
+            mem, cap, COMPRESSION_JPEG, false, COMPRESSION_LZW, true));
+        ASSERT_NO_FATAL_FAILURE(checkCodecChangeFile(mem, cap, COMPRESSION_LZW,
+                                                     PREDICTOR_HORIZONTAL,
+                                                     TIFFTAG_JPEGTABLES));
+    }
+    /* The other way round: no stale Predictor with JPEG. */
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ASSERT_NO_FATAL_FAILURE(writeCodecChangeFile(
+        mem, cap, COMPRESSION_LZW, true, COMPRESSION_JPEG, false));
+    ASSERT_NO_FATAL_FAILURE(
+        checkCodecChangeFile(mem, cap, COMPRESSION_JPEG, 0, TIFFTAG_PREDICTOR));
+}

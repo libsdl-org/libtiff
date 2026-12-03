@@ -218,6 +218,17 @@ unit_codec_fax_LDADD = libtifftestsupport.la \
 unit_codec_jpeg_SOURCES = test_codec_jpeg.cpp
 unit_codec_jpeg_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+# 12-bit JPEG: libjpeg-turbo >= 3.0 dual mode, or a separate libjpeg12
+unit_codec_jpeg_CPPFLAGS = $(AM_CPPFLAGS)
+if HAVE_JPEG
+if HAVE_JPEGTURBO_DUAL_MODE_8_12
+unit_codec_jpeg_CPPFLAGS += -DTIFFTEST_HAVE_JPEG12
+else
+if HAVE_JPEG12
+unit_codec_jpeg_CPPFLAGS += -DTIFFTEST_HAVE_JPEG12
+endif
+endif
+endif
 
 unit_codec_lerc_SOURCES = test_codec_lerc.cpp
 unit_codec_lerc_LDADD = libtifftestsupport.la \

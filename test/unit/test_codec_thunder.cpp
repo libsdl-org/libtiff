@@ -34,6 +34,7 @@
 #include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
+#include <memory>
 
 using tifftest::ErrorCapture;
 using tifftest::isDiag;
@@ -320,4 +321,171 @@ TEST_F(Thunder, ReadFromUserBufferDecodesSuppliedBytes)
               1);
     EXPECT_EQ(out, (std::vector<uint8_t>{0x33, 0x37, 0x77}));
     TIFFClose(tif);
+}
+
+/* ===================================================================== */
+/* ported from test/thunder_decode.c                                     */
+/*                                                                       */
+/* The ThunderScan decoder never reports success over output bytes it    */
+/* did not write, and never leaves the caller's buffer untouched when a  */
+/* decode fails.  ThunderScan has no encoder, so the inputs are          */
+/* assembled byte by byte (little-endian, one IFD).                      */
+/* ===================================================================== */
+
+namespace
+{
+
+/* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
+using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
+
+TiffPtr adopt(TIFF *tif) { return TiffPtr(tif, &TIFFClose); }
+
+constexpr uint8_t kThunderCanary = 0xA5;
+constexpr int kThunderEntryCount = 10;
+/* 8-byte header + 2-byte entry count + 10 * 12-byte entries + 4-byte
+ * next-IFD offset is 134, so the strip cannot start before that. */
+constexpr uint32_t kThunderStripArrayOffset = 136;
+constexpr uint32_t kThunderStripCountArrayOffset = 148;
+constexpr uint32_t kThunderStripOffset = 160;
+
+void thunderPut16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+
+void thunderPut32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+void thunderEntry(uint8_t *p, uint16_t tag, uint16_t type, uint32_t count,
+                  uint32_t value)
+{
+    thunderPut16(p, tag);
+    thunderPut16(p + 2, type);
+    thunderPut32(p + 4, count);
+    thunderPut32(p + 8, value);
+}
+
+/* A little-endian ThunderScan file with caller-chosen geometry and a
+ * caller-supplied raw strip payload. */
+void writeThunderTiff(MemoryTiff &mem, uint32_t width, uint32_t length,
+                      uint16_t samplesperpixel, uint32_t rowsperstrip,
+                      const uint8_t *payload, uint32_t paylen,
+                      uint16_t planarconfig, uint32_t nstrips)
+{
+    uint8_t header[kThunderStripOffset];
+    uint8_t *e = header + 10;
+    memset(header, 0, sizeof(header));
+    header[0] = 'I';
+    header[1] = 'I';
+    thunderPut16(header + 2, 42);
+    thunderPut32(header + 4, 8);
+    thunderPut16(header + 8, kThunderEntryCount);
+
+    thunderEntry(e + 0 * 12, TIFFTAG_IMAGEWIDTH, 4 /* LONG */, 1, width);
+    thunderEntry(e + 1 * 12, TIFFTAG_IMAGELENGTH, 4, 1, length);
+    thunderEntry(e + 2 * 12, TIFFTAG_BITSPERSAMPLE, 3 /* SHORT */, 1, 4);
+    thunderEntry(e + 3 * 12, TIFFTAG_COMPRESSION, 3, 1,
+                 COMPRESSION_THUNDERSCAN);
+    thunderEntry(e + 4 * 12, TIFFTAG_PHOTOMETRIC, 3, 1, PHOTOMETRIC_MINISBLACK);
+    if (nstrips == 1)
+    {
+        thunderEntry(e + 5 * 12, TIFFTAG_STRIPOFFSETS, 4, 1,
+                     kThunderStripOffset);
+    }
+    else
+    {
+        /* Two or more strips need an array, parked in the unused tail of
+         * the header. */
+        for (uint32_t i = 0; i < nstrips; i++)
+            thunderPut32(header + kThunderStripArrayOffset + i * 4,
+                         kThunderStripOffset);
+        thunderEntry(e + 5 * 12, TIFFTAG_STRIPOFFSETS, 4, nstrips,
+                     kThunderStripArrayOffset);
+    }
+    thunderEntry(e + 6 * 12, TIFFTAG_SAMPLESPERPIXEL, 3, 1, samplesperpixel);
+    thunderEntry(e + 7 * 12, TIFFTAG_ROWSPERSTRIP, 4, 1, rowsperstrip);
+    if (nstrips == 1)
+    {
+        thunderEntry(e + 8 * 12, TIFFTAG_STRIPBYTECOUNTS, 4, 1, paylen);
+    }
+    else
+    {
+        for (uint32_t i = 0; i < nstrips; i++)
+            thunderPut32(header + kThunderStripCountArrayOffset + i * 4,
+                         paylen);
+        thunderEntry(e + 8 * 12, TIFFTAG_STRIPBYTECOUNTS, 4, nstrips,
+                     kThunderStripCountArrayOffset);
+    }
+    thunderEntry(e + 9 * 12, TIFFTAG_PLANARCONFIG, 3, 1, planarconfig);
+
+    mem.data().assign(header, header + sizeof(header));
+    mem.data().insert(mem.data().end(), payload, payload + paylen);
+}
+
+} // namespace
+
+TEST_F(Thunder, ContigMultiSampleIsRejected)
+{
+    /* TIFFScanlineSize() multiplies by SamplesPerPixel while the decoder
+     * only ever writes ImageWidth pixels; accepting such a file would
+     * report a full scanline decoded over bytes that were never
+     * written. */
+    static const uint8_t payload[2] = {0xC1, 0xC2};
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeThunderTiff(
+        mem, 2, 1, 2, 1, payload, sizeof(payload), PLANARCONFIG_CONTIG, 1));
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    const tmsize_t scanline = TIFFScanlineSize(tif.get());
+    EXPECT_EQ(scanline, 2);
+    unsigned char buf[2];
+    memset(buf, kThunderCanary, sizeof(buf));
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf, scanline), -1)
+        << "a contiguous multi-sample ThunderScan file was accepted";
+}
+
+TEST_F(Thunder, TruncatedStripClearsTheWholeBuffer)
+{
+    /* 4 rows of 4 pixels, but only enough payload for part of one row:
+     * every row is zeroed, not just the one being decoded. */
+    static const uint8_t payload[2] = {0xC1, 0xC2};
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeThunderTiff(
+        mem, 4, 4, 1, 4, payload, sizeof(payload), PLANARCONFIG_CONTIG, 1));
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    const tmsize_t stripsize = TIFFStripSize(tif.get());
+    ASSERT_EQ(stripsize, 8);
+    std::vector<unsigned char> buf((size_t)stripsize, kThunderCanary);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf.data(), stripsize), -1)
+        << "the truncated strip read did not fail";
+    for (tmsize_t i = 0; i < stripsize; i++)
+        ASSERT_NE(buf[(size_t)i], kThunderCanary)
+            << "byte " << i << " still holds the caller's data after the "
+            << "failed decode";
+}
+
+TEST_F(Thunder, SeparateScanlineIgnoresSamplesPerPixel)
+{
+    /* PLANARCONFIG_SEPARATE stays allowed: the separate branch of
+     * TIFFScanlineSize64() carries no SamplesPerPixel factor, so the
+     * scanline is exactly the ceil(width/2) bytes the decoder writes.
+     * This pins why the contiguous guard above is sufficient. */
+    static const uint8_t payload[2] = {0xC1, 0xC2};
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeThunderTiff(
+        mem, 4, 1, 2, 1, payload, sizeof(payload), PLANARCONFIG_SEPARATE, 2));
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    /* 4 pixels at 4 bits is 2 bytes, whatever SamplesPerPixel says. */
+    EXPECT_EQ(TIFFScanlineSize(tif.get()), 2);
 }

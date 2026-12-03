@@ -95,50 +95,6 @@ set_target_properties(logluv_fractional_rows PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(logluv_fractional_rows PRIVATE tiff tiff_port)
 list(APPEND simple_tests logluv_fractional_rows)
 
-if(JPEG_SUPPORT)
-  add_executable(raw_decode ../placeholder.h)
-  target_sources(raw_decode PRIVATE raw_decode.c)
-  set_target_properties(raw_decode PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(raw_decode PRIVATE tiff tiff_port JPEG::JPEG)
-  list(APPEND simple_tests raw_decode)
-
-  if(LZW_SUPPORT)
-    add_executable(test_codec_change_write ../placeholder.h)
-    target_sources(test_codec_change_write PRIVATE test_codec_change_write.c)
-    set_target_properties(test_codec_change_write PROPERTIES LINKER_LANGUAGE CXX)
-    target_link_libraries(test_codec_change_write PRIVATE tiff tiff_port)
-    list(APPEND simple_tests test_codec_change_write)
-  endif()
-
-  if(HAVE_JPEGTURBO_DUAL_MODE_8_12 OR JPEG_DUAL_MODE_8_12)
-    add_executable(test_jpeg12 ../placeholder.h)
-    target_sources(test_jpeg12 PRIVATE test_jpeg12.c)
-    set_target_properties(test_jpeg12 PROPERTIES LINKER_LANGUAGE CXX)
-    target_link_libraries(test_jpeg12 PRIVATE tiff tiff_port)
-    list(APPEND simple_tests test_jpeg12)
-  endif()
-endif()
-
-if(WEBP_SUPPORT)
-  add_executable(test_webp_separate ../placeholder.h)
-  target_sources(test_webp_separate PRIVATE test_webp_separate.c)
-  set_target_properties(test_webp_separate PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_webp_separate PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_webp_separate)
-
-  add_executable(test_webp_write ../placeholder.h)
-  target_sources(test_webp_write PRIVATE test_webp_write.c)
-  set_target_properties(test_webp_write PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_webp_write PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_webp_write)
-endif()
-
-add_executable(thunder_decode ../placeholder.h)
-target_sources(thunder_decode PRIVATE thunder_decode.c)
-set_target_properties(thunder_decode PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(thunder_decode PRIVATE tiff tiff_port)
-list(APPEND simple_tests thunder_decode)
-
 if(JBIG_SUPPORT)
   add_executable(test_jbig_decoded_size ../placeholder.h)
   target_sources(test_jbig_decoded_size PRIVATE test_jbig_decoded_size.c)
@@ -200,23 +156,11 @@ set_target_properties(test_packbits_small_write_buffer PROPERTIES LINKER_LANGUAG
 target_link_libraries(test_packbits_small_write_buffer PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_packbits_small_write_buffer)
 
-add_executable(test_jpeg_upsampled_dir_switch ../placeholder.h)
-target_sources(test_jpeg_upsampled_dir_switch PRIVATE test_jpeg_upsampled_dir_switch.c)
-set_target_properties(test_jpeg_upsampled_dir_switch PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_jpeg_upsampled_dir_switch PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_jpeg_upsampled_dir_switch)
-
 add_executable(test_sgilog_small_write_buffer ../placeholder.h)
 target_sources(test_sgilog_small_write_buffer PRIVATE test_sgilog_small_write_buffer.c)
 set_target_properties(test_sgilog_small_write_buffer PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_sgilog_small_write_buffer PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_sgilog_small_write_buffer)
-
-add_executable(test_jpeg_separate_short_scanline ../placeholder.h)
-target_sources(test_jpeg_separate_short_scanline PRIVATE test_jpeg_separate_short_scanline.c)
-set_target_properties(test_jpeg_separate_short_scanline PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_jpeg_separate_short_scanline PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_jpeg_separate_short_scanline)
 
 add_executable(test_sgilog_datafmt_change ../placeholder.h)
 target_sources(test_sgilog_datafmt_change PRIVATE test_sgilog_datafmt_change.c)
@@ -286,24 +230,10 @@ target_sources(test_ycbcr_tile_row_size PRIVATE test_ycbcr_tile_row_size.c)
 set_target_properties(test_ycbcr_tile_row_size PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_ycbcr_tile_row_size PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_ycbcr_tile_row_size)
-add_executable(test_ojpeg_short_scanlines ../placeholder.h)
-target_sources(test_ojpeg_short_scanlines PRIVATE test_ojpeg_short_scanlines.c)
-set_target_properties(test_ojpeg_short_scanlines PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_ojpeg_short_scanlines PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_ojpeg_short_scanlines)
-
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
   tiff_target_compile_as_cxx(${target})
 endforeach()
-
-if(WEBP_SUPPORT AND EMSCRIPTEN)
-  # Emscripten is pretty finnicky about linker flags.
-  # It needs --shared-memory if and only if atomics or bulk-memory is used.
-  if(JPEG_SUPPORT)
-    target_link_options(raw_decode PUBLIC "-Wl,--shared-memory")
-  endif()
-endif()
 
 set(TEST_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/output")
 file(MAKE_DIRECTORY "${TEST_OUTPUT}")
@@ -356,7 +286,6 @@ if(JBIG_SUPPORT)
   set_tests_properties(test_jbig_decoded_size PROPERTIES
     SKIP_REGULAR_EXPRESSION "size gate not exercised: skipped")
 endif()
-
 
 if(TIFF_BUILD_UNITTESTS)
   add_subdirectory(unit)
