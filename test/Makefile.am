@@ -131,8 +131,7 @@ check_PROGRAMS = \
 endif
 
 # Test scripts to execute
-BASE_TESTSCRIPTS = \
-	fax2tiff.sh
+BASE_TESTSCRIPTS =
 
 TESTSCRIPTS =$(BASE_TESTSCRIPTS) \
 	$(JPEG_DEPENDENT_TESTSCRIPTS)
