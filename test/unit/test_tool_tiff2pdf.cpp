@@ -441,10 +441,14 @@ TEST(Tiff2PdfJpegPassthrough, DegenerateStripDoesNotCrash)
               0);
     TIFFClose(t);
 
-    /* The script accepted exit status 0 or 1, but never a crash. */
+    /* The script accepted exit status 0 or 1, but never a crash.  On
+     * Windows a crash surfaces as a negative exit code (no signalled
+     * flag), and -1 is the runner's could-not-run sentinel, so the code
+     * must be exactly 0 or 1. */
     ToolResult result = runTool("tiff2pdf", {"-o", pdfFile, tiffFile});
     EXPECT_FALSE(result.signalled) << "tiff2pdf crashed; stderr:\n"
                                    << result.errors;
+    EXPECT_GE(result.exitCode, 0) << "stderr:\n" << result.errors;
     EXPECT_LE(result.exitCode, 1) << "stderr:\n" << result.errors;
 
     std::remove(tiffFile.c_str());

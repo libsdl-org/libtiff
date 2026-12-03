@@ -50,7 +50,10 @@ std::vector<std::string> canonicalPsLines(const std::string &text)
         bool blank = false;
         for (char c : line)
         {
-            if (c == ' ' || c == '\t')
+            /* '\r' counts as a blank so a reference checked out with
+             * CRLF line endings (git text=auto on Windows) compares
+             * equal to the LF-normalised tool output. */
+            if (c == ' ' || c == '\t' || c == '\r')
             {
                 blank = true;
                 continue;
