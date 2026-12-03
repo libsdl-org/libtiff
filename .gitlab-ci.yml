@@ -32,6 +32,33 @@ basic-build:
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Debug static
 
+# Check that the sources are formatted with the clang-format version in the
+# CI image, which must match the version pinned for pre-commit. Like the
+# basic build, this runs in the pre-build stage and acts as a gate, and
+# also runs on forks so that merge requests are checked. On failure, the
+# required changes are saved as clang-format.patch.
+
+.clang-format-check:
+  stage: pre-build
+  script:
+    - sh build/check-clang-format
+  artifacts:
+    name: $CI_PROJECT_NAME-$CI_JOB_NAME
+    when: on_failure
+    paths:
+    - clang-format.patch
+
+clang-format-check-fork:
+  extends: .clang-format-check
+  tags: [saas-linux-small-amd64]
+  rules:
+    - if: '$CI_PROJECT_PATH != "libtiff/libtiff"'
+
+clang-format-check:
+  extends: .clang-format-check
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+
 # Doxygen library reference with Graphviz graphs. The build fails on any
 # Doxygen warning other than a graph size limit, and on missing briefs,
 # parameter documentation, parameter directions or return contracts.
