@@ -155,10 +155,11 @@ static void usage(int code)
 }
 
 #define checkEOF(tif, row, sample)                                             \
+    do                                                                         \
     {                                                                          \
         leof(TIFFFileName(tif), row, sample);                                  \
         goto bad;                                                              \
-    }
+    } while (0)
 
 static int CheckShortTag(TIFF *, TIFF *, int, const char *);
 static int CheckShort2Tag(TIFF *, TIFF *, int, const char *);
@@ -241,28 +242,28 @@ static int tiffcmp(TIFF *tif1, TIFF *tif2)
             for (row = 0; row < imagelength; row++)
             {
                 if (TIFFReadScanline(tif2, buf2, row, 0) < 0)
-                    checkEOF(tif2, row, -1) for (s = 0; s < samplesperpixel;
-                                                 s++)
-                    {
-                        if (TIFFReadScanline(tif1, buf1, row, s) < 0)
-                            checkEOF(tif1, row, s) if (SeparateCompare(
-                                                           1, s, row, buf2,
-                                                           buf1) < 0) goto bad1;
-                    }
+                    checkEOF(tif2, row, -1);
+                for (s = 0; s < samplesperpixel; s++)
+                {
+                    if (TIFFReadScanline(tif1, buf1, row, s) < 0)
+                        checkEOF(tif1, row, s);
+                    if (SeparateCompare(1, s, row, buf2, buf1) < 0)
+                        goto bad1;
+                }
             }
             break;
         case pack(PLANARCONFIG_CONTIG, PLANARCONFIG_SEPARATE):
             for (row = 0; row < imagelength; row++)
             {
                 if (TIFFReadScanline(tif1, buf1, row, 0) < 0)
-                    checkEOF(tif1, row, -1) for (s = 0; s < samplesperpixel;
-                                                 s++)
-                    {
-                        if (TIFFReadScanline(tif2, buf2, row, s) < 0)
-                            checkEOF(tif2, row, s) if (SeparateCompare(
-                                                           0, s, row, buf1,
-                                                           buf2) < 0) goto bad1;
-                    }
+                    checkEOF(tif1, row, -1);
+                for (s = 0; s < samplesperpixel; s++)
+                {
+                    if (TIFFReadScanline(tif2, buf2, row, s) < 0)
+                        checkEOF(tif2, row, s);
+                    if (SeparateCompare(0, s, row, buf1, buf2) < 0)
+                        goto bad1;
+                }
             }
             break;
         case pack(PLANARCONFIG_SEPARATE, PLANARCONFIG_SEPARATE):
@@ -270,22 +271,22 @@ static int tiffcmp(TIFF *tif1, TIFF *tif2)
                 for (row = 0; row < imagelength; row++)
                 {
                     if (TIFFReadScanline(tif1, buf1, row, s) < 0)
-                        checkEOF(tif1, row, s) if (TIFFReadScanline(tif2, buf2,
-                                                                    row, s) < 0)
-                            checkEOF(tif2, row,
-                                     s) if (ContigCompare(s, row, buf1, buf2,
-                                                          size1) < 0) goto bad1;
+                        checkEOF(tif1, row, s);
+                    if (TIFFReadScanline(tif2, buf2, row, s) < 0)
+                        checkEOF(tif2, row, s);
+                    if (ContigCompare(s, row, buf1, buf2, size1) < 0)
+                        goto bad1;
                 }
             break;
         case pack(PLANARCONFIG_CONTIG, PLANARCONFIG_CONTIG):
             for (row = 0; row < imagelength; row++)
             {
                 if (TIFFReadScanline(tif1, buf1, row, 0) < 0)
-                    checkEOF(tif1, row,
-                             -1) if (TIFFReadScanline(tif2, buf2, row, 0) < 0)
-                        checkEOF(tif2, row,
-                                 -1) if (ContigCompare(-1, row, buf1, buf2,
-                                                       size1) < 0) goto bad1;
+                    checkEOF(tif1, row, -1);
+                if (TIFFReadScanline(tif2, buf2, row, 0) < 0)
+                    checkEOF(tif2, row, -1);
+                if (ContigCompare(-1, row, buf1, buf2, size1) < 0)
+                    goto bad1;
             }
             break;
         default:
