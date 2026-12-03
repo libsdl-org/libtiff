@@ -112,9 +112,9 @@ endif
 # Executable programs which need to be built in order to support tests
 if TIFF_TESTS
 check_PROGRAMS = \
-	read_from_user_buffer strip_rw test_user_buffer_decode_failure test_read_buffer_setup test_postdecode_length \
+	read_from_user_buffer test_user_buffer_decode_failure test_postdecode_length \
 	test_open_options \
-	test_append_to_strip test_deflate_extra_data test_ycbcr_rgba_strip_read_size test_tile_index_overflow test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_sgilog_datafmt_change test_write_buffer_size test_mixed_read_write logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop test_jpeg_separate_short_scanline test_ojpeg_short_scanlines $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_deflate_extra_data test_ycbcr_rgba_strip_read_size test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_sgilog_datafmt_change logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_jpeg_upsampled_dir_switch test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop test_jpeg_separate_short_scanline test_ojpeg_short_scanlines $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # This list should contain the references files
@@ -181,8 +181,6 @@ IMAGES_EXTRA_DIST = \
 	$(TIFFIMAGES)
 
 
-strip_rw_SOURCES = strip_rw.c strip.c strip.h test_arrays.c test_arrays.h
-strip_rw_LDADD = $(LIBTIFF)
 logluv_fractional_rows_SOURCES = logluv_fractional_rows.c
 logluv_fractional_rows_LDADD = $(LIBTIFF)
 read_from_user_buffer_SOURCES = read_from_user_buffer.c
@@ -200,15 +198,9 @@ test_jbig_decoded_size_SOURCES = test_jbig_decoded_size.c
 test_jbig_decoded_size_LDADD = $(LIBTIFF)
 thunder_decode_SOURCES = thunder_decode.c
 thunder_decode_LDADD = $(LIBTIFF)
-test_read_buffer_setup_SOURCES = test_read_buffer_setup.c
-test_read_buffer_setup_LDADD = $(LIBTIFF)
 test_postdecode_length_SOURCES = test_postdecode_length.c
 test_postdecode_length_LDADD = $(LIBTIFF)
-test_negative_size_args_SOURCES = test_negative_size_args.c
-test_negative_size_args_LDADD = $(LIBTIFF)
 
-test_write_buffer_size_SOURCES = test_write_buffer_size.c
-test_write_buffer_size_LDADD = $(LIBTIFF)
 
 if BUILD_STATIC
 test_hash_set_SOURCES = test_hash_set.c
@@ -230,21 +222,15 @@ if HAVE_LZW
 test_predictor_encode_tile_failure_SOURCES = test_predictor_encode_tile_failure.c
 test_predictor_encode_tile_failure_LDADD = $(LIBTIFF)
 endif
-test_append_to_strip_SOURCES = test_append_to_strip.c
-test_append_to_strip_LDADD = $(LIBTIFF)
 test_deflate_extra_data_SOURCES = test_deflate_extra_data.c
 test_deflate_extra_data_LDADD = $(LIBTIFF)
 test_packbits_small_write_buffer_SOURCES = test_packbits_small_write_buffer.c
 test_packbits_small_write_buffer_LDADD = $(LIBTIFF)
 test_user_buffer_decode_failure_SOURCES = test_user_buffer_decode_failure.c
 test_user_buffer_decode_failure_LDADD = $(LIBTIFF)
-test_write_after_read_same_strip_SOURCES = test_write_after_read_same_strip.c
-test_write_after_read_same_strip_LDADD = $(LIBTIFF)
 test_jpeg_upsampled_dir_switch_SOURCES = test_jpeg_upsampled_dir_switch.c
 test_jpeg_upsampled_dir_switch_LDADD = $(LIBTIFF)
 
-test_mixed_read_write_SOURCES = test_mixed_read_write.c
-test_mixed_read_write_LDADD = $(LIBTIFF)
 
 test_sgilog_small_write_buffer_SOURCES = test_sgilog_small_write_buffer.c
 test_sgilog_small_write_buffer_LDADD = $(LIBTIFF)
@@ -252,8 +238,6 @@ test_jpeg_separate_short_scanline_SOURCES = test_jpeg_separate_short_scanline.c
 test_jpeg_separate_short_scanline_LDADD = $(LIBTIFF)
 test_sgilog_datafmt_change_SOURCES = test_sgilog_datafmt_change.c
 test_sgilog_datafmt_change_LDADD = $(LIBTIFF)
-test_tile_index_overflow_SOURCES = test_tile_index_overflow.c
-test_tile_index_overflow_LDADD = $(LIBTIFF)
 test_ycbcr_rgba_strip_read_size_SOURCES = test_ycbcr_rgba_strip_read_size.c
 test_ycbcr_rgba_strip_read_size_LDADD = $(LIBTIFF)
 test_RGBAImage_SOURCES = test_RGBAImage.c

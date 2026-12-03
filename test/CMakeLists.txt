@@ -88,12 +88,6 @@ set(IMAGES_EXTRA_DIST
 set(simple_tests)
 
 # Test programs
-add_executable(strip_rw ../placeholder.h)
-target_sources(strip_rw PRIVATE strip_rw.c strip.c test_arrays.c test_arrays.h)
-set_target_properties(strip_rw PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(strip_rw PRIVATE tiff tiff_port)
-list(APPEND simple_tests strip_rw)
-
 # LogLuv strip/tile row-multiple precondition (tif_luv.c)
 add_executable(logluv_fractional_rows ../placeholder.h)
 target_sources(logluv_fractional_rows PRIVATE logluv_fractional_rows.c)
@@ -145,28 +139,11 @@ set_target_properties(thunder_decode PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(thunder_decode PRIVATE tiff tiff_port)
 list(APPEND simple_tests thunder_decode)
 
-add_executable(test_read_buffer_setup ../placeholder.h)
-target_sources(test_read_buffer_setup PRIVATE test_read_buffer_setup.c)
-set_target_properties(test_read_buffer_setup PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_read_buffer_setup PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_read_buffer_setup)
 add_executable(test_postdecode_length ../placeholder.h)
 target_sources(test_postdecode_length PRIVATE test_postdecode_length.c)
 set_target_properties(test_postdecode_length PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_postdecode_length PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_postdecode_length)
-add_executable(test_write_buffer_size ../placeholder.h)
-target_sources(test_write_buffer_size PRIVATE test_write_buffer_size.c)
-set_target_properties(test_write_buffer_size PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_write_buffer_size PRIVATE tiff)
-list(APPEND simple_tests test_write_buffer_size)
-
-add_executable(test_negative_size_args ../placeholder.h)
-target_sources(test_negative_size_args PRIVATE test_negative_size_args.c)
-set_target_properties(test_negative_size_args PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_negative_size_args PRIVATE tiff)
-list(APPEND simple_tests test_negative_size_args)
-
 add_executable(read_from_user_buffer ../placeholder.h)
 target_sources(read_from_user_buffer PRIVATE read_from_user_buffer.c)
 target_link_libraries(read_from_user_buffer PRIVATE tiff tiff_port)
@@ -219,18 +196,7 @@ if(LZW_SUPPORT)
   target_link_libraries(test_predictor_encode_tile_failure PRIVATE tiff tiff_port)
   list(APPEND simple_tests test_predictor_encode_tile_failure)
 
-  add_executable(test_mixed_read_write ../placeholder.h)
-  target_sources(test_mixed_read_write PRIVATE test_mixed_read_write.c)
-  set_target_properties(test_mixed_read_write PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_mixed_read_write PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_mixed_read_write)
 endif()
-
-add_executable(test_append_to_strip ../placeholder.h)
-target_sources(test_append_to_strip PRIVATE test_append_to_strip.c)
-set_target_properties(test_append_to_strip PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_append_to_strip PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_append_to_strip)
 
 add_executable(test_deflate_extra_data ../placeholder.h)
 target_sources(test_deflate_extra_data PRIVATE test_deflate_extra_data.c)
@@ -249,12 +215,6 @@ target_sources(test_user_buffer_decode_failure PRIVATE test_user_buffer_decode_f
 set_target_properties(test_user_buffer_decode_failure PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_user_buffer_decode_failure PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_user_buffer_decode_failure)
-
-add_executable(test_write_after_read_same_strip ../placeholder.h)
-target_sources(test_write_after_read_same_strip PRIVATE test_write_after_read_same_strip.c)
-set_target_properties(test_write_after_read_same_strip PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_write_after_read_same_strip PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_write_after_read_same_strip)
 
 add_executable(test_jpeg_upsampled_dir_switch ../placeholder.h)
 target_sources(test_jpeg_upsampled_dir_switch PRIVATE test_jpeg_upsampled_dir_switch.c)
@@ -279,12 +239,6 @@ target_sources(test_sgilog_datafmt_change PRIVATE test_sgilog_datafmt_change.c)
 set_target_properties(test_sgilog_datafmt_change PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_sgilog_datafmt_change PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_sgilog_datafmt_change)
-
-add_executable(test_tile_index_overflow ../placeholder.h)
-target_sources(test_tile_index_overflow PRIVATE test_tile_index_overflow.c)
-set_target_properties(test_tile_index_overflow PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_tile_index_overflow PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_tile_index_overflow)
 
 if(PIXARLOG_SUPPORT)
   add_executable(test_pixarlog_write ../placeholder.h)
@@ -376,11 +330,6 @@ endforeach()
 if(WEBP_SUPPORT AND EMSCRIPTEN)
   # Emscripten is pretty finnicky about linker flags.
   # It needs --shared-memory if and only if atomics or bulk-memory is used.
-  foreach(target
-          strip_rw
-          )
-    target_link_options(${target} PUBLIC "-Wl,--shared-memory")
-  endforeach()
   if(JPEG_SUPPORT)
     target_link_options(raw_decode PUBLIC "-Wl,--shared-memory")
   endif()
@@ -433,10 +382,6 @@ set_tests_properties(test_sgilog_small_write_buffer test_logluv_stale_tags
   logluv_fractional_rows test_sgilog_datafmt_change
   PROPERTIES
   SKIP_REGULAR_EXPRESSION "SGILog compression support is not configured: skipped")
-if(LZW_SUPPORT)
-  set_tests_properties(test_mixed_read_write PROPERTIES
-    SKIP_REGULAR_EXPRESSION "LZW compression support is not configured, skipping")
-endif()
 if(JBIG_SUPPORT)
   set_tests_properties(test_jbig_decoded_size PROPERTIES
     SKIP_REGULAR_EXPRESSION "size gate not exercised: skipped")
