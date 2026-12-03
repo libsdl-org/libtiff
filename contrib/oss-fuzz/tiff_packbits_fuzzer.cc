@@ -66,10 +66,14 @@ tmsize_t memRead(thandle_t handle, void *buf, tmsize_t want)
 {
     MemFile *m = static_cast<MemFile *>(handle);
     if (want < 0 || m->pos >= m->size)
+    {
         return 0;
+    }
     toff_t avail = m->size - m->pos;
     if (static_cast<toff_t>(want) > avail)
+    {
         want = static_cast<tmsize_t>(avail);
+    }
     memcpy(buf, m->data + m->pos, static_cast<size_t>(want));
     m->pos += static_cast<toff_t>(want);
     return want;
@@ -97,7 +101,9 @@ toff_t memSeek(thandle_t handle, toff_t off, int whence)
     }
     /* Refuse wrap-around rather than silently aliasing a valid offset. */
     if (off > static_cast<toff_t>(-1) - base)
+    {
         return static_cast<toff_t>(-1);
+    }
     m->pos = base + off;
     return m->pos;
 }
@@ -192,7 +198,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
     const std::vector<uint8_t> payload = fdp.ConsumeRemainingBytes<uint8_t>();
     if (payload.empty())
+    {
         return 0;
+    }
 
     const std::vector<uint8_t> tiff = buildPackBitsTiff(width, height, payload);
 
@@ -208,7 +216,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                                static_cast<thandle_t>(&mem), memRead, memWrite,
                                memSeek, memClose, memSize, nullptr, nullptr);
     if (!tif)
+    {
         return 0;
+    }
 
     const tmsize_t stripSize = TIFFStripSize(tif);
     if (stripSize > 0)

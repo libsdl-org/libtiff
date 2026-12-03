@@ -53,7 +53,9 @@ std::string joined(const std::vector<std::string> &v)
 {
     std::string out;
     for (const auto &s : v)
+    {
         out += s + "\n";
+    }
     return out;
 }
 
@@ -113,7 +115,9 @@ std::string desc(TIFF *tif)
     const char *value = nullptr;
     if (TIFFGetField(tif, TIFFTAG_IMAGEDESCRIPTION, &value) != 1 ||
         value == nullptr)
+    {
         return "<unset>";
+    }
     return value;
 }
 
@@ -164,10 +168,13 @@ std::vector<std::string> chainDescs(MemoryTiff &mt)
     auto tif = adopt(mt.open("r", cap.options()));
     EXPECT_NE(tif, nullptr);
     if (!tif)
+    {
         return out;
+    }
     do
+    {
         out.push_back(desc(tif.get()));
-    while (TIFFReadDirectory(tif.get()));
+    } while (TIFFReadDirectory(tif.get()));
     tif.reset();
     EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
     return out;
@@ -573,8 +580,10 @@ TEST(StripGrowth, DeclaredHeightAllocatesEveryStripUpFront)
     ASSERT_NE(rd, nullptr);
     ASSERT_EQ(TIFFNumberOfStrips(rd.get()), 4u);
     for (uint32_t s = 0; s < 4; s++)
+    {
         ASSERT_NO_FATAL_FAILURE(
             expectFill(rd.get(), s, static_cast<uint8_t>(0xB0 + s), 1));
+    }
     EXPECT_TRUE(rcap.errors().empty()) << joined(rcap.errors());
 }
 
@@ -611,8 +620,10 @@ TEST(StripGrowth, ScanlinesPastTheDeclaredHeightGrowTheImage)
     EXPECT_EQ(length, 4u);
     ASSERT_EQ(TIFFNumberOfStrips(rd.get()), 4u);
     for (uint32_t s = 0; s < 4; s++)
+    {
         ASSERT_NO_FATAL_FAILURE(
             expectFill(rd.get(), s, static_cast<uint8_t>(0xB0 + s), 1));
+    }
     EXPECT_TRUE(rcap.errors().empty()) << joined(rcap.errors());
 }
 
@@ -696,10 +707,14 @@ SweepOutcome runCanonical(MemoryTiff &mt, const char *mode, ErrorCapture &cap)
         if (TIFFWriteEncodedStrip(tif, s, buf.data(),
                                   static_cast<tmsize_t>(buf.size())) !=
             static_cast<tmsize_t>(buf.size()))
+        {
             out.callFailed = true;
+        }
     }
     if (TIFFWriteDirectory(tif) != 1)
+    {
         out.callFailed = true;
+    }
     TIFFClose(tif);
     return out;
 }
@@ -766,9 +781,13 @@ TEST_P(FaultSweep, EveryFaultIndexSurfacesAnErrorWithoutCrashing)
             " fault at call " + std::to_string(i));
         MemoryTiff mt;
         if (c.kind == FaultKind::write)
+        {
             mt.failWritesAfter(i);
+        }
         else
+        {
             mt.failSeeksAfter(i);
+        }
         ErrorCapture cap;
         const SweepOutcome out = runCanonical(mt, c.mode, cap);
         /* The fault surfaces as a failing call or an error diagnostic. */
@@ -825,7 +844,9 @@ FileState classify(const std::vector<uint8_t> &bytes)
     ErrorCapture cap;
     auto rd = adopt(snap.open("r", cap.options()));
     if (rd == nullptr)
+    {
         return FileState::unreadable;
+    }
     const std::string d = desc(rd.get());
     std::vector<uint8_t> buf(size_t{kWidth} * 2, 0xEE);
     const bool pixels =
@@ -835,11 +856,17 @@ FileState classify(const std::vector<uint8_t> &bytes)
         std::all_of(buf.begin(), buf.end(),
                     [](uint8_t b) { return b == 0x3C; });
     if (!pixels)
+    {
         return FileState::unreadable;
+    }
     if (d == kDescBase)
+    {
         return FileState::original;
+    }
     if (d == kDescGrown)
+    {
         return FileState::rewritten;
+    }
     return FileState::corruptedTag;
 }
 
@@ -858,7 +885,9 @@ FileState faultedRewrite(const std::vector<uint8_t> &original, bool relocate,
     TIFF *tif = mt.open("r+", cap.options());
     EXPECT_NE(tif, nullptr);
     if (tif == nullptr)
+    {
         return FileState::unreadable;
+    }
     EXPECT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEDESCRIPTION, kDescGrown), 1);
     mt.failWritesAfter(faultIndex);
     const int wrote =
@@ -866,11 +895,17 @@ FileState faultedRewrite(const std::vector<uint8_t> &original, bool relocate,
     TIFFClose(tif); /* must not crash on the faulted handle */
     mt.resetFaults();
     if (writesTaken != nullptr)
+    {
         *writesTaken = mt.writeCalls();
+    }
     if (wrote != 1) /* every faulted run is diagnosed */
+    {
         EXPECT_FALSE(cap.errors().empty());
+    }
     else
+    {
         EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    }
     return classify(mt.data());
 }
 

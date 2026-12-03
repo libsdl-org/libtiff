@@ -78,8 +78,12 @@ size_t warningsSince(ErrorCapture &cap, const Mark &m)
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -151,14 +155,22 @@ std::vector<uint8_t> expectedStrip(const Config &c, uint32_t strip)
     std::vector<uint8_t> buf;
     buf.reserve(rowBytes(c) * stripRows(c, strip));
     for (uint32_t row = first; row < first + stripRows(c, strip); row++)
+    {
         for (uint32_t col = 0; col < c.width; col++)
         {
             if (c.planar == PLANARCONFIG_CONTIG)
+            {
                 for (uint16_t s = 0; s < c.spp; s++)
+                {
                     buf.push_back(pixel(row, col, s));
+                }
+            }
             else
+            {
                 buf.push_back(pixel(row, col, plane));
+            }
         }
+    }
     return buf;
 }
 
@@ -232,7 +244,9 @@ void expectImage(MemoryTiff &mt, const Config &c)
     ASSERT_NE(tif, nullptr);
     ASSERT_EQ(TIFFNumberOfStrips(tif.get()), numStrips(c));
     for (uint32_t s = 0; s < numStrips(c); s++)
+    {
         ASSERT_NO_FATAL_FAILURE(expectStrip(tif.get(), c, s));
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -245,7 +259,9 @@ std::vector<uint8_t> readRaw(TIFF *tif, uint32_t strip)
     const tmsize_t n = TIFFReadRawStrip(tif, strip, raw.data(), kWholeStrip);
     EXPECT_EQ(n, static_cast<tmsize_t>(count)) << "strip " << strip;
     if (n < 0)
+    {
         raw.clear();
+    }
     return raw;
 }
 
@@ -599,7 +615,9 @@ TEST(StripIORaw, WriteRawAppendsAndReadsBack)
     auto tif = adopt(mt.open("r", cap.options()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t s = 0; s < numStrips(c); s++)
+    {
         EXPECT_EQ(readRaw(tif.get(), s), expectedStrip(c, s)) << "strip " << s;
+    }
     EXPECT_TRUE(cap.errors().empty());
 }
 
@@ -729,7 +747,9 @@ TEST(StripIOReadBuffer, LibraryBufferWorks)
         EXPECT_EQ(TIFFReadBufferSetup(tif.get(), nullptr, size), 1)
             << "size " << size;
         for (uint32_t s = 0; s < numStrips(c); s++)
+        {
             ASSERT_NO_FATAL_FAILURE(expectStrip(tif.get(), c, s));
+        }
     }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -755,7 +775,9 @@ TEST(StripIOReadBuffer, LibraryBufferOfSizeZeroFails)
     EXPECT_TRUE(anyContains(errorsSince(cap, m), "Invalid buffer size"));
     EXPECT_EQ(warningsSince(cap, m), 0u);
     for (uint32_t s = 0; s < numStrips(c); s++)
+    {
         ASSERT_NO_FATAL_FAILURE(expectStrip(tif.get(), c, s));
+    }
     EXPECT_EQ(cap.errors().size(), m.errors + 1);
 }
 
@@ -1185,7 +1207,9 @@ TEST(StripIOUserBuffer, DecodesSuppliedBytesNotFile)
 TEST(StripIODeflate, EncodedRoundTripAndUserBuffer)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_ADOBE_DEFLATE))
+    {
         GTEST_SKIP() << "Deflate codec not configured";
+    }
 
     const Config c = kRgbContig;
     MemoryTiff mt;

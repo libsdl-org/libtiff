@@ -48,7 +48,9 @@ static int make_tiff(const char *filename, uint16_t photometric,
     int i;
 
     if (tif == NULL)
+    {
         return 0;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, WIDTH);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, HEIGHT);
     TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
@@ -58,7 +60,9 @@ static int make_tiff(const char *filename, uint16_t photometric,
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, HEIGHT);
     TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_16BIT);
     for (i = 0; i < WIDTH * spp; i++)
+    {
         row[i] = (int16_t)(1000 + 37 * i);
+    }
     for (y = 0; y < HEIGHT; y++)
     {
         if (TIFFWriteScanline(tif, row, y, 0) < 0)
@@ -81,18 +85,24 @@ static int check(const char *filename, const char *mode, int new_datafmt)
     int i, ret = 1;
 
     if (tif == NULL)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_8BIT);
     buf = (unsigned char *)malloc((size_t)TIFFScanlineSize(tif));
     if (buf == NULL || TIFFReadScanline(tif, buf, 0, 0) < 0)
+    {
         goto end;
+    }
     free(buf);
 
     TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, new_datafmt);
     size = TIFFScanlineSize(tif);
     buf = (unsigned char *)malloc((size_t)size + GUARD);
     if (buf == NULL)
+    {
         goto end;
+    }
     for (row = 1;; row = 0)
     {
         memset(buf + size, 0xA5, GUARD);
@@ -125,7 +135,9 @@ static int check(const char *filename, const char *mode, int new_datafmt)
             }
         }
         if (row == 0)
+        {
             break;
+        }
     }
     ret = 0;
 end:
@@ -146,11 +158,15 @@ static int check_from_raw(const char *filename)
     int ret = 1;
 
     if (tif == NULL)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW);
     raster = (uint32_t *)malloc((size_t)TIFFScanlineSize(tif));
     if (raster == NULL || TIFFReadScanline(tif, raster, 0, 0) < 0)
+    {
         goto end;
+    }
     free(raster);
     raster = NULL;
     TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_8BIT);

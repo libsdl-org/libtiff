@@ -15,9 +15,13 @@ tmsize_t MemoryTiff::readProc(thandle_t h, void *buf, tmsize_t size)
 {
     auto *m = static_cast<MemoryTiff *>(h);
     if (m->readCalls_++ >= m->readFailAt_)
+    {
         return static_cast<tmsize_t>(-1);
+    }
     if (size <= 0 || m->pos_ >= m->data_.size())
+    {
         return 0;
+    }
     uint64_t avail = m->data_.size() - m->pos_;
     uint64_t n = static_cast<uint64_t>(size) < avail
                      ? static_cast<uint64_t>(size)
@@ -31,12 +35,18 @@ tmsize_t MemoryTiff::writeProc(thandle_t h, void *buf, tmsize_t size)
 {
     auto *m = static_cast<MemoryTiff *>(h);
     if (m->writeCalls_++ >= m->writeFailAt_)
+    {
         return static_cast<tmsize_t>(-1);
+    }
     if (size <= 0)
+    {
         return 0;
+    }
     uint64_t end = m->pos_ + static_cast<uint64_t>(size);
     if (end > m->data_.size())
+    {
         m->data_.resize(static_cast<size_t>(end), 0); /* zero-fills any gap */
+    }
     std::memcpy(m->data_.data() + m->pos_, buf, static_cast<size_t>(size));
     m->pos_ = end;
     return size;
@@ -46,7 +56,9 @@ toff_t MemoryTiff::seekProc(thandle_t h, toff_t off, int whence)
 {
     auto *m = static_cast<MemoryTiff *>(h);
     if (m->seekCalls_++ >= m->seekFailAt_)
+    {
         return static_cast<toff_t>(-1);
+    }
     switch (whence)
     {
         case SEEK_SET:
@@ -90,7 +102,9 @@ TIFF *MemoryTiff::open(const char *mode, TIFFOpenOptions *opts)
 {
     pos_ = 0;
     if (mode[0] == 'w')
+    {
         data_.clear();
+    }
     return TIFFClientOpenExt("memory.tif", mode, this, readProc, writeProc,
                              seekProc, closeProc, sizeProc,
                              mapEnabled_ ? mapProc : nullptr,
@@ -111,7 +125,9 @@ std::string formatMessage(const char *module, const char *fmt, va_list ap)
         msg += ": ";
     }
     if (n > 0)
+    {
         msg += buf;
+    }
     return msg;
 }
 
@@ -136,8 +152,12 @@ ErrorCapture::~ErrorCapture() { TIFFOpenOptionsFree(opts_); }
 bool ErrorCapture::errorsContain(const char *substr) const
 {
     for (const auto &e : errors_)
+    {
         if (e.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -174,8 +194,12 @@ std::vector<std::string> &GlobalDiagnostics::warnings()
 bool GlobalDiagnostics::errorsContain(const char *substr)
 {
     for (const auto &e : errors())
+    {
         if (e.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -195,12 +219,18 @@ void GlobalDiagnostics::onWarning(const char *module, const char *fmt,
                                   std::initializer_list<std::string> phrases)
 {
     if (msg.compare(0, module.size() + 2, module + ": ") != 0)
+    {
         return ::testing::AssertionFailure()
                << "\"" << msg << "\" is not reported by " << module;
+    }
     for (const auto &p : phrases)
+    {
         if (msg.find(p) == std::string::npos)
+        {
             return ::testing::AssertionFailure()
                    << "\"" << msg << "\" does not contain \"" << p << "\"";
+        }
+    }
     return ::testing::AssertionSuccess();
 }
 

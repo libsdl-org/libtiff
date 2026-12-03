@@ -27,7 +27,9 @@ static int test_smin_raw(void)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
@@ -46,13 +48,17 @@ static int test_smin_raw(void)
     tmsize_t sz = TIFFScanlineSize(tif);
     unsigned char *buf = (unsigned char *)calloc(1, (size_t)(sz > 0 ? sz : 1));
     for (uint32_t y = 0; y < 2; y++)
+    {
         TIFFWriteEncodedStrip(tif, y, buf, sz);
+    }
     free(buf);
     TIFFClose(tif);
 
     tif = TIFFOpen(fname, "r");
     if (!tif)
+    {
         return 1;
+    }
     uint16_t bps = 0, spp = 0;
     TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bps);
     TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &spp);
@@ -73,7 +79,9 @@ static int test_table_float(int use_colormap)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
@@ -85,11 +93,17 @@ static int test_table_float(int use_colormap)
 
     uint16_t table[256];
     for (int i = 0; i < 256; i++)
+    {
         table[i] = (uint16_t)(i * 257);
+    }
     if (use_colormap)
+    {
         TIFFSetField(tif, TIFFTAG_COLORMAP, table, table, table);
+    }
     else
+    {
         TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, table, table, table);
+    }
 
     if (!TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_FLOAT))
     {
@@ -100,19 +114,27 @@ static int test_table_float(int use_colormap)
     tmsize_t sz = TIFFScanlineSize(tif);
     unsigned char *buf = (unsigned char *)calloc(1, (size_t)(sz > 0 ? sz : 1));
     for (uint32_t y = 0; y < 2; y++)
+    {
         TIFFWriteEncodedStrip(tif, y, buf, sz);
+    }
     free(buf);
     TIFFClose(tif);
 
     tif = TIFFOpen(fname, "r");
     if (!tif)
+    {
         return 1;
+    }
     uint16_t *r, *g, *b;
     int has_table;
     if (use_colormap)
+    {
         has_table = TIFFGetField(tif, TIFFTAG_COLORMAP, &r, &g, &b);
+    }
     else
+    {
         has_table = TIFFGetField(tif, TIFFTAG_TRANSFERFUNCTION, &r, &g, &b);
+    }
     TIFFClose(tif);
 
     if (has_table)
@@ -128,7 +150,9 @@ static int test_smin_16bit(void)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
@@ -143,13 +167,17 @@ static int test_smin_16bit(void)
     tmsize_t sz = TIFFScanlineSize(tif);
     unsigned char *buf = (unsigned char *)calloc(1, (size_t)(sz > 0 ? sz : 1));
     for (uint32_t y = 0; y < 2; y++)
+    {
         TIFFWriteEncodedStrip(tif, y, buf, sz);
+    }
     free(buf);
     TIFFClose(tif);
 
     tif = TIFFOpen(fname, "r");
     if (!tif)
+    {
         return 1;
+    }
     double dv;
     int has_smin = TIFFGetField(tif, TIFFTAG_SMINSAMPLEVALUE, &dv);
     TIFFClose(tif);
@@ -167,7 +195,9 @@ static int test_setter_after_write(void)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
@@ -198,7 +228,9 @@ static int test_smin_logl_float(void)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
@@ -226,7 +258,9 @@ static int test_smin_logl_float(void)
     }
     float row[8];
     for (int x = 0; x < 8; x++)
+    {
         row[x] = 0.125f * (float)(x + 1);
+    }
     for (uint32_t y = 0; y < 2; y++)
     {
         if (TIFFWriteEncodedStrip(tif, y, row, sz) != sz)
@@ -241,7 +275,9 @@ static int test_smin_logl_float(void)
 
     tif = TIFFOpen(fname, "r");
     if (!tif)
+    {
         return 1;
+    }
     double dv;
     int has_smin = TIFFGetField(tif, TIFFTAG_SMINSAMPLEVALUE, &dv);
     int has_smax = TIFFGetField(tif, TIFFTAG_SMAXSAMPLEVALUE, &dv);

@@ -67,22 +67,34 @@ int main(int argc, char **argv)
     }
 
     for (i = 0; i < (WIDTH / 8) / 2; i++)
+    {
         scan_line[i] = 0;
+    }
 
     for (i = (WIDTH / 8) / 2; i < (WIDTH / 8); i++)
+    {
         scan_line[i] = 255;
+    }
 
     for (i = 0; i < HEIGHT / 2; i++)
+    {
         TIFFWriteScanline(tif, scan_line, (uint32_t)i, 0);
+    }
 
     for (i = 0; i < (WIDTH / 8) / 2; i++)
+    {
         scan_line[i] = 255;
+    }
 
     for (i = (WIDTH / 8) / 2; i < (WIDTH / 8); i++)
+    {
         scan_line[i] = 0;
+    }
 
     for (i = HEIGHT / 2; i < HEIGHT; i++)
+    {
         TIFFWriteScanline(tif, scan_line, (uint32_t)i, 0);
+    }
 
     free(scan_line);
     TIFFClose(tif);

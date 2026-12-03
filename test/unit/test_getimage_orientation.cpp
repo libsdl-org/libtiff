@@ -121,7 +121,9 @@ uint8_t coordByte(uint32_t i) { return static_cast<uint8_t>(0x20 + 0x30 * i); }
         const uint32_t x = (r - 0x20u) / 0x30u;
         const uint32_t y = (g - 0x20u) / 0x30u;
         if (x == col && y == row)
+        {
             return ::testing::AssertionSuccess();
+        }
         return ::testing::AssertionFailure()
                << "holds stored pixel (" << x << ", " << y << "), expected ("
                << col << ", " << row << ")";
@@ -146,6 +148,7 @@ void expectPlacement(const std::vector<uint32_t> &raster, int fileOrientation,
     const bool hflip = onLeftEdge(fileCorner) != onLeftEdge(reqCorner);
     ASSERT_EQ(raster.size(), size_t{kWidth} * kHeight);
     for (uint32_t ry = 0; ry < kHeight; ry++)
+    {
         for (uint32_t rx = 0; rx < kWidth; rx++)
         {
             const uint32_t row = vflip ? kHeight - 1 - ry : ry;
@@ -154,6 +157,7 @@ void expectPlacement(const std::vector<uint32_t> &raster, int fileOrientation,
                 << "file orientation " << fileOrientation << " requested "
                 << reqOrientation << " raster y " << ry << " x " << rx;
         }
+    }
 }
 
 /* ===================================================================
@@ -202,6 +206,7 @@ void writeOriented(MemoryTiff &mt, uint16_t orientation, bool tiled)
         ASSERT_EQ(TIFFNumberOfTiles(tif.get()), 1u);
         std::vector<uint8_t> buf;
         for (uint32_t row = 0; row < th; row++)
+        {
             for (uint32_t col = 0; col < tw; col++)
             {
                 const bool inside = row < kHeight && col < kWidth;
@@ -209,6 +214,7 @@ void writeOriented(MemoryTiff &mt, uint16_t orientation, bool tiled)
                 buf.push_back(inside ? coordByte(row) : kTilePadding);
                 buf.push_back(inside ? kBlueMarker : kTilePadding);
             }
+        }
         const tmsize_t size = static_cast<tmsize_t>(buf.size());
         ASSERT_EQ(TIFFWriteEncodedTile(tif.get(), 0, buf.data(), size), size);
     }
@@ -254,7 +260,9 @@ void patchOrientationValue(MemoryTiff &mt, uint16_t value)
     {
         const size_t e = ifd + 2 + 12 * size_t{i};
         if (get16(e) != TIFFTAG_ORIENTATION)
+        {
             continue;
+        }
         ASSERT_EQ(get16(e + 2), static_cast<uint32_t>(TIFF_SHORT));
         ASSERT_EQ(get32(e + 4), 1u);
         d.at(e + 8) = static_cast<uint8_t>(value & 0xFF);
@@ -382,9 +390,11 @@ TEST(ReadRGBAImage, UsesBotLeftRequestForEveryFileOrientation)
             ASSERT_EQ(cap.warnings().size(), 2u)
                 << "file orientation " << fileOrientation;
             for (const auto &w : cap.warnings())
+            {
                 EXPECT_TRUE(isDiag(
                     w, "memory.tif",
                     {"cannot rotate but only flip", "BOTLEFT", "LEFTBOT"}));
+            }
         }
         else
         {
@@ -560,8 +570,10 @@ TEST(OrientationTag, SetFieldRefusesOutOfRangeValues)
         auto tif = adopt(mt.open("wl", cap.options()));
         ASSERT_NE(tif, nullptr);
         for (uint16_t v = 1; v <= 8; v++)
+        {
             EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_ORIENTATION, v), 1)
                 << "orientation " << v;
+        }
         for (uint16_t bad : {uint16_t{0}, uint16_t{9}})
         {
             const size_t errors = cap.errors().size();

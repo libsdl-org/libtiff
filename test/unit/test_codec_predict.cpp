@@ -50,7 +50,9 @@ class Predictor : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+        {
             GTEST_SKIP() << "LZW codec not configured";
+        }
     }
 };
 
@@ -93,7 +95,9 @@ std::vector<uint8_t> readRawStrip0(MemoryTiff &mem)
     TIFF *r = mem.open("r");
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     const tmsize_t rawSize = TIFFRawStripSize(r, 0);
     EXPECT_GT(rawSize, 0);
     std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
@@ -136,7 +140,9 @@ std::vector<uint8_t> minimalLzwStrip()
     TIFF *w = mem.open("wl");
     EXPECT_NE(w, nullptr);
     if (w == nullptr)
+    {
         return {};
+    }
     setLzwFields(w, 1, 1, 8, 1, PREDICTOR_NONE, 1);
     uint8_t pixel = 0x55;
     EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, &pixel, 1), 1);
@@ -196,9 +202,11 @@ void floatingPointRoundTrip(const char *mode, MemoryTiff &mem)
     constexpr uint32_t kLength = 2;
     std::vector<Sample> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] =
             static_cast<Sample>((i % 2 ? -1.0 : 1.0) *
                                 (static_cast<double>(i) * 0.3125 + 1.0 / 3.0));
+    }
     const tmsize_t byteCount =
         static_cast<tmsize_t>(pixels.size() * sizeof(Sample));
 
@@ -469,16 +477,22 @@ TEST_F(Predictor, MultiStripScanlineRoundTrip)
 
     std::vector<uint8_t> pixels(kWidth * kLength);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         for (uint32_t x = 0; x < kWidth; x++)
+        {
             pixels[y * kWidth + x] =
                 static_cast<uint8_t>(y * 40 + x * x * 7 + 3);
+        }
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open("wl");
     ASSERT_NE(w, nullptr);
     setLzwFields(w, kWidth, kLength, 8, 1, PREDICTOR_HORIZONTAL, kRowsPerStrip);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(w, &pixels[y * kWidth], y, 0), 1) << y;
+    }
     TIFFClose(w);
 
     ErrorCapture capture;
@@ -578,7 +592,9 @@ std::vector<uint8_t> encodeYCbCrTile(uint16_t predictor,
     TIFF *r = mem.open("r");
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     uint64_t *byteCounts = nullptr;
     EXPECT_EQ(TIFFGetField(r, TIFFTAG_TILEBYTECOUNTS, &byteCounts), 1);
     const tmsize_t rawSize =
@@ -605,7 +621,9 @@ std::vector<uint8_t> decodeYCbCrTile(uint16_t predictor,
     TIFF *r = mem.open("r", capture.options());
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     std::vector<uint8_t> out(static_cast<size_t>(TIFFTileSize(r)));
     const tmsize_t size = static_cast<tmsize_t>(out.size());
     EXPECT_EQ(TIFFReadEncodedTile(r, 0, out.data(), size), size);
@@ -630,12 +648,18 @@ TEST_F(Predictor, SubsampledYCbCrTileDifferencesFullWidthRows)
 
     std::vector<uint8_t> pixels(kTileBytes);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i * 7 + (i >> 3));
+    }
     std::vector<uint8_t> deltas(pixels);
     for (size_t row = 0; row < kTileBytes; row += kRowBytes)
+    {
         for (size_t i = kRowBytes - 1; i >= kStride; i--)
+        {
             deltas[row + i] = static_cast<uint8_t>(pixels[row + i] -
                                                    pixels[row + i - kStride]);
+        }
+    }
 
     {
         SCOPED_TRACE("encode: PREDICTOR 2 file holds 48-byte-row deltas");

@@ -96,8 +96,12 @@ int nullDataHandler(TIFF *tif, void *user_data, const char *module,
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -120,7 +124,9 @@ void writeImageWithStrings(MemoryTiff &mem, const std::vector<uint32_t> &tags,
                            static_cast<uint16_t>(PHOTOMETRIC_MINISBLACK)),
               1);
     for (uint32_t tag : tags)
+    {
         ASSERT_EQ(TIFFSetField(tif.get(), tag, text.c_str()), 1);
+    }
     std::vector<uint8_t> row(kWidth, 0);
     ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), 0, 0), 1);
 }
@@ -260,7 +266,9 @@ TEST(OpenOptionsAlloc, DefaultsBehaveLikeNoOptions)
     TiffPtr tif = adopt(mem.open("r", opts.get()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t tag : kStringTags)
+    {
         EXPECT_TRUE(hasString(tif.get(), tag, big)) << "tag " << tag;
+    }
     EXPECT_TRUE(GlobalDiagnostics::errors().empty());
     EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 }
@@ -670,7 +678,9 @@ TEST(OpenOptionsMaxCumulatedMemAlloc, SameValueAsSingleLimitOpensCleanly)
     TiffPtr tif = adopt(mem.open("r", capture.options()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t tag : kStringTags)
+    {
         EXPECT_TRUE(hasString(tif.get(), tag, kEightK)) << "tag " << tag;
+    }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
 }
@@ -686,8 +696,12 @@ TEST(OpenOptionsMaxCumulatedMemAlloc, LimitCountsAcrossAllocations)
     EXPECT_FALSE(capture.errors().empty());
     int present = 0;
     for (uint32_t tag : kStringTags)
+    {
         if (hasString(tif.get(), tag, kEightK))
+        {
             ++present;
+        }
+    }
     EXPECT_LT(present, static_cast<int>(kStringTags.size()));
 }
 
@@ -700,7 +714,9 @@ TEST(OpenOptionsMaxCumulatedMemAlloc, GenerousLimitOpensCleanly)
     TiffPtr tif = adopt(mem.open("r", capture.options()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t tag : kStringTags)
+    {
         EXPECT_TRUE(hasString(tif.get(), tag, kEightK)) << "tag " << tag;
+    }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
 }
@@ -715,7 +731,9 @@ TEST(OpenOptionsMaxCumulatedMemAlloc, ZeroRemovesLimit)
     TiffPtr tif = adopt(mem.open("r", capture.options()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t tag : kStringTags)
+    {
         EXPECT_TRUE(hasString(tif.get(), tag, kEightK)) << "tag " << tag;
+    }
     EXPECT_TRUE(capture.errors().empty());
 }
 

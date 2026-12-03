@@ -74,7 +74,9 @@ extern "C"
     (void)s;
     ++g_interposed_calls;
     if (g_inject_oversize)
+    {
         return (unsigned long)-1; /* larger than TIFF_TMSIZE_T_MAX */
+    }
     return DECODED_SIZE;
 }
 
@@ -99,7 +101,9 @@ static int write_test_file(void)
     tmsize_t written;
 
     if (tif == NULL)
+    {
         return 0;
+    }
     if (!TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, WIDTH) ||
         !TIFFSetField(tif, TIFFTAG_IMAGELENGTH, HEIGHT) ||
         !TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1) ||
@@ -128,7 +132,9 @@ static tmsize_t read_strip(void)
     {
         free(buffer);
         if (tif != NULL)
+        {
             TIFFClose(tif);
+        }
         return -1;
     }
     n = TIFFReadEncodedStrip(tif, 0, buffer, (tmsize_t)(WIDTH * HEIGHT / 8));

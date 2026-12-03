@@ -296,11 +296,14 @@ int main(int argc, char *argv[])
     while ((c = getopt(argc, argv,
                        "b:d:h:H:W:L:M:i:w:l:o:O:P:C:r:t:acemxyzps1238DT")) !=
            -1)
+    {
         switch (c)
         {
             case 'M':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'b':
                 bottommargin = atof(optarg);
@@ -464,6 +467,7 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
 
     if (useImagemask == TRUE)
     {
@@ -527,7 +531,9 @@ int main(int argc, char *argv[])
     }
 
     if ((generateEPSF == TRUE) && (PSavoiddeadzone == TRUE))
+    {
         PSavoiddeadzone = FALSE;
+    }
 
     for (; argc - optind > 0; optind++)
     {
@@ -561,11 +567,17 @@ int main(int argc, char *argv[])
         }
     }
     if (np)
+    {
         PSTail(output, np);
+    }
     else
+    {
         usage(EXIT_FAILURE);
+    }
     if (output != stdout)
+    {
         fclose(output);
+    }
     return (EXIT_SUCCESS);
 }
 
@@ -593,7 +605,9 @@ static int checkImage(TIFF *tif)
             else
             {
                 if (level2 || level3)
+                {
                     break;
+                }
                 TIFFError(filename, "Can not handle image with %s",
                           "PhotometricInterpretation=YCbCr");
                 return (0);
@@ -655,7 +669,9 @@ static int checkImage(TIFF *tif)
             return (0);
     }
     if (planarconfiguration == PLANARCONFIG_SEPARATE && extrasamples > 0)
+    {
         TIFFWarning(filename, "Ignoring extra samples");
+    }
     return (1);
 }
 
@@ -730,17 +746,25 @@ static void setupPageState(TIFF *tif, uint32_t *pw, uint32_t *ph, double *pprw,
     TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, pw);
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, ph);
     if (res_unit == 0) /* Not specified as command line option */
+    {
         if (!TIFFGetFieldDefaulted(tif, TIFFTAG_RESOLUTIONUNIT, &res_unit))
+        {
             res_unit = RESUNIT_INCH;
+        }
+    }
     /*
      * Calculate printable area.
      */
     if (!TIFFGetField(tif, TIFFTAG_XRESOLUTION, &xres) ||
         fabs((double)xres) < 0.0000001)
+    {
         xres = PS_UNIT_SIZE;
+    }
     if (!TIFFGetField(tif, TIFFTAG_YRESOLUTION, &yres) ||
         fabs((double)yres) < 0.0000001)
+    {
         yres = PS_UNIT_SIZE;
+    }
     switch (res_unit)
     {
         case RESUNIT_CENTIMETER:
@@ -764,13 +788,21 @@ static void setupPageState(TIFF *tif, uint32_t *pw, uint32_t *ph, double *pprw,
      * Size but may have x and/or y resolutions of 1 pixel per undefined unit.
      */
     if ((xres > 1.0f) && (!TIFF_FLOAT_EQ(xres, PS_UNIT_SIZE)))
+    {
         *pprw = (double)PSUNITS(*pw, xres);
+    }
     else
+    {
         *pprw = (double)PSUNITS(*pw, PS_UNIT_SIZE);
+    }
     if ((yres > 1.0f) && (!TIFF_FLOAT_EQ(yres, PS_UNIT_SIZE)))
+    {
         *pprh = (double)PSUNITS(*ph, yres);
+    }
     else
+    {
         *pprh = (double)PSUNITS(*ph, PS_UNIT_SIZE);
+    }
 }
 
 static int isCCITTCompression(TIFF *tif)
@@ -830,10 +862,14 @@ static int get_subimage_count(double pagewidth, double pageheight,
                     splitheight) /* More than one vertical image segment */
                 {
                     if (!TIFF_DOUBLE_EQ(pagewidth, 0.0))
+                    {
                         *ximages = (int)ceil((scale * imagewidth) /
                                              (pagewidth - overlap));
+                    }
                     else
+                    {
                         *ximages = 1;
+                    }
                     *yimages = (int)ceil(
                         (scale * imageheight) /
                         (splitheight - overlap)); /* Max vert pages needed */
@@ -841,11 +877,15 @@ static int get_subimage_count(double pagewidth, double pageheight,
                 else
                 {
                     if (!TIFF_DOUBLE_EQ(pagewidth, 0.0))
+                    {
                         *ximages = (int)ceil(
                             (scale * imagewidth) /
                             (pagewidth - overlap)); /* Max horz pages needed */
+                    }
                     else
+                    {
                         *ximages = 1;
+                    }
                     *yimages = 1; /* Max vert pages needed */
                 }
             }
@@ -859,23 +899,31 @@ static int get_subimage_count(double pagewidth, double pageheight,
                             (scale * imagewidth) /
                             (splitwidth - overlap)); /* Max horz pages needed */
                         if (!TIFF_DOUBLE_EQ(pageheight, 0.0))
+                        {
                             *yimages = (int)ceil(
                                 (scale * imageheight) /
                                 (pageheight -
                                  overlap)); /* Max vert pages needed */
+                        }
                         else
+                        {
                             *yimages = 1;
+                        }
                     }
                     else
                     {
                         *ximages = 1; /* Max vert pages needed */
                         if (!TIFF_DOUBLE_EQ(pageheight, 0.0))
+                        {
                             *yimages = (int)ceil(
                                 (scale * imageheight) /
                                 (pageheight -
                                  overlap)); /* Max vert pages needed */
+                        }
                         else
+                        {
                             *yimages = 1;
+                        }
                     }
                 }
                 else
@@ -896,21 +944,29 @@ static int get_subimage_count(double pagewidth, double pageheight,
                         (scale * imagewidth) /
                         (splitheight - overlap)); /* Max vert pages needed */
                     if (!TIFF_DOUBLE_EQ(pagewidth, 0.0))
+                    {
                         *ximages = (int)ceil(
                             (scale * imageheight) /
                             (pagewidth - overlap)); /* Max horz pages needed */
+                    }
                     else
+                    {
                         *ximages = 1;
+                    }
                 }
                 else
                 {
                     *yimages = 1; /* Max vert pages needed */
                     if (!TIFF_DOUBLE_EQ(pagewidth, 0.0))
+                    {
                         *ximages = (int)ceil(
                             (scale * imageheight) /
                             (pagewidth - overlap)); /* Max horz pages needed */
+                    }
                     else
+                    {
                         *ximages = 1;
+                    }
                 }
             }
             else
@@ -920,12 +976,16 @@ static int get_subimage_count(double pagewidth, double pageheight,
                     if (imageheight > splitwidth)
                     {
                         if (!TIFF_DOUBLE_EQ(pageheight, 0.0))
+                        {
                             *yimages = (int)ceil(
                                 (scale * imagewidth) /
                                 (pageheight -
                                  overlap)); /* Max vert pages needed */
+                        }
                         else
+                        {
                             *yimages = 1;
+                        }
                         *ximages = (int)ceil(
                             (scale * imageheight) /
                             (splitwidth - overlap)); /* Max horz pages needed */
@@ -933,12 +993,16 @@ static int get_subimage_count(double pagewidth, double pageheight,
                     else
                     {
                         if (!TIFF_DOUBLE_EQ(pageheight, 0.0))
+                        {
                             *yimages = (int)ceil(
                                 (scale * imagewidth) /
                                 (pageheight -
                                  overlap)); /* Max horz pages needed */
+                        }
                         else
+                        {
                             *yimages = 1;
+                        }
                         *ximages = 1; /* Max vert pages needed */
                     }
                 }
@@ -954,7 +1018,9 @@ static int get_subimage_count(double pagewidth, double pageheight,
             *yimages = 1;
     }
     if (*ximages <= 0 || *yimages <= 0 || *ximages > INT_MAX / *yimages)
+    {
         return (0);
+    }
     pages = (*ximages) * (*yimages);
     return (pages);
 }
@@ -1068,10 +1134,14 @@ int exportMaskedImage(FILE *fp, double pagewidth, double pageheight,
                        top. ytran = -1.0 * row * splitheight;
                       */
                     if (row == 0)
+                    {
                         ytran = -1.0 * (imagewidth - splitheight);
+                    }
                     else
+                    {
                         ytran = -1.0 * (imagewidth -
                                         (splitheight - overlap) * (row + 1));
+                    }
                 }
                 else /* Only one page in vertical direction */
                 {
@@ -1145,7 +1215,9 @@ int psRotateImage(FILE *fd, int rotation, double pswidth, double psheight,
 {
     if ((!TIFF_DOUBLE_EQ(left_offset, 0.0)) ||
         (!TIFF_DOUBLE_EQ(bottom_offset, 0.0)))
+    {
         fprintf(fd, "%f %f translate\n", left_offset, bottom_offset);
+    }
 
     /* Exchange width and height for 90/270 rotations */
     switch (rotation)
@@ -1310,11 +1382,15 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                 CHECK_DOUBLE_TO_INT32("psPageSize", "new_height", new_height);
 
                 if (strlen(pageOrientation))
+                {
                     fprintf(fd, "%%%%PageOrientation: %s\n", pageOrientation);
+                }
                 else
+                {
                     fprintf(fd, "%%%%PageOrientation: %s\n",
                             (new_width > new_height) ? "Landscape"
                                                      : "Portrait");
+                }
                 fprintf(fd,
                         "%%%%PageBoundingBox: 0 0 %" PRId32 " %" PRId32 "\n",
                         (int32_t)new_width, (int32_t)new_height);
@@ -1334,12 +1410,16 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                     CHECK_DOUBLE_TO_INT32("psPageSize", "pswidth", pswidth);
                     CHECK_DOUBLE_TO_INT32("psPageSize", "psheight", psheight);
                     if (strlen(pageOrientation))
+                    {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
                                 pageOrientation);
+                    }
                     else
+                    {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
                                 (pswidth > psheight) ? "Landscape"
                                                      : "Portrait");
+                    }
                     fprintf(fd,
                             "%%%%PageBoundingBox: 0 0 %" PRId32 " %" PRId32
                             "\n",
@@ -1357,12 +1437,16 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                     CHECK_DOUBLE_TO_INT32("psPageSize", "reqwidth", reqwidth);
                     CHECK_DOUBLE_TO_INT32("psPageSize", "reqheight", reqheight);
                     if (strlen(pageOrientation))
+                    {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
                                 pageOrientation);
+                    }
                     else
+                    {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
                                 (reqwidth > reqheight) ? "Landscape"
                                                        : "Portrait");
+                    }
                     fprintf(fd,
                             "%%%%PageBoundingBox: 0 0 %" PRId32 " %" PRId32
                             "\n",
@@ -1402,11 +1486,15 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                 CHECK_DOUBLE_TO_INT32("psPageSize", "new_height", new_height);
 
                 if (strlen(pageOrientation))
+                {
                     fprintf(fd, "%%%%PageOrientation: %s\n", pageOrientation);
+                }
                 else
+                {
                     fprintf(fd, "%%%%PageOrientation: %s\n",
                             (new_width > new_height) ? "Landscape"
                                                      : "Portrait");
+                }
                 fprintf(fd,
                         "%%%%PageBoundingBox: 0 0 %" PRId32 " %" PRId32 "\n",
                         (int32_t)new_width, (int32_t)new_height);
@@ -1426,12 +1514,16 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                     CHECK_DOUBLE_TO_INT32("psPageSize", "pswidth", pswidth);
                     CHECK_DOUBLE_TO_INT32("psPageSize", "psheight", psheight);
                     if (strlen(pageOrientation))
+                    {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
                                 pageOrientation);
+                    }
                     else
+                    {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
                                 (psheight > pswidth) ? "Landscape"
                                                      : "Portrait");
+                    }
                     fprintf(fd,
                             "%%%%PageBoundingBox: 0 0 %" PRId32 " %" PRId32
                             "\n",
@@ -1449,12 +1541,16 @@ int psPageSize(FILE *fd, int rotation, double pgwidth, double pgheight,
                     CHECK_DOUBLE_TO_INT32("psPageSize", "reqwidth", reqwidth);
                     CHECK_DOUBLE_TO_INT32("psPageSize", "reqheight", reqheight);
                     if (strlen(pageOrientation))
+                    {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
                                 pageOrientation);
+                    }
                     else
+                    {
                         fprintf(fd, "%%%%PageOrientation: %s\n",
                                 (reqwidth > reqheight) ? "Landscape"
                                                        : "Portrait");
+                    }
                     fprintf(fd,
                             "%%%%PageBoundingBox: 0 0 %" PRId32 " %" PRId32
                             "\n",
@@ -1517,7 +1613,9 @@ int psMaskImage(FILE *fd, TIFF *tif, int rotation, int center, int *npages,
             {
                 if (psPageSize(fd, rotation, pgwidth, pgheight, view_width,
                                view_height, pswidth, psheight))
+                {
                     return (-1);
+                }
             }
             fprintf(fd, "gsave\n");
             fprintf(fd, "100 dict begin\n");
@@ -1596,7 +1694,9 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
 
         /* Do not scale image beyond original size */
         if (*scale > 1.0)
+        {
             *scale = 1.0;
+        }
 
         /* Set the size of the displayed image to requested page size
          * and optimal orientation.
@@ -1643,7 +1743,9 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
                      */
                 }
                 else /* Image clipped but not scaled */
+                {
                     *scale = 1.0;
+                }
 
                 view_width = (!TIFF_DOUBLE_EQ(splitwidth, 0.0))
                                  ? splitwidth
@@ -1690,7 +1792,9 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
                    */
                 }
                 else /* Image clipped but not scaled */
+                {
                     *scale = 1.0;
+                }
                 view_width = (!TIFF_DOUBLE_EQ(splitwidth, 0.0))
                                  ? splitwidth
                                  : *scale * psheight;
@@ -1747,7 +1851,9 @@ int psStart(FILE *fd, int npages, int auto_rotate, int *rotation, double *scale,
 
     *scale = (xscale < yscale) ? xscale : yscale;
     if (*scale > 1.0)
+    {
         *scale = 1.0;
+    }
 
     return (0);
 }
@@ -1762,9 +1868,13 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
             0.0)) /* Clip the viewport to maxPageHeight on each page */
     {
         if (!TIFF_DOUBLE_EQ(pgheight, 0.0) && pgheight < maxPageHeight)
+        {
             *view_height = (double)pgheight * (double)PS_UNIT_SIZE;
+        }
         else
+        {
             *view_height = (double)maxPageHeight * (double)PS_UNIT_SIZE;
+        }
         /*
          * if (res_unit == RESUNIT_CENTIMETER)
          * *view_height /= 2.54f;
@@ -1784,6 +1894,7 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
         }
         else /* If no width or height are specified, use the original size from
                 image */
+        {
             switch (rotation)
             {
                 default:
@@ -1796,6 +1907,7 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
                     *view_height = pswidth;
                     break;
             }
+        }
     }
 
     if (!TIFF_DOUBLE_EQ(
@@ -1803,9 +1915,13 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
             0.0)) /* Clip the viewport to maxPageWidth on each page */
     {
         if (!TIFF_DOUBLE_EQ(pgwidth, 0.0) && pgwidth < maxPageWidth)
+        {
             *view_width = (double)pgwidth * (double)PS_UNIT_SIZE;
+        }
         else
+        {
             *view_width = (double)maxPageWidth * (double)PS_UNIT_SIZE;
+        }
         /* if (res_unit == RESUNIT_CENTIMETER)
          *  *view_width /= 2.54f;
          */
@@ -1825,6 +1941,7 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
         }
         else /* If no width or height are specified, use the original size from
                 image */
+        {
             switch (rotation)
             {
                 default:
@@ -1838,6 +1955,7 @@ int get_viewport(double pgwidth, double pgheight, double pswidth,
                         psheight; /* (*view_height / psheight) * psheight; */
                     break;
             }
+        }
     }
 
     return (0);
@@ -1865,9 +1983,13 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
     static int npages = 0;
 
     if (!TIFFGetField(tif, TIFFTAG_XPOSITION, &ox))
+    {
         ox = 0;
+    }
     if (!TIFFGetField(tif, TIFFTAG_YPOSITION, &oy))
+    {
         oy = 0;
+    }
 
     /* Consolidated all the tag information into one code segment, Richard Nolde
      */
@@ -1888,9 +2010,13 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
             {
                 case 1:
                     if (isCCITTCompression(tif))
+                    {
                         photometric = PHOTOMETRIC_MINISWHITE;
+                    }
                     else
+                    {
                         photometric = PHOTOMETRIC_MINISBLACK;
+                    }
                     break;
                 case 3:
                     photometric = PHOTOMETRIC_RGB;
@@ -1922,7 +2048,9 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
         if (psStart(fd, npages, auto_rotate_g, &rotation_g, &scale, ox, oy,
                     pgwidth, pgheight, view_width, view_height, pswidth,
                     psheight, left_offset, bottom_offset))
+        {
             return (-1);
+        }
 
         if (checkImage(tif)) /* Aborts if unsupported image parameters */
         {
@@ -1942,7 +2070,9 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
                                     pixwidth, pixheight, left_offset,
                                     bottom_offset, pgwidth, pgheight, pswidth,
                                     psheight, scale) < 0)
+                    {
                         return (-1);
+                    }
                 }
                 else /* N.B. Setting maxPageHeight no longer sets pgheight */
                 {
@@ -1962,14 +2092,18 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
                             if (psPageSize(fd, rotation_g, pgwidth, pgheight,
                                            view_width, view_height, pswidth,
                                            psheight))
+                            {
                                 return (-1);
+                            }
                         }
                         fprintf(fd, "gsave\n");
                         fprintf(fd, "100 dict begin\n");
                         if (psScaleImage(fd, scale, rotation_g, center,
                                          view_width, view_height, pswidth,
                                          psheight, left_offset, bottom_offset))
+                        {
                             return (-1);
+                        }
 
                         PSpage(fd, tif, pixwidth, pixheight);
                         fprintf(fd, "end\n");
@@ -1988,13 +2122,17 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
                     /* Write out the PageSize info for non EPS files */
                     if (psPageSize(fd, rotation_g, pgwidth, pgheight,
                                    view_width, view_height, pswidth, psheight))
+                    {
                         return (-1);
+                    }
                 }
                 fprintf(fd, "gsave\n");
                 fprintf(fd, "100 dict begin\n");
                 if (psRotateImage(fd, rotation_g, pswidth, psheight,
                                   left_offset, bottom_offset))
+                {
                     return (-1);
+                }
 
                 PSpage(fd, tif, pixwidth, pixheight);
                 fprintf(fd, "end\n");
@@ -2003,9 +2141,13 @@ int TIFF2PS(FILE *fd, TIFF *tif, double pgwidth, double pgheight, double lm,
             }
         }
         if (generateEPSF)
+        {
             break;
+        }
         if (auto_rotate_g)
+        {
             rotation_g = 0;
+        }
         TIFFGetFieldDefaulted(tif, TIFFTAG_SUBFILETYPE, &subfiletype);
     } while (((subfiletype & FILETYPE_PAGE) || printAll) &&
              TIFFReadDirectory(tif));
@@ -2066,19 +2208,29 @@ void PSHead(FILE *fd, double pagewidth, double pageheight, double xoff,
 
     fprintf(fd, "%%%%LanguageLevel: %d\n", (level3 ? 3 : (level2 ? 2 : 1)));
     if (generateEPSF == TRUE)
+    {
         fprintf(fd, "%%%%Pages: 1 1\n");
+    }
     else
+    {
         fprintf(fd, "%%%%Pages: (atend)\n");
+    }
     fprintf(fd, "%%%%EndComments\n");
     if (generateEPSF == FALSE)
     {
         fprintf(fd, "%%%%BeginSetup\n");
         if (PSduplex)
+        {
             fprintf(fd, "%s", DuplexPreamble);
+        }
         if (PStumble)
+        {
             fprintf(fd, "%s", TumblePreamble);
+        }
         if (PSavoiddeadzone && (level2 || level3))
+        {
             fprintf(fd, "%s", AvoidDeadZonePreamble);
+        }
         fprintf(fd, "%%%%EndSetup\n");
     }
 }
@@ -2087,7 +2239,9 @@ void PSTail(FILE *fd, int npages)
 {
     fprintf(fd, "%%%%Trailer\n");
     if (generateEPSF == FALSE)
+    {
         fprintf(fd, "%%%%Pages: %d\n", npages);
+    }
     fprintf(fd, "%%%%EOF\n");
 }
 
@@ -2095,8 +2249,12 @@ static int checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g, uint16_t *b)
 {
     (void)tif;
     while (n-- > 0)
+    {
         if (*r++ >= 256 || *g++ >= 256 || *b++ >= 256)
+        {
             return (16);
+        }
+    }
     TIFFWarning(filename, "Assuming 8-bit colormap");
     return (8);
 }
@@ -2167,7 +2325,9 @@ static void PS_Lvl2colorspace(FILE *fd, TIFF *tif)
         ascii85breaklen -= 2;
     }
     else
+    {
         fputs(" <", fd);
+    }
     for (i = 0; i < num_colors; i++)
     {
         if (ascii85_g)
@@ -2184,9 +2344,13 @@ static void PS_Lvl2colorspace(FILE *fd, TIFF *tif)
         }
     }
     if (ascii85_g)
+    {
         Ascii85Flush(fd);
+    }
     else
+    {
         fputs(">\n", fd);
+    }
     fputs("] setcolorspace\n", fd);
 }
 
@@ -2200,7 +2364,9 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     const char *imageOp = "image";
 
     if (useImagemask && (bitspersample == 1))
+    {
         imageOp = "imagemask";
+    }
 
     (void)strcpy(im_x, "0");
     (void)snprintf(im_y, sizeof(im_y), "%" PRIu32, h);
@@ -2237,7 +2403,9 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         repeat_count = tf_numberstrips;
         tile_height = tf_rowsperstrip;
         if (tile_height > h)
+        {
             tile_height = h;
+        }
         if (repeat_count > 1)
         {
             fputs("/im_y 0 def\n", fd);
@@ -2253,13 +2421,17 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     fputs("{ % exec\n", fd);
 
     if (repeat_count > 1)
+    {
         fprintf(fd, "%" PRIu32 " { %% repeat\n", repeat_count);
+    }
 
     /*
      * Output filter options and image dictionary.
      */
     if (ascii85_g)
+    {
         fputs(" /im_stream currentfile /ASCII85Decode filter def\n", fd);
+    }
     fputs(" <<\n", fd);
     fputs("  /ImageType 1\n", fd);
     fprintf(fd, "  /Width %" PRIu32 "\n", tile_width);
@@ -2274,12 +2446,18 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
      * one-stripped image).
      */
     if (TIFFIsTiled(tif) || tf_numberstrips == 1)
+    {
         fprintf(fd, "  /Height %" PRIu32 "\n", tile_height);
+    }
     else
+    {
         fprintf(fd, "  /Height im_h\n");
+    }
 
     if (planarconfiguration == PLANARCONFIG_SEPARATE && samplesperpixel > 1)
+    {
         fputs("  /MultipleDataSources true\n", fd);
+    }
     fprintf(fd, "  /ImageMatrix [ %" PRIu32 " 0 0 %" PRId32 " %s %s ]\n", w,
             -(int32_t)h, im_x, im_y);
     fprintf(fd, "  /BitsPerComponent %" PRIu16 "\n", bitspersample);
@@ -2357,11 +2535,17 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     }
     fputs("  /DataSource", fd);
     if (planarconfiguration == PLANARCONFIG_SEPARATE && samplesperpixel > 1)
+    {
         fputs(" [", fd);
+    }
     if (ascii85_g)
+    {
         fputs(" im_stream", fd);
+    }
     else
+    {
         fputs(" currentfile /ASCIIHexDecode filter", fd);
+    }
 
     use_rawdata = TRUE;
     switch (compression)
@@ -2380,13 +2564,21 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                 fputs("\t /EndOfLine true\n", fd);
                 fputs("\t /EndOfBlock false\n", fd);
                 if (!TIFFGetField(tif, TIFFTAG_GROUP3OPTIONS, &g3_options))
+                {
                     g3_options = 0;
+                }
                 if (g3_options & GROUP3OPT_2DENCODING)
+                {
                     fprintf(fd, "\t /K %s\n", im_h);
+                }
                 if (g3_options & GROUP3OPT_UNCOMPRESSED)
+                {
                     fputs("\t /Uncompressed true\n", fd);
+                }
                 if (g3_options & GROUP3OPT_FILLBITS)
+                {
                     fputs("\t /EncodedByteAlign true\n", fd);
+                }
             }
             if (compression == COMPRESSION_CCITTFAX4)
             {
@@ -2395,10 +2587,14 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                 fputs("\t /K -1\n", fd);
                 TIFFGetFieldDefaulted(tif, TIFFTAG_GROUP4OPTIONS, &g4_options);
                 if (g4_options & GROUP4OPT_UNCOMPRESSED)
+                {
                     fputs("\t /Uncompressed true\n", fd);
+                }
             }
             if (!(tile_width == w && w == 1728U))
+            {
                 fprintf(fd, "\t /Columns %" PRIu32 "\n", tile_width);
+            }
             fprintf(fd, "\t /Rows %s\n", im_h);
             if (compression == COMPRESSION_CCITTRLE ||
                 compression == COMPRESSION_CCITTRLEW)
@@ -2407,7 +2603,9 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
                 fputs("\t /EndOfBlock false\n", fd);
             }
             if (photometric == PHOTOMETRIC_MINISBLACK)
+            {
                 fputs("\t /BlackIs1 true\n", fd);
+            }
             fprintf(fd, "\t>> /CCITTFaxDecode filter");
             break;
         case COMPRESSION_LZW: /* 5: Lempel-Ziv & Welch */
@@ -2488,13 +2686,17 @@ static int PS_Lvl2ImageDict(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
          * NOTE: This code does not work yet...
          */
         for (i = 1; i < samplesperpixel; i++)
+        {
             fputs(" dup", fd);
+        }
         fputs(" ]", fd);
     }
 
     fprintf(fd, "\n >> %s\n", imageOp);
     if (ascii85_g)
+    {
         fputs(" im_stream status { im_stream flushfile } if\n", fd);
+    }
     if (repeat_count > 1)
     {
         if (tile_width < w)
@@ -2603,15 +2805,23 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     {
         chunk_size = (tsize_t)bc[0];
         for (chunk_no = 1; chunk_no < num_chunks; chunk_no++)
+        {
             if ((tsize_t)bc[chunk_no] > chunk_size)
+            {
                 chunk_size = (tsize_t)bc[chunk_no];
+            }
+        }
     }
     else
     {
         if (tiled_image)
+        {
             chunk_size = TIFFTileSize(tif);
+        }
         else
+        {
             chunk_size = TIFFStripSize(tif);
+        }
     }
     buf_data = (unsigned char *)limitMalloc(chunk_size);
     if (!buf_data)
@@ -2665,35 +2875,51 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     for (chunk_no = 0; chunk_no < num_chunks; chunk_no++)
     {
         if (ascii85_g)
+        {
             Ascii85Init();
+        }
         else
+        {
             breaklen = MAXLINE;
+        }
         if (use_rawdata)
         {
             if (tiled_image)
+            {
                 byte_count =
                     TIFFReadRawTile(tif, chunk_no, buf_data, chunk_size);
+            }
             else
+            {
                 byte_count =
                     TIFFReadRawStrip(tif, chunk_no, buf_data, chunk_size);
+            }
             if (fillorder == FILLORDER_LSB2MSB)
+            {
                 TIFFReverseBits(buf_data, byte_count);
+            }
         }
         else
         {
             if (tiled_image)
+            {
                 byte_count =
                     TIFFReadEncodedTile(tif, chunk_no, buf_data, chunk_size);
+            }
             else
+            {
                 byte_count =
                     TIFFReadEncodedStrip(tif, chunk_no, buf_data, chunk_size);
+            }
         }
         if (byte_count < 0)
         {
             TIFFError(filename, "Can't read %s %" PRIu32 ".",
                       tiled_image ? "tile" : "strip", chunk_no);
             if (ascii85_g)
+            {
                 Ascii85Put('\0', fd);
+            }
         }
         /*
          * for 16 bits, the two bytes must be most significant
@@ -2747,10 +2973,14 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             ascii85_l = Ascii85EncodeBlock(ascii85_p, 1, buf_data, byte_count);
 
             if (ascii85_l > 0)
+            {
                 fwrite(ascii85_p, (size_t)ascii85_l, 1, fd);
+            }
 #else
             for (cp = buf_data; byte_count > 0; byte_count--)
+            {
                 Ascii85Put(*cp++, fd);
+            }
 #endif
         }
         else
@@ -2772,18 +3002,24 @@ static int PS_Lvl2page(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         if (!ascii85_g)
         {
             if (level2 || level3)
+            {
                 putc('>', fd);
+            }
             putc('\n', fd);
         }
 #if !defined(EXP_ASCII85ENCODER)
         else
+        {
             Ascii85Flush(fd);
+        }
 #endif
     }
 
 #if defined(EXP_ASCII85ENCODER)
     if (ascii85_p)
+    {
         _TIFFfree(ascii85_p);
+    }
 #endif
 
     _TIFFfree(buf_data);
@@ -2798,10 +3034,14 @@ void PSpage(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     const char *imageOp = "image";
 
     if (useImagemask && (bitspersample == 1))
+    {
         imageOp = "imagemask";
+    }
 
     if ((level2 || level3) && PS_Lvl2page(fd, tif, w, h))
+    {
         return;
+    }
     {
         uint64_t extra_sample_bits =
             _TIFFMultiply64(tif, extrasamples, bitspersample, "PS row size");
@@ -2921,12 +3161,16 @@ void PSColorSeparatePreamble(FILE *fd, uint32_t w, uint32_t h, int nc)
     int i;
     PhotoshopBanner(fd, w, h, ps_bytesperrow, nc, "true %d colorimage");
     for (i = 0; i < nc; i++)
+    {
         fprintf(fd, "/line%d %" TIFF_SSIZE_FORMAT " string def\n", i,
                 ps_bytesperrow);
+    }
     fprintf(fd, "%" PRIu32 " %" PRIu32 " %" PRIu16 "\n", w, h, bitspersample);
     fprintf(fd, "[%" PRIu32 " 0 0 -%" PRIu32 " 0 %" PRIu32 "] \n", w, h, h);
     for (i = 0; i < nc; i++)
+    {
         fprintf(fd, "{currentfile line%d readhexstring pop}bind\n", i);
+    }
     fprintf(fd, "true %d colorimage\n", nc);
 }
 
@@ -2969,7 +3213,9 @@ void PSDataColorContig(FILE *fd, TIFF *tif, uint32_t w, uint32_t h, int nc)
     for (row = 0; row < h; row++)
     {
         if (TIFFReadScanline(tif, tf_buf, row, 0) < 0)
+        {
             break;
+        }
         cp = tf_buf;
         /*
          * for 16 bits, the two bytes must be most significant
@@ -3046,7 +3292,9 @@ void PSDataColorSeparate(FILE *fd, TIFF *tif, uint32_t w, uint32_t h, int nc)
         for (s = 0; s < maxs; s++)
         {
             if (TIFFReadScanline(tif, tf_buf, row, s) < 0)
+            {
                 goto end_loop;
+            }
             for (cp = tf_buf, cc = 0; cc < tf_bytesperrow; cc++)
             {
                 DOBREAK(breaklen, 1, fd);
@@ -3113,7 +3361,9 @@ void PSDataPalette(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     for (row = 0; row < h; row++)
     {
         if (TIFFReadScanline(tif, tf_buf, row, 0) < 0)
+        {
             goto end_loop;
+        }
         for (cp = tf_buf, cc = 0; cc < tf_bytesperrow; cc++)
         {
             DOBREAK(breaklen, nc, fd);
@@ -3232,7 +3482,9 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 #endif
 
     if (ascii85_g)
+    {
         Ascii85Init();
+    }
 
     for (s = 0; s < TIFFNumberOfStrips(tif); s++)
     {
@@ -3246,7 +3498,9 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
         if (photometric == PHOTOMETRIC_MINISWHITE)
         {
             for (cp += cc; --cp >= tf_buf;)
+            {
                 *cp = (unsigned char)~*cp;
+            }
             cp++;
         }
         /*
@@ -3274,10 +3528,14 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             ascii85_l = Ascii85EncodeBlock(ascii85_p, 1, cp, cc);
 
             if (ascii85_l > 0)
+            {
                 fwrite(ascii85_p, (size_t)ascii85_l, 1, fd);
+            }
 #else
             while (cc-- > 0)
+            {
                 Ascii85Put(*cp++, fd);
+            }
 #endif /* EXP_ASCII85_ENCODER */
         }
         else
@@ -3317,14 +3575,20 @@ void PSDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     if (!ascii85_g)
     {
         if (level2 || level3)
+        {
             fputs(">\n", fd);
+        }
     }
 #if !defined(EXP_ASCII85ENCODER)
     else
+    {
         Ascii85Flush(fd);
+    }
 #else
     if (ascii85_p)
+    {
         _TIFFfree(ascii85_p);
+    }
 #endif
 
     _TIFFfree(tf_buf);
@@ -3365,11 +3629,15 @@ void PSRawDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
     for (s = 0; ++s < tf_numberstrips;)
     {
         if (bc[s] > max_bytecount)
+        {
             max_bytecount = bc[s];
+        }
     }
     bufsize = _TIFFCastUInt64ToSSize(tif, max_bytecount, "PSRawDataBW");
     if (bufsize == 0 && max_bytecount != 0)
+    {
         return;
+    }
 
     tf_buf = (unsigned char *)limitMalloc(bufsize);
     if (tf_buf == NULL)
@@ -3427,7 +3695,9 @@ void PSRawDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             break;
         }
         if (fillorder == FILLORDER_LSB2MSB)
+        {
             TIFFReverseBits(tf_buf, cc);
+        }
         if (!ascii85_g)
         {
             for (cp = tf_buf; cc > 0; cc--)
@@ -3446,10 +3716,14 @@ void PSRawDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
             ascii85_l = Ascii85EncodeBlock(ascii85_p, 1, tf_buf, cc);
 
             if (ascii85_l > 0)
+            {
                 fwrite(ascii85_p, (size_t)ascii85_l, 1, fd);
+            }
 #else
             for (cp = tf_buf; cc > 0; cc--)
+            {
                 Ascii85Put(*cp++, fd);
+            }
             Ascii85Flush(fd);
 #endif /* EXP_ASCII85ENCODER */
         }
@@ -3458,7 +3732,9 @@ void PSRawDataBW(FILE *fd, TIFF *tif, uint32_t w, uint32_t h)
 
 #if defined(EXP_ASCII85ENCODER)
     if (ascii85_p)
+    {
         _TIFFfree(ascii85_p);
+    }
 #endif
 }
 
@@ -3497,7 +3773,9 @@ static char *Ascii85Encode(unsigned char *raw)
         encoded[5] = '\0';
     }
     else
+    {
         encoded[0] = 'z', encoded[1] = '\0';
+    }
     return (encoded);
 }
 
@@ -3649,9 +3927,13 @@ tsize_t Ascii85EncodeBlock(uint8_t *ascii85_p, unsigned f_eod,
             val32 = (uint32_t)*++raw_p << 24; /* Prime the pump */
 
             if (--raw_l > 0)
+            {
                 val32 += (uint32_t)(*(++raw_p) << 16);
+            }
             if (--raw_l > 0)
+            {
                 val32 += (uint32_t)(*(++raw_p) << 8);
+            }
 
             val32 /= 85;
 

@@ -164,38 +164,56 @@ int main(void)
     }
 
     if (CheckLongField(tif, TIFFTAG_IMAGEWIDTH, width) < 0)
+    {
         goto failure;
+    }
 
     if (CheckLongField(tif, TIFFTAG_IMAGELENGTH, length) < 0)
+    {
         goto failure;
+    }
 
     if (CheckShortField(tif, TIFFTAG_BITSPERSAMPLE, bps) < 0)
+    {
         goto failure;
+    }
 
     if (CheckShortField(tif, TIFFTAG_PHOTOMETRIC, photometric) < 0)
+    {
         goto failure;
+    }
 
     if (CheckShortField(tif, TIFFTAG_SAMPLESPERPIXEL, SPP) < 0)
+    {
         goto failure;
+    }
 
     if (CheckLongField(tif, TIFFTAG_ROWSPERSTRIP, rows_per_strip) < 0)
+    {
         goto failure;
+    }
 
     if (CheckShortField(tif, TIFFTAG_PLANARCONFIG, planarconfig) < 0)
+    {
         goto failure;
+    }
 
     for (i = 0; i < NSINGLETAGS; i++)
     {
         if (CheckShortField(tif, short_single_tags[i].tag,
                             short_single_tags[i].value) < 0)
+        {
             goto failure;
+        }
     }
 
     for (i = 0; i < NPAIREDTAGS; i++)
     {
         if (CheckShortPairedField(tif, short_paired_tags[i].tag,
                                   short_paired_tags[i].values) < 0)
+        {
             goto failure;
+        }
     }
 
     TIFFClose(tif);

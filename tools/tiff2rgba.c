@@ -80,11 +80,14 @@ int main(int argc, char *argv[])
 #endif
 
     while ((c = getopt(argc, argv, "c:r:t:B:bn8hM:")) != -1)
+    {
         switch (c)
         {
             case 'M':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'b':
                 process_by_block = 1;
@@ -92,17 +95,29 @@ int main(int argc, char *argv[])
 
             case 'c':
                 if (streq(optarg, "none"))
+                {
                     compression = COMPRESSION_NONE;
+                }
                 else if (streq(optarg, "packbits"))
+                {
                     compression = COMPRESSION_PACKBITS;
+                }
                 else if (streq(optarg, "lzw"))
+                {
                     compression = COMPRESSION_LZW;
+                }
                 else if (streq(optarg, "jpeg"))
+                {
                     compression = COMPRESSION_JPEG;
+                }
                 else if (streq(optarg, "zip"))
+                {
                     compression = COMPRESSION_ADOBE_DEFLATE;
+                }
                 else
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
 
             case 'r':
@@ -136,9 +151,12 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
 
     if (argc - optind < 2)
+    {
         usage(EXIT_FAILURE);
+    }
 
     TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
     if (opts == NULL)
@@ -217,7 +235,9 @@ static int cvt_by_tile(TIFF *in, TIFF *out)
     rastersize = _TIFFMultiplySSize(in, raster_pixels, sizeof(uint32_t),
                                     "raster buffer");
     if (raster_pixels == 0 || rastersize == 0)
+    {
         exit(EXIT_FAILURE);
+    }
     raster = (uint32_t *)_TIFFmalloc(rastersize);
     if (raster == 0)
     {
@@ -232,7 +252,9 @@ static int cvt_by_tile(TIFF *in, TIFF *out)
     wrk_linesize = _TIFFMultiplySSize(in, (tmsize_t)tile_width,
                                       sizeof(uint32_t), "wrk_line buffer");
     if (wrk_linesize == 0)
+    {
         exit(EXIT_FAILURE);
+    }
     wrk_line = (uint32_t *)_TIFFmalloc(wrk_linesize);
     if (!wrk_line)
     {
@@ -293,7 +315,9 @@ static int cvt_by_tile(TIFF *in, TIFF *out)
             }
 
             if (!ok)
+            {
                 break;
+            }
 
             /*
              * Write out the result in a tile.
@@ -353,7 +377,9 @@ static int cvt_by_strip(TIFF *in, TIFF *out)
     rastersize = _TIFFMultiplySSize(in, raster_pixels, sizeof(uint32_t),
                                     "raster buffer");
     if (raster_pixels == 0 || rastersize == 0)
+    {
         exit(EXIT_FAILURE);
+    }
     raster = (uint32_t *)_TIFFmalloc(rastersize);
     if (raster == 0)
     {
@@ -368,7 +394,9 @@ static int cvt_by_strip(TIFF *in, TIFF *out)
     wrk_linesize =
         _TIFFMultiplySSize(in, width, sizeof(uint32_t), "wrk_line buffer");
     if (wrk_linesize == 0)
+    {
         exit(EXIT_FAILURE);
+    }
     wrk_line = (uint32_t *)_TIFFmalloc(wrk_linesize);
     if (!wrk_line)
     {
@@ -402,9 +430,13 @@ static int cvt_by_strip(TIFF *in, TIFF *out)
          * Figure out the number of scanlines actually in this strip.
          */
         if (row + rowsperstrip > height)
+        {
             rows_to_write = (int)(height - row);
+        }
         else
+        {
             rows_to_write = (int)rowsperstrip;
+        }
 
         /*
          * For some reason the TIFFReadRGBAStrip() function chooses the
@@ -436,7 +468,9 @@ static int cvt_by_strip(TIFF *in, TIFF *out)
         }
 
         if (!ok)
+        {
             break;
+        }
 
         /*
          * Write out the result in a strip
@@ -494,17 +528,23 @@ static int cvt_whole_image(TIFF *in, TIFF *out)
 
     pixel_count64 = _TIFFMultiply64(in, width, height, "raster buffer size");
     if (pixel_count64 == 0)
+    {
         return 0;
+    }
 
     pixel_count =
         _TIFFCastUInt64ToSSize(in, pixel_count64, "raster buffer size");
     if (pixel_count == 0)
+    {
         return 0;
+    }
 
     raster_bytes = _TIFFMultiplySSize(in, pixel_count, sizeof(uint32_t),
                                       "raster buffer size");
     if (raster_bytes == 0)
+    {
         return 0;
+    }
 
     if (maxMalloc != 0 && raster_bytes > maxMalloc)
     {
@@ -613,9 +653,13 @@ static int cvt_whole_image(TIFF *in, TIFF *out)
         raster_strip = ((unsigned char *)raster) + raster_offset;
 
         if (row + rowsperstrip > height)
+        {
             rows_to_write = (int)(height - row);
+        }
         else
+        {
             rows_to_write = (int)rowsperstrip;
+        }
 
         write_size = _TIFFMultiplySSize(in, raster_rowbytes, rows_to_write,
                                         "strip write buffer size");
@@ -656,9 +700,13 @@ static int tiffcvt(TIFF *in, TIFF *out)
     TIFFSetField(out, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
 
     if (no_alpha)
+    {
         TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, 3);
+    }
     else
+    {
         TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, 4);
+    }
 
     if (!no_alpha)
     {
@@ -682,11 +730,17 @@ static int tiffcvt(TIFF *in, TIFF *out)
         return 0;
     }
     if (process_by_block && TIFFIsTiled(in))
+    {
         return (cvt_by_tile(in, out));
+    }
     else if (process_by_block)
+    {
         return (cvt_by_strip(in, out));
+    }
     else
+    {
         return (cvt_whole_image(in, out));
+    }
 }
 
 static const char usage_info[] =

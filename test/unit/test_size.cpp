@@ -110,16 +110,22 @@ isOnlyDiag(const std::vector<std::string> &msgs, const std::string &module,
            std::initializer_list<std::string> phrases)
 {
     if (msgs.size() != 1)
+    {
         return ::testing::AssertionFailure()
                << msgs.size() << " diagnostics, expected 1";
+    }
     return isDiag(msgs[0], module, phrases);
 }
 
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -227,7 +233,9 @@ class ScratchTiff
     ~ScratchTiff()
     {
         if (tif_ == nullptr)
+        {
             return;
+        }
         TIFFSetField(tif_, TIFFTAG_IMAGEWIDTH, static_cast<uint32_t>(1));
         TIFFSetField(tif_, TIFFTAG_IMAGELENGTH, static_cast<uint32_t>(1));
         TIFFSetField(tif_, TIFFTAG_IMAGEDEPTH, static_cast<uint32_t>(1));
@@ -544,8 +552,10 @@ TEST_P(TileMatrix, SizesAndCounts)
         const tmsize_t size = TIFFTileSize(tif.get());
         std::vector<uint8_t> buf(static_cast<size_t>(size), 0);
         for (uint32_t t = 0; t < c.tiles; ++t)
+        {
             ASSERT_EQ(TIFFWriteEncodedTile(tif.get(), t, buf.data(), size),
                       size);
+        }
     }
     {
         TiffPtr tif = adopt(mem_.open("r", cap_.options()));

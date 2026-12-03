@@ -258,7 +258,9 @@ int mfs_lseek(int fd, int offset, int whence)
         {
             case SEEK_SET:
                 if (offset > buf_size[fd])
+                {
                     extend_mem_file(fd, offset);
+                }
                 buf_off[fd] = offset;
                 ret = offset;
                 break;
@@ -274,7 +276,9 @@ int mfs_lseek(int fd, int offset, int whence)
                 else
                 {
                     if (test_off > buf_size[fd])
+                    {
                         extend_mem_file(fd, test_off);
+                    }
                     buf_off[fd] = test_off;
                     ret = test_off;
                 }
@@ -291,7 +295,9 @@ int mfs_lseek(int fd, int offset, int whence)
                 else
                 {
                     if (test_off > buf_size[fd])
+                    {
                         extend_mem_file(fd, test_off);
+                    }
                     buf_off[fd] = test_off;
                     ret = test_off;
                 }
@@ -393,7 +399,9 @@ int mfs_write(int fd, void *clnt_buf, int size)
         /* Append */
 
         if (buf_off[fd] != buf_size[fd])
+        {
             buf_off[fd] = buf_size[fd];
+        }
 
         extend_mem_file(fd, buf_off[fd] + size);
         buf_size[fd] += size;
@@ -430,7 +438,9 @@ int mfs_size(int fd)
         errno = EBADF;
     }
     else
+    {
         ret = buf_size[fd];
+    }
 
     return (ret);
 }
@@ -536,7 +546,9 @@ static int extend_mem_file(int fd, int size)
     int ret;
 
     if ((new_mem = (char *)realloc(buf[fd], size)) == NULL)
+    {
         ret = -1;
+    }
     else
     {
         buf[fd] = new_mem;

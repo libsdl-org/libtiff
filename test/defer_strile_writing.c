@@ -155,7 +155,9 @@ static int test(const char *mode, int tiled, int height)
             assert(ret == 1);
 
             if (i == 1 && height > 100000)
+            {
                 i = height - 2;
+            }
         }
     }
 
@@ -225,13 +227,21 @@ int main(void)
     for (tiled = 0; tiled <= 1; tiled++)
     {
         if (test("w", tiled, 1))
+        {
             return 1;
+        }
         if (test("w", tiled, 10))
+        {
             return 1;
+        }
         if (test("w8", tiled, 1))
+        {
             return 1;
+        }
         if (test("wD", tiled, 1))
+        {
             return 1;
+        }
     }
     return 0;
 }

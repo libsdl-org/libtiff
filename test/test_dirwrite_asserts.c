@@ -112,36 +112,58 @@ static int read_first_ifd_rational(const char *path, uint16_t tag,
 
     fp = fopen(path, "rb");
     if (fp == NULL)
+    {
         return 1;
+    }
     if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+    {
         goto done;
+    }
     if (hdr[0] == 'I' && hdr[1] == 'I')
+    {
         big_endian = 0;
+    }
     else if (hdr[0] == 'M' && hdr[1] == 'M')
+    {
         big_endian = 1;
+    }
     else
+    {
         goto done;
+    }
     if (get16(big_endian, hdr + 2) != 42) /* classic TIFF only */
+    {
         goto done;
+    }
     offset = get32(big_endian, hdr + 4);
     if (fseek(fp, (long)offset, SEEK_SET) != 0 || fread(buf, 1, 2, fp) != 2)
+    {
         goto done;
+    }
     nentries = get16(big_endian, buf);
     for (n = 0; n < nentries; n++)
     {
         if (fread(entry, 1, sizeof(entry), fp) != sizeof(entry))
+        {
             goto done;
+        }
         if (get16(big_endian, entry) != tag)
+        {
             continue;
+        }
         /* A single (S)RATIONAL is 8 bytes, so it never fits in the entry
          * and the last word is always an offset. */
         if (get16(big_endian, entry + 2) != type ||
             get32(big_endian, entry + 4) != 1)
+        {
             goto done;
+        }
         offset = get32(big_endian, entry + 8);
         if (fseek(fp, (long)offset, SEEK_SET) != 0 ||
             fread(buf, 1, sizeof(buf), fp) != sizeof(buf))
+        {
             goto done;
+        }
         *nump = get32(big_endian, buf);
         *denomp = get32(big_endian, buf + 4);
         ret = 0;
@@ -183,7 +205,9 @@ static int test_large_xresolution(void)
 {
     TIFF *tif = make_tiff();
     if (!tif)
+    {
         return 1;
+    }
     if (!TIFFSetField(tif, TIFFTAG_XRESOLUTION, 1e14) ||
         !TIFFSetField(tif, TIFFTAG_YRESOLUTION, 1e14))
     {
@@ -208,7 +232,9 @@ static int test_tiny_xresolution(void)
 {
     TIFF *tif = make_tiff();
     if (!tif)
+    {
         return 1;
+    }
     if (!TIFFSetField(tif, TIFFTAG_XRESOLUTION, 1e-20))
     {
         fprintf(stderr, "TIFFSetField failed for tiny resolution\n");
@@ -233,7 +259,9 @@ static int test_srational_large(void)
                                        FIELD_CUSTOM, 1, 0, "TestSRat"};
     TIFF *tif = make_tiff();
     if (!tif)
+    {
         return 1;
+    }
     if (TIFFMergeFieldInfo(tif, &srfi, 1) != 0)
     {
         fprintf(stderr, "TIFFMergeFieldInfo failed for SRATIONAL field\n");
@@ -268,7 +296,9 @@ static int test_custom_type_notype(void)
                                  FIELD_CUSTOM, 1, 0, "Probe"};
     TIFF *tif = TIFFOpen("test_dirwrite_notype_probe.tif", "w");
     if (!tif)
+    {
         return 1;
+    }
     if (TIFFMergeFieldInfo(tif, &info, 1) != 0 ||
         !TIFFSetField(tif, (uint32_t)65000, (uint32_t)7))
     {

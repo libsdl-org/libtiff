@@ -116,15 +116,21 @@ static tmsize_t _tiffReadProc(thandle_t fd, void *buf, tmsize_t size)
         char *buf_offset = (char *)buf + bytes_read;
         size_t io_size = (size_t)(bytes_total - bytes_read);
         if (io_size > TIFF_IO_MAX)
+        {
             io_size = TIFF_IO_MAX;
+        }
         /* Below is an obvious false positive of Coverity Scan */
         /* coverity[overflow_sink] */
         count = read(fdh.fd, buf_offset, (TIFFIOSize_t)io_size);
         if (count <= 0)
+        {
             break;
+        }
     }
     if (count < 0)
+    {
         return (tmsize_t)-1;
+    }
     /* Silence Coverity Scan warning about unsigned to signed underflow. */
     /* coverity[return_overflow:SUPPRESS] */
     return (tmsize_t)bytes_read;
@@ -166,15 +172,21 @@ static tmsize_t _tiffWriteProc(thandle_t fd, void *buf, tmsize_t size)
         const char *buf_offset = (char *)buf + bytes_written;
         size_t io_size = (size_t)(bytes_total - bytes_written);
         if (io_size > TIFF_IO_MAX)
+        {
             io_size = TIFF_IO_MAX;
+        }
         /* Below is an obvious false positive of Coverity Scan */
         /* coverity[overflow_sink] */
         count = write(fdh.fd, buf_offset, (TIFFIOSize_t)io_size);
         if (count <= 0)
+        {
             break;
+        }
     }
     if (count < 0)
+    {
         return (tmsize_t)-1;
+    }
     /* Silence Coverity Scan warning about unsigned to signed underflow. */
     /* coverity[return_overflow:SUPPRESS] */
     return (tmsize_t)bytes_written;
@@ -244,9 +256,13 @@ static uint64_t _tiffSizeProc(thandle_t fd)
     fd_as_handle_union_t fdh;
     fdh.h = fd;
     if (_TIFF_fstat_f(fdh.fd, &sb) < 0)
+    {
         return (0);
+    }
     else
+    {
         return ((uint64_t)sb.st_size);
+    }
 }
 
 #ifdef HAVE_MMAP
@@ -364,7 +380,9 @@ TIFF *TIFFFdOpenExt(int fd, const char *name, const char *mode,
                             _tiffSeekProc, _tiffCloseProc, _tiffSizeProc,
                             _tiffMapProc, _tiffUnmapProc, opts);
     if (tif)
+    {
         tif->tif_fd = fd;
+    }
     return (tif);
 }
 
@@ -384,7 +402,9 @@ TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
 
     m = _TIFFgetMode(opts, NULL, mode, module);
     if (m == -1)
+    {
         return ((TIFF *)0);
+    }
 
 /* for cygwin and mingw */
 #ifdef O_BINARY
@@ -408,7 +428,9 @@ TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
 
     tif = TIFFFdOpenExt((int)fd, name, mode, opts);
     if (!tif)
+    {
         close(fd);
+    }
     return tif;
 }
 
@@ -431,7 +453,9 @@ TIFF *TIFFOpenWExt(const wchar_t *name, const char *mode, TIFFOpenOptions *opts)
 
     m = _TIFFgetMode(opts, NULL, mode, module);
     if (m == -1)
+    {
         return ((TIFF *)0);
+    }
 
 /* for cygwin and mingw */
 #ifdef O_BINARY
@@ -467,7 +491,9 @@ TIFF *TIFFOpenWExt(const wchar_t *name, const char *mode, TIFFOpenOptions *opts)
     _TIFFfree(mbname);
 
     if (!tif)
+    {
         close(fd);
+    }
     return tif;
 }
 #endif
@@ -475,7 +501,9 @@ TIFF *TIFFOpenWExt(const wchar_t *name, const char *mode, TIFFOpenOptions *opts)
 void *_TIFFmalloc(tmsize_t s)
 {
     if (s == 0)
+    {
         return ((void *)NULL);
+    }
 
     return (malloc((size_t)s));
 }
@@ -483,7 +511,9 @@ void *_TIFFmalloc(tmsize_t s)
 void *_TIFFcalloc(tmsize_t nmemb, tmsize_t siz)
 {
     if (nmemb == 0 || siz == 0)
+    {
         return ((void *)NULL);
+    }
 
     return calloc((size_t)nmemb, (size_t)siz);
 }
@@ -522,7 +552,9 @@ static void TIFF_ATTRIBUTE((__format__(__printf__, 2, 0)))
     unixWarningHandler(const char *module, const char *fmt, va_list ap)
 {
     if (module != NULL)
+    {
         fprintf(stderr, "%s: ", module);
+    }
     fprintf(stderr, "Warning, ");
     vfprintf(stderr, fmt, ap);
     fprintf(stderr, ".\n");
@@ -546,7 +578,9 @@ static void TIFF_ATTRIBUTE((__format__(__printf__, 2, 0)))
     unixErrorHandler(const char *module, const char *fmt, va_list ap)
 {
     if (module != NULL)
+    {
         fprintf(stderr, "%s: ", module);
+    }
     vfprintf(stderr, fmt, ap);
     fprintf(stderr, ".\n");
 }

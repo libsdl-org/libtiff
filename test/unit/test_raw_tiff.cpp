@@ -73,7 +73,9 @@ TEST(RawTiff, MinimalClassicLittleEndianReads)
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
     if (tif)
+    {
         TIFFClose(tif);
+    }
 }
 
 struct Format
@@ -197,7 +199,9 @@ TEST(RawTiff, UnlinkedIfdReachedThroughPatchedHeader)
     TIFF *tif = mem.open("r");
     expectReadsBack(tif);
     if (tif)
+    {
         TIFFClose(tif);
+    }
 }
 
 TEST(RawTiff, UnsortedIfdIsDiagnosed)
@@ -228,7 +232,9 @@ TEST(RawTiff, UnsortedIfdIsDiagnosed)
     expectReadsBack(tif);
     EXPECT_FALSE(capture.warnings().empty());
     if (tif)
+    {
         TIFFClose(tif);
+    }
 }
 
 TEST(RawTiff, DirectoryLoopIsContained)
@@ -273,5 +279,7 @@ TEST(RawTiff, InsaneEntryCountIsRejected)
     TIFF *tif = mem.open("r", capture.options());
     EXPECT_FALSE(capture.errors().empty());
     if (tif)
+    {
         TIFFClose(tif);
+    }
 }

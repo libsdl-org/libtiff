@@ -132,13 +132,17 @@ int main(int argc, char *argv[])
             case 'o':
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
+                {
                     usage();
+                }
                 diroff = (uint64_t)v;
                 break;
             case 'm':
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
+                {
                     usage();
+                }
                 maxitems = (uint32_t)v;
                 break;
             default:
@@ -146,7 +150,9 @@ int main(int argc, char *argv[])
         }
     }
     if (optind >= argc)
+    {
         usage();
+    }
     for (; optind < argc; optind++)
     {
         fd = open(argv[optind], O_RDONLY | O_BINARY, 0);
@@ -156,7 +162,9 @@ int main(int argc, char *argv[])
             return (EXIT_FAILURE);
         }
         if (multiplefiles)
+        {
             printf("%s:\n", argv[optind]);
+        }
         curfile = argv[optind];
         swabflag = 0;
         bigtiff = 0;
@@ -180,7 +188,9 @@ static void dump(int fd, uint64_t diroff)
     _TIFF_lseek_f(fd, (_TIFF_off_t)0, 0);
     if (read(fd, (char *)&hdr, sizeof(TIFFHeaderCommon)) !=
         sizeof(TIFFHeaderCommon))
+    {
         ReadError("TIFF header");
+    }
     if (hdr.common.tiff_magic != TIFF_BIGENDIAN &&
         hdr.common.tiff_magic != TIFF_LITTLEENDIAN &&
 #if HOST_BIGENDIAN
@@ -196,33 +206,47 @@ static void dump(int fd, uint64_t diroff)
     }
     if (hdr.common.tiff_magic == TIFF_BIGENDIAN ||
         hdr.common.tiff_magic == MDI_BIGENDIAN)
+    {
         swabflag = !bigendian;
+    }
     else
+    {
         swabflag = bigendian;
+    }
     if (swabflag)
+    {
         TIFFSwabShort(&hdr.common.tiff_version);
+    }
     if (hdr.common.tiff_version == 42)
     {
         if (read(fd,
                  ((char *)&hdr.classic) +
                      offsetof(TIFFHeaderClassic, tiff_diroff),
                  4) != 4)
+        {
             ReadError("TIFF header");
+        }
         if (swabflag)
+        {
             TIFFSwabLong(&hdr.classic.tiff_diroff);
+        }
         printf("Magic: %#x <%s-endian> Version: %#x <%s>\n",
                (unsigned)hdr.classic.tiff_magic,
                hdr.classic.tiff_magic == TIFF_BIGENDIAN ? "big" : "little",
                (unsigned)42, "ClassicTIFF");
         if (diroff == 0)
+        {
             diroff = hdr.classic.tiff_diroff;
+        }
     }
     else if (hdr.common.tiff_version == 43)
     {
         if (read(fd,
                  ((char *)&hdr.big) + offsetof(TIFFHeaderBig, tiff_offsetsize),
                  12) != 12)
+        {
             ReadError("TIFF header");
+        }
         if (swabflag)
         {
             TIFFSwabShort(&hdr.big.tiff_offsetsize);
@@ -237,12 +261,16 @@ static void dump(int fd, uint64_t diroff)
                (unsigned)hdr.big.tiff_offsetsize,
                (unsigned)hdr.big.tiff_unused);
         if (diroff == 0)
+        {
             diroff = hdr.big.tiff_diroff;
+        }
         bigtiff = 1;
     }
     else
+    {
         Fatal("Not a TIFF file, bad version number %u (%#x)",
               hdr.common.tiff_version, hdr.common.tiff_version);
+    }
     for (i = 0; diroff != 0; i++)
     {
         for (j = 0; j < count_visited_dir; j++)
@@ -260,7 +288,9 @@ static void dump(int fd, uint64_t diroff)
             if (alloc_size == 0)
             {
                 if (visited_diroff)
+                {
                     free(visited_diroff);
+                }
                 visited_diroff = 0;
             }
             else
@@ -270,16 +300,22 @@ static void dump(int fd, uint64_t diroff)
             }
         }
         if (!visited_diroff)
+        {
             Fatal("Out of memory");
+        }
         visited_diroff[count_visited_dir] = diroff;
         count_visited_dir++;
 
         if (i > 0)
+        {
             putchar('\n');
+        }
         diroff = ReadDirectory(fd, i, diroff);
     }
     if (visited_diroff)
+    {
         free(visited_diroff);
+    }
 }
 
 static const int datawidth[] = {
@@ -325,7 +361,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
     uint8_t *dp;
 
     if (off == 0) /* no more directories */
+    {
         goto done;
+    }
     if (_TIFF_lseek_f(fd, (_TIFF_off_t)off, SEEK_SET) != (_TIFF_off_t)off)
     {
         Fatal("Seek error accessing TIFF directory");
@@ -339,7 +377,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             goto done;
         }
         if (swabflag)
+        {
             TIFFSwabShort(&dircount);
+        }
         direntrysize = 12;
     }
     else
@@ -351,7 +391,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             goto done;
         }
         if (swabflag)
+        {
             TIFFSwabLong8(&dircount64);
+        }
         if (dircount64 > 0xFFFF)
         {
             Error("Sanity check on directory count failed");
@@ -385,9 +427,13 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
     if (nread < 0 || nread != dirsize)
     {
         if (nread <= 0)
+        {
             n = 0;
+        }
         else
+        {
             n = (uint32_t)((tmsize_t)nread / direntrysize);
+        }
 
         Error("Could only read %" PRIu32 " of %" PRIu16
               " entries in directory at offset %" PRIu64,
@@ -402,18 +448,26 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             uint32_t nextdiroff32;
             if (read(fd, (char *)&nextdiroff32, sizeof(uint32_t)) !=
                 sizeof(uint32_t))
+            {
                 nextdiroff32 = 0;
+            }
             if (swabflag)
+            {
                 TIFFSwabLong(&nextdiroff32);
+            }
             nextdiroff = nextdiroff32;
         }
         else
         {
             if (read(fd, (char *)&nextdiroff, sizeof(uint64_t)) !=
                 sizeof(uint64_t))
+            {
                 nextdiroff = 0;
+            }
             if (swabflag)
+            {
                 TIFFSwabLong8(&nextdiroff);
+            }
         }
     }
     printf("Directory %u: offset %" PRIu64 " (%#" PRIx64 ") next %" PRIu64
@@ -435,12 +489,16 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
 
         tag = *(uint16_t *)dp;
         if (swabflag)
+        {
             TIFFSwabShort(&tag);
+        }
         dp += sizeof(uint16_t);
         type = *(uint16_t *)dp;
         dp += sizeof(uint16_t);
         if (swabflag)
+        {
             TIFFSwabShort(&type);
+        }
         PrintTag(stdout, tag);
         putchar(' ');
         PrintType(stdout, type);
@@ -450,7 +508,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             uint32_t count32;
             count32 = *(uint32_t *)dp;
             if (swabflag)
+            {
                 TIFFSwabLong(&count32);
+            }
             dp += sizeof(uint32_t);
             count = count32;
         }
@@ -458,14 +518,20 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         {
             memcpy(&count, dp, sizeof(uint64_t));
             if (swabflag)
+            {
                 TIFFSwabLong8(&count);
+            }
             dp += sizeof(uint64_t);
         }
         printf("%" PRIu64 "<", count);
         if (type >= NWIDTHS)
+        {
             typewidth = 0;
+        }
         else
+        {
             typewidth = (uint16_t)datawidth[type];
+        }
         datasize = TIFFSafeMultiply(uint64_t, count, typewidth);
         datasizeoverflow = (typewidth > 0 && datasize / typewidth != count);
         datafits = 1;
@@ -480,7 +546,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
                 datafits = 0;
                 dataoffset32 = *(uint32_t *)dp;
                 if (swabflag)
+                {
                     TIFFSwabLong(&dataoffset32);
+                }
                 dataoffset = dataoffset32;
             }
             dp += sizeof(uint32_t);
@@ -492,7 +560,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
                 datafits = 0;
                 memcpy(&dataoffset, dp, sizeof(uint64_t));
                 if (swabflag)
+                {
                     TIFFSwabLong8(&dataoffset);
+                }
             }
             dp += sizeof(uint64_t);
         }
@@ -518,7 +588,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
          */
         datamem = NULL;
         if (datasize != 0)
+        {
             datamem = _TIFFmalloc((tmsize_t)datasize);
+        }
         if (datamem)
         {
             if (!datafits)
@@ -545,7 +617,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             }
         }
         else
+        {
             Error("No space for data for tag %u", tag);
+        }
 
         if (datamem)
         {
@@ -604,7 +678,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
             /* coverity[tainted_data:SUPPRESS] */
             PrintData(stdout, type, (uint32_t)count, (unsigned char *)datamem);
             if (datatruncated)
+            {
                 printf(" ...");
+            }
 
             _TIFFfree(datamem);
             datamem = NULL;
@@ -613,7 +689,9 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
     }
 done:
     if (dirmem)
+    {
         _TIFFfree((char *)dirmem);
+    }
     return (nextdiroff);
 }
 
@@ -723,11 +801,13 @@ static void PrintTag(FILE *fd, uint16_t tag)
     const struct tagname *tp;
 
     for (tp = tagnames; tp < &tagnames[NTAGS]; tp++)
+    {
         if (tp->tag == tag)
         {
             fprintf(fd, "%s (%u)", tp->name, tag);
             return;
         }
+    }
     fprintf(fd, "%u (%#x)", tag, tag);
 }
 
@@ -741,9 +821,13 @@ static void PrintType(FILE *fd, uint16_t type)
 #define NTYPES (sizeof(typenames) / sizeof(typenames[0]))
 
     if (type < NTYPES)
+    {
         fprintf(fd, "%s (%u)", typenames[type], type);
+    }
     else
+    {
         fprintf(fd, "%u (%#x)", type, type);
+    }
 }
 #undef NTYPES
 
@@ -761,14 +845,24 @@ static void PrintASCII(FILE *fd, uint32_t cc, const unsigned char *cp)
             continue;
         }
         for (tp = "\tt\bb\rr\nn\vv"; *tp; tp++)
+        {
             if (*tp++ == *cp)
+            {
                 break;
+            }
+        }
         if (*tp)
+        {
             fprintf(fd, "\\%c", *tp);
+        }
         else if (*cp)
+        {
             fprintf(fd, "\\%03o", *cp);
+        }
         else
+        {
             fprintf(fd, "\\0");
+        }
     }
 }
 
@@ -781,15 +875,21 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
     {
         case TIFF_BYTE:
             while (count-- > 0)
+            {
                 fprintf(fd, bytefmt, sep, *data++), sep = " ";
+            }
             break;
         case TIFF_SBYTE:
             while (count-- > 0)
+            {
                 fprintf(fd, sbytefmt, sep, *(char *)data++), sep = " ";
+            }
             break;
         case TIFF_UNDEFINED:
             while (count-- > 0)
+            {
                 fprintf(fd, bytefmt, sep, *data++), sep = " ";
+            }
             break;
         case TIFF_ASCII:
             PrintASCII(fd, count, data);
@@ -798,8 +898,10 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
         {
             uint16_t *wp = (uint16_t *)data;
             while (count-- > 0)
+            {
                 fprintf(fd, hex_mode ? shortfmth : shortfmtd, sep, *wp++),
                     sep = " ";
+            }
             break;
         }
         case TIFF_SSHORT:
@@ -809,9 +911,13 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
             {
                 int16_t val = *wp++;
                 if (hex_mode)
+                {
                     fprintf(fd, "%s%#x", sep, (unsigned int)val);
+                }
                 else
+                {
                     fprintf(fd, sshortfmtd, sep, val);
+                }
                 sep = " ";
             }
             break;
@@ -833,9 +939,13 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
             {
                 int32_t val = *lp++;
                 if (hex_mode)
+                {
                     fprintf(fd, slongfmth, sep, (uint32_t)val);
+                }
                 else
+                {
                     fprintf(fd, slongfmtd, sep, val);
+                }
                 sep = " ";
             }
             break;
@@ -874,15 +984,21 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
                 if (lp[1] == 0)
                 {
                     if (lp[0] == 0)
+                    {
                         fprintf(fd, "%sNan (%" PRIu32 "/%" PRIu32 ")", sep,
                                 lp[0], lp[1]);
+                    }
                     else
+                    {
                         fprintf(fd, "%sInf (%" PRIu32 "/%" PRIu32 ")", sep,
                                 lp[0], lp[1]);
+                    }
                 }
                 else
+                {
                     fprintf(fd, rationalfmt, sep,
                             (double)lp[0] / (double)lp[1]);
+                }
                 sep = " ";
                 lp += 2;
             }
@@ -894,11 +1010,15 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
             while (count-- > 0)
             {
                 if (lp[1] == 0)
+                {
                     fprintf(fd, "%sNan (%" PRId32 "/%" PRId32 ")", sep, lp[0],
                             lp[1]);
+                }
                 else
+                {
                     fprintf(fd, srationalfmt, sep,
                             (double)lp[0] / (double)lp[1]);
+                }
                 sep = " ";
                 lp += 2;
             }
@@ -908,14 +1028,18 @@ static void PrintData(FILE *fd, uint16_t type, uint32_t count,
         {
             float *fp = (float *)data;
             while (count-- > 0)
+            {
                 fprintf(fd, floatfmt, sep, (double)*fp++), sep = " ";
+            }
             break;
         }
         case TIFF_DOUBLE:
         {
             double *dp = (double *)data;
             while (count-- > 0)
+            {
                 fprintf(fd, doublefmt, sep, *dp++), sep = " ";
+            }
             break;
         }
         case TIFF_IFD:

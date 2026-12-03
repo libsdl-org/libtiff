@@ -116,7 +116,9 @@ static int write_thunder_tiff(const char *path, uint32_t width, uint32_t length,
          */
         uint32_t i;
         for (i = 0; i < nstrips; i++)
+        {
             put32(header + STRIP_ARRAY_OFFSET + i * 4, STRIP_OFFSET);
+        }
         entry(e + 5 * 12, TIFFTAG_STRIPOFFSETS, TIFF_LONG, nstrips,
               STRIP_ARRAY_OFFSET);
     }
@@ -130,7 +132,9 @@ static int write_thunder_tiff(const char *path, uint32_t width, uint32_t length,
     {
         uint32_t i;
         for (i = 0; i < nstrips; i++)
+        {
             put32(header + STRIP_COUNT_ARRAY_OFFSET + i * 4, paylen);
+        }
         entry(e + 8 * 12, TIFFTAG_STRIPBYTECOUNTS, TIFF_LONG, nstrips,
               STRIP_COUNT_ARRAY_OFFSET);
     }
@@ -172,7 +176,9 @@ static int test_contig_multisample_is_rejected(void)
 
     if (!write_thunder_tiff(path, 2, 1, 2, 1, payload, sizeof(payload),
                             PLANARCONFIG_CONTIG, 1))
+    {
         return 1;
+    }
 
     tif = TIFFOpen(path, "r");
     if (tif == NULL)
@@ -223,7 +229,9 @@ static int test_truncated_strip_clears_whole_buffer(void)
     /* 4 rows of 4 pixels, but only enough payload for part of one row. */
     if (!write_thunder_tiff(path, 4, 4, 1, 4, payload, sizeof(payload),
                             PLANARCONFIG_CONTIG, 1))
+    {
         return 1;
+    }
 
     tif = TIFFOpen(path, "r");
     if (tif == NULL)
@@ -301,7 +309,9 @@ static int test_separate_planarconfig_scanline_matches(void)
 
     if (!write_thunder_tiff(path, 4, 1, 2, 1, payload, sizeof(payload),
                             PLANARCONFIG_SEPARATE, 2))
+    {
         return 1;
+    }
 
     tif = TIFFOpen(path, "r");
     if (tif == NULL)

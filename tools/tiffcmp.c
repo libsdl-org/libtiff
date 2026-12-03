@@ -80,6 +80,7 @@ int main(int argc, char *argv[])
 #endif
 
     while ((c = getopt(argc, argv, "ltz:h")) != -1)
+    {
         switch (c)
         {
             case 'l':
@@ -101,11 +102,16 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     if (argc - optind < 2)
+    {
         usage(2);
+    }
     tif1 = TIFFOpen(argv[optind], "r");
     if (tif1 == NULL)
+    {
         return (2);
+    }
     tif2 = TIFFOpen(argv[optind + 1], "r");
     if (tif2 == NULL)
     {
@@ -118,7 +124,9 @@ int main(int argc, char *argv[])
         if (!TIFFReadDirectory(tif1))
         {
             if (!TIFFReadDirectory(tif2))
+            {
                 break;
+            }
             printf("No more directories for %s\n", TIFFFileName(tif1));
             return (1);
         }
@@ -177,13 +185,21 @@ static int tiffcmp(TIFF *tif1, TIFF *tif2)
     unsigned char *buf1, *buf2;
 
     if (!CheckShortTag(tif1, tif2, TIFFTAG_BITSPERSAMPLE, "BitsPerSample"))
+    {
         return (0);
+    }
     if (!CheckShortTag(tif1, tif2, TIFFTAG_SAMPLESPERPIXEL, "SamplesPerPixel"))
+    {
         return (0);
+    }
     if (!CheckLongTag(tif1, tif2, TIFFTAG_IMAGEWIDTH, "ImageWidth"))
+    {
         return (0);
+    }
     if (!cmptags(tif1, tif2))
+    {
         return (1);
+    }
     (void)TIFFGetField(tif1, TIFFTAG_BITSPERSAMPLE, &bitspersample);
     (void)TIFFGetField(tif1, TIFFTAG_SAMPLESPERPIXEL, &samplesperpixel);
     (void)TIFFGetField(tif1, TIFFTAG_SAMPLEFORMAT, &sampleformat);
@@ -226,7 +242,9 @@ static int tiffcmp(TIFF *tif1, TIFF *tif2)
                 _TIFFMultiplySSize(tif1, imagewidth, samplesperpixel,
                                    "mixed planar scanline size");
             if (contig_min == 0 && imagewidth != 0 && samplesperpixel != 0)
+            {
                 goto bad;
+            }
             if (contig_size < contig_min || separate_size < (tsize_t)imagewidth)
             {
                 fprintf(stderr, "Inconsistent scanline size for mixed planar "
@@ -242,13 +260,19 @@ static int tiffcmp(TIFF *tif1, TIFF *tif2)
             for (row = 0; row < imagelength; row++)
             {
                 if (TIFFReadScanline(tif2, buf2, row, 0) < 0)
+                {
                     checkEOF(tif2, row, -1);
+                }
                 for (s = 0; s < samplesperpixel; s++)
                 {
                     if (TIFFReadScanline(tif1, buf1, row, s) < 0)
+                    {
                         checkEOF(tif1, row, s);
+                    }
                     if (SeparateCompare(1, s, row, buf2, buf1) < 0)
+                    {
                         goto bad1;
+                    }
                 }
             }
             break;
@@ -256,55 +280,85 @@ static int tiffcmp(TIFF *tif1, TIFF *tif2)
             for (row = 0; row < imagelength; row++)
             {
                 if (TIFFReadScanline(tif1, buf1, row, 0) < 0)
+                {
                     checkEOF(tif1, row, -1);
+                }
                 for (s = 0; s < samplesperpixel; s++)
                 {
                     if (TIFFReadScanline(tif2, buf2, row, s) < 0)
+                    {
                         checkEOF(tif2, row, s);
+                    }
                     if (SeparateCompare(0, s, row, buf1, buf2) < 0)
+                    {
                         goto bad1;
+                    }
                 }
             }
             break;
         case pack(PLANARCONFIG_SEPARATE, PLANARCONFIG_SEPARATE):
             for (s = 0; s < samplesperpixel; s++)
+            {
                 for (row = 0; row < imagelength; row++)
                 {
                     if (TIFFReadScanline(tif1, buf1, row, s) < 0)
+                    {
                         checkEOF(tif1, row, s);
+                    }
                     if (TIFFReadScanline(tif2, buf2, row, s) < 0)
+                    {
                         checkEOF(tif2, row, s);
+                    }
                     if (ContigCompare(s, row, buf1, buf2, size1) < 0)
+                    {
                         goto bad1;
+                    }
                 }
+            }
             break;
         case pack(PLANARCONFIG_CONTIG, PLANARCONFIG_CONTIG):
             for (row = 0; row < imagelength; row++)
             {
                 if (TIFFReadScanline(tif1, buf1, row, 0) < 0)
+                {
                     checkEOF(tif1, row, -1);
+                }
                 if (TIFFReadScanline(tif2, buf2, row, 0) < 0)
+                {
                     checkEOF(tif2, row, -1);
+                }
                 if (ContigCompare(-1, row, buf1, buf2, size1) < 0)
+                {
                     goto bad1;
+                }
             }
             break;
         default:
             break;
     }
     if (buf1)
+    {
         _TIFFfree(buf1);
+    }
     if (buf2)
+    {
         _TIFFfree(buf2);
+    }
     return (1);
 bad:
     if (stopondiff)
+    {
         exit(1);
+    }
 bad1:
     if (buf1)
+    {
         _TIFFfree(buf1);
+    }
     if (buf2)
+    {
         _TIFFfree(buf2);
+    }
     return (0);
 }
 
@@ -403,7 +457,9 @@ static int ContigCompare(int sample, uint32_t row, unsigned char *p1,
     int samples_to_test;
 
     if (memcmp(p1, p2, (size_t)size) == 0)
+    {
         return 0;
+    }
 
     samples_to_test = (sample == -1) ? samplesperpixel : 1;
 
@@ -426,9 +482,13 @@ static int ContigCompare(int sample, uint32_t row, unsigned char *p1,
                     if (*pix1 != *pix2)
                     {
                         if (sample == -1)
+                        {
                             PrintIntDiff(row, s, pix, *pix1, *pix2);
+                        }
                         else
+                        {
                             PrintIntDiff(row, sample, pix, *pix1, *pix2);
+                        }
                     }
 
                     bits += bitspersample;
@@ -450,7 +510,9 @@ static int ContigCompare(int sample, uint32_t row, unsigned char *p1,
                 for (s = 0; s < samples_to_test; s++)
                 {
                     if (*pix1 != *pix2)
+                    {
                         PrintIntDiff(row, sample, pix, *pix1, *pix2);
+                    }
 
                     pix1++;
                     pix2++;
@@ -522,7 +584,9 @@ static void PrintIntDiff(uint32_t row, int sample, uint32_t pix, uint32_t w1,
                          uint32_t w2)
 {
     if (sample < 0)
+    {
         sample = 0;
+    }
     switch (bitspersample)
     {
         case 1:
@@ -546,7 +610,9 @@ static void PrintIntDiff(uint32_t row, int sample, uint32_t pix, uint32_t w1,
                            row, pix, sample, (w1 >> s) & (uint32_t)mask1,
                            (w2 >> s) & (uint32_t)mask1);
                     if (--stopondiff == 0)
+                    {
                         exit(1);
+                    }
                 }
             }
             break;
@@ -556,21 +622,27 @@ static void PrintIntDiff(uint32_t row, int sample, uint32_t pix, uint32_t w1,
                    ", sample %d: %02" PRIx32 " %02" PRIx32 "\n",
                    row, pix, sample, w1, w2);
             if (--stopondiff == 0)
+            {
                 exit(1);
+            }
             break;
         case 16:
             printf("Scanline %" PRIu32 ", pixel %" PRIu32
                    ", sample %d: %04" PRIx32 " %04" PRIx32 "\n",
                    row, pix, sample, w1, w2);
             if (--stopondiff == 0)
+            {
                 exit(1);
+            }
             break;
         case 32:
             printf("Scanline %" PRIu32 ", pixel %" PRIu32
                    ", sample %d: %08" PRIx32 " %08" PRIx32 "\n",
                    row, pix, sample, w1, w2);
             if (--stopondiff == 0)
+            {
                 exit(1);
+            }
             break;
         default:
             break;
@@ -581,7 +653,9 @@ static void PrintFloatDiff(uint32_t row, int sample, uint32_t pix, double w1,
                            double w2)
 {
     if (sample < 0)
+    {
         sample = 0;
+    }
     switch (bitspersample)
     {
         case 32:
@@ -589,7 +663,9 @@ static void PrintFloatDiff(uint32_t row, int sample, uint32_t pix, double w1,
                    ", sample %d: %g %g\n",
                    row, pix, sample, w1, w2);
             if (--stopondiff == 0)
+            {
                 exit(1);
+            }
             break;
         default:
             break;
@@ -610,11 +686,17 @@ static int SeparateCompare(int reversed, int sample, uint32_t row,
             printf("Scanline %" PRIu32 ", pixel %d, sample %d: ", row, pixel,
                    sample);
             if (reversed)
+            {
                 printf("%02x %02x\n", *p2, *cp1);
+            }
             else
+            {
                 printf("%02x %02x\n", *cp1, *p2);
+            }
             if (--stopondiff == 0)
+            {
                 exit(1);
+            }
         }
     }
 
@@ -702,7 +784,9 @@ static int CheckShort2Tag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
             return (0);
         }
         if (v11 == v21 && v12 == v22)
+        {
             return (1);
+        }
         printf("%s: <%" PRIu16 ",%" PRIu16 "> <%" PRIu16 ",%" PRIu16 ">\n",
                name, v11, v12, v21, v22);
     }
@@ -710,9 +794,13 @@ static int CheckShort2Tag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
     {
         r2 = TIFFGetField(tif2, (uint32_t)tag, &v21, &v22);
         if (r2)
+        {
             printf("%s tag appears only in %s\n", name, TIFFFileName(tif2));
+        }
         else
+        {
             return (1);
+        }
     }
     return (0);
 }
@@ -740,30 +828,44 @@ static int CheckShortArrayTag(TIFF *tif1, TIFF *tif2, int tag, const char *name)
                 tif1, n1, sizeof(uint16_t), "short array tag size");
 
             if (array_bytes == 0 && n1 != 0)
+            {
                 return (0);
+            }
             if (memcmp(a1, a2, (size_t)array_bytes) == 0)
+            {
                 return (1);
+            }
             printf("%s: value mismatch, <%" PRIu16 ":", name, n1);
             sep = "";
             for (i = 0; i < n1; i++)
+            {
                 printf("%s%" PRIu16, sep, a1[i]), sep = ",";
+            }
             printf("> and <%" PRIu16 ": ", n2);
             sep = "";
             for (i = 0; i < n2; i++)
+            {
                 printf("%s%" PRIu16, sep, a2[i]), sep = ",";
+            }
             printf(">\n");
         }
         else
+        {
             printf("%s: %" PRIu16 " items in %s, %" PRIu16 " items in %s", name,
                    n1, TIFFFileName(tif1), n2, TIFFFileName(tif2));
+        }
     }
     else
     {
         r2 = TIFFGetField(tif2, (uint32_t)tag, &n2, &a2);
         if (r2)
+        {
             printf("%s tag appears only in %s\n", name, TIFFFileName(tif2));
+        }
         else
+        {
             return (1);
+        }
     }
     return (0);
 }
@@ -791,6 +893,8 @@ static void leof(const char *name, uint32_t row, int s)
 
     printf("%s: EOF at scanline %" PRIu32, name, row);
     if (s >= 0)
+    {
         printf(", sample %d", s);
+    }
     printf("\n");
 }

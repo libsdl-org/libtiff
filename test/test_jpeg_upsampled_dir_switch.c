@@ -59,19 +59,25 @@ static int write_dir(TIFF *tif, uint16_t compression)
         !TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 2, 2) ||
         !TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, HEIGHT) ||
         !TIFFSetField(tif, TIFFTAG_COMPRESSION, compression))
+    {
         return 0;
+    }
     if (compression == COMPRESSION_JPEG)
     {
         unsigned char rgb[WIDTH * 3];
         int row;
 
         if (!TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RGB))
+        {
             return 0;
+        }
         memset(rgb, 0x80, sizeof(rgb));
         for (row = 0; row < HEIGHT; row++)
         {
             if (TIFFWriteScanline(tif, rgb, (uint32_t)row, 0) != 1)
+            {
                 return 0;
+            }
         }
     }
     else if (TIFFWriteEncodedStrip(tif, 0, buf, sizeof(buf)) !=
@@ -91,7 +97,9 @@ int main(void)
 
     if (!TIFFIsCODECConfigured(COMPRESSION_JPEG) ||
         !TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
         return 0;
+    }
 
     tif = TIFFOpen(filename, "w");
     if (!tif)

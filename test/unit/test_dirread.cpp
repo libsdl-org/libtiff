@@ -51,7 +51,9 @@ struct Fixture
     ~Fixture()
     {
         if (tif)
+        {
             TIFFClose(tif);
+        }
     }
 
     // Store the numerator/denominator words as they would appear in the
@@ -61,7 +63,9 @@ struct Fixture
         const bool swab = (tif->tif_flags & TIFF_SWAB) != 0;
         uint32_t w[2] = {swab ? bswap32(num) : num, swab ? bswap32(den) : den};
         if (mem.data().size() < kDataOffset + 8)
+        {
             mem.data().resize(kDataOffset + 8);
+        }
         std::memcpy(&mem.data()[kDataOffset], w, 8);
     }
 

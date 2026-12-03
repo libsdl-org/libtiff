@@ -100,12 +100,16 @@ static int fsdither(TIFF *in, TIFF *out)
      * Get first line
      */
     if (TIFFReadScanline(in, inputline, 0, 0) <= 0)
+    {
         goto skip_on_error;
+    }
 
     inptr = inputline;
     nextptr = nextline;
     for (j = 0; j < imagewidth; ++j)
+    {
         *nextptr++ = *inptr++;
+    }
     for (i = 0; i < imagelength; ++i)
     {
         tmpptr = thisline;
@@ -113,11 +117,15 @@ static int fsdither(TIFF *in, TIFF *out)
         nextline = tmpptr;
         lastline = (i == imax);
         if (TIFFReadScanline(in, inputline, i, 0) <= 0)
+        {
             goto skip_on_error;
+        }
         inptr = inputline;
         nextptr = nextline;
         for (j = 0; j < imagewidth; ++j)
+        {
             *nextptr++ = *inptr++;
+        }
         thisptr = thisline;
         nextptr = nextline;
         _TIFFmemset(outptr = outline, 0, outlinesize);
@@ -129,9 +137,13 @@ static int fsdither(TIFF *in, TIFF *out)
             lastpixel = (j == jmax);
             v = *thisptr++;
             if (v < 0)
+            {
                 v = 0;
+            }
             else if (v > 255)
+            {
                 v = 255;
+            }
             if (v > threshold)
             {
                 *outptr |= (unsigned char)bit;
@@ -144,19 +156,27 @@ static int fsdither(TIFF *in, TIFF *out)
                 bit = 0x80;
             }
             if (!lastpixel)
+            {
                 thisptr[0] = (short)(thisptr[0] + v * 7 / 16);
+            }
             if (!lastline)
             {
                 if (j != 0)
+                {
                     nextptr[-1] = (short)(nextptr[-1] + v * 3 / 16);
+                }
                 *nextptr = (short)(*nextptr + v * 5 / 16);
                 nextptr++;
                 if (!lastpixel)
+                {
                     nextptr[0] = (short)(nextptr[0] + v / 16);
+                }
             }
         }
         if (TIFFWriteScanline(out, outline, i, 0) < 0)
+        {
             goto skip_on_error;
+        }
     }
     goto exit_label;
 
@@ -182,13 +202,21 @@ static void processG3Options(char *cp)
         {
             cp++;
             if (strneq(cp, "1d", 2))
+            {
                 group3options &= ~(uint32_t)GROUP3OPT_2DENCODING;
+            }
             else if (strneq(cp, "2d", 2))
+            {
                 group3options |= GROUP3OPT_2DENCODING;
+            }
             else if (strneq(cp, "fill", 4))
+            {
                 group3options |= GROUP3OPT_FILLBITS;
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
         } while ((cp = strchr(cp, ':')));
     }
 }
@@ -196,32 +224,44 @@ static void processG3Options(char *cp)
 static int processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (streq(opt, "packbits"))
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strneq(opt, "g3", 2))
     {
         processG3Options(opt);
         compression = COMPRESSION_CCITTFAX3;
     }
     else if (streq(opt, "g4"))
+    {
         compression = COMPRESSION_CCITTFAX4;
+    }
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 
@@ -240,19 +280,28 @@ int main(int argc, char *argv[])
 #endif
 
     while ((c = getopt(argc, argv, "c:f:r:t:h")) != -1)
+    {
         switch (c)
         {
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'f': /* fill order */
                 if (streq(optarg, "lsb2msb"))
+                {
                     fillorder = FILLORDER_LSB2MSB;
+                }
                 else if (streq(optarg, "msb2lsb"))
+                {
                     fillorder = FILLORDER_MSB2LSB;
+                }
                 else
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = (uint32_t)atoi(optarg);
@@ -260,9 +309,13 @@ int main(int argc, char *argv[])
             case 't':
                 threshold = atoi(optarg);
                 if (threshold < 0)
+                {
                     threshold = 0;
+                }
                 else if (threshold > 255)
+                {
                     threshold = 255;
+                }
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
@@ -275,11 +328,16 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     if (argc - optind < 2)
+    {
         usage(EXIT_FAILURE);
+    }
     in = TIFFOpen(argv[optind], "r");
     if (in == NULL)
+    {
         return (EXIT_FAILURE);
+    }
     TIFFGetField(in, TIFFTAG_SAMPLESPERPIXEL, &samplesperpixel);
     if (samplesperpixel != 1)
     {
@@ -311,9 +369,13 @@ int main(int argc, char *argv[])
         TIFFSetField(out, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
         TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
         if (fillorder)
+        {
             TIFFSetField(out, TIFFTAG_FILLORDER, fillorder);
+        }
         else
+        {
             CopyField(TIFFTAG_FILLORDER, shortv);
+        }
         snprintf(thing, sizeof(thing), "Dithered B&W version of %s",
                  argv[optind]);
         TIFFSetField(out, TIFFTAG_IMAGEDESCRIPTION, thing);
@@ -333,7 +395,9 @@ int main(int argc, char *argv[])
             case COMPRESSION_ADOBE_DEFLATE:
             case COMPRESSION_DEFLATE:
                 if (predictor)
+                {
                     TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                }
                 break;
             default:
                 break;

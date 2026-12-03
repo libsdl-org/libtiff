@@ -56,8 +56,12 @@ class Fax : public ::testing::Test
     void SetUp() override
     {
         for (uint16_t scheme : kAllSchemes)
+        {
             if (!TIFFIsCODECConfigured(scheme))
+            {
                 GTEST_SKIP() << "CCITT codec " << scheme << " not configured";
+            }
+        }
     }
 };
 
@@ -67,7 +71,9 @@ class Fax3 : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX3))
+        {
             GTEST_SKIP() << "CCITT Group 3 codec not configured";
+        }
     }
 };
 
@@ -77,7 +83,9 @@ class Fax4 : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX4))
+        {
             GTEST_SKIP() << "CCITT Group 4 codec not configured";
+        }
     }
 };
 
@@ -87,7 +95,9 @@ class FaxRle : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_CCITTRLE))
+        {
             GTEST_SKIP() << "CCITT RLE codec not configured";
+        }
     }
 };
 
@@ -97,7 +107,9 @@ class FaxRlew : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_CCITTRLEW))
+        {
             GTEST_SKIP() << "CCITT RLE/W codec not configured";
+        }
     }
 };
 
@@ -137,10 +149,16 @@ std::vector<uint8_t> patternRows(uint32_t width, uint32_t length)
     const size_t stride = rowBytes(width);
     std::vector<uint8_t> pixels(stride * length, 0);
     for (uint32_t y = 0; y < length; y++)
+    {
         for (uint32_t x = 0; x < width; x++)
+        {
             if (patternPixel(x, y))
+            {
                 pixels[y * stride + x / 8] |=
                     static_cast<uint8_t>(0x80 >> (x % 8));
+            }
+        }
+    }
     return pixels;
 }
 
@@ -159,10 +177,12 @@ void writeFaxImage(MemoryTiff &mem, uint16_t compression, uint32_t width,
     }
     const size_t stride = rowBytes(width);
     for (uint32_t y = 0; y < length; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(
                       w, const_cast<uint8_t *>(&pixels[y * stride]), y, 0),
                   1)
             << "row " << y;
+    }
     TIFFClose(w);
 }
 
@@ -237,7 +257,9 @@ std::vector<uint8_t> rawStripBytes(MemoryTiff &mem, uint32_t strip)
     TIFF *r = mem.open("r");
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     const tmsize_t rawSize = TIFFRawStripSize(r, strip);
     EXPECT_GT(rawSize, 0);
     std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
@@ -355,9 +377,11 @@ TEST_F(Fax4, Group4OptionsRoundTripThroughFile)
     ASSERT_EQ(TIFFSetField(w, TIFFTAG_GROUP4OPTIONS, 0u), 1);
     const size_t stride = rowBytes(kWidth);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(
                       w, const_cast<uint8_t *>(&pixels[y * stride]), y, 0),
                   1);
+    }
     TIFFClose(w);
 
     ErrorCapture capture;
@@ -394,9 +418,11 @@ TEST_F(Fax3, FaxReceivingParameterTagsPersist)
     EXPECT_EQ(badlines, 7u);
     const size_t stride = rowBytes(kWidth);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(
                       w, const_cast<uint8_t *>(&pixels[y * stride]), y, 0),
                   1);
+    }
     TIFFClose(w);
 
     ErrorCapture capture;
@@ -566,7 +592,9 @@ TEST_F(Fax4, TruncatedStripReportsFullDecode)
     EXPECT_EQ(out[stride - 1] & mask, pixels[stride - 1] & mask);
     /* ...and the final row was never decoded and is zero-filled. */
     for (size_t i = stride * (kLength - 1); i < out.size(); i++)
+    {
         EXPECT_EQ(out[i], 0) << "byte " << i;
+    }
     TIFFClose(r);
 }
 
@@ -656,11 +684,17 @@ TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
     constexpr uint32_t kLength = 2;
     std::string bits = "000000000001"; /* EOL */
     for (int i = 0; i < 64; i++)
+    {
         bits += "00110101" /* white run 0 */ "010" /* black run 1 */;
+    }
     std::vector<uint8_t> strip((bits.size() + 7) / 8, 0);
     for (size_t i = 0; i < bits.size(); i++)
+    {
         if (bits[i] == '1')
+        {
             strip[i / 8] |= static_cast<uint8_t>(0x80 >> (i % 8));
+        }
+    }
 
     MemoryTiff mem;
     buildFaxFile(mem, COMPRESSION_CCITTFAX3, strip, kWidth, kLength, kLength);
@@ -675,6 +709,8 @@ TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
     EXPECT_TRUE(isDiag(capture.errors()[0], "Fax3Decode1D",
                        {"Buffer overflow at line"}));
     for (size_t i = 0; i < out.size(); i++)
+    {
         EXPECT_EQ(out[i], 0) << "byte " << i;
+    }
     TIFFClose(r);
 }

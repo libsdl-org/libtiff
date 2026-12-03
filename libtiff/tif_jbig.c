@@ -143,7 +143,9 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
 #endif
         );
         if (size > 0)
+        {
             memset(buffer, 0, (size_t)size);
+        }
         jbg_dec_free(&decoder);
         return 0;
     }
@@ -165,7 +167,9 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
                       "size of %" TIFF_SSIZE_FORMAT " bytes",
                       decodedSizeUL, (tmsize_t)TIFF_TMSIZE_T_MAX);
         if (size > 0)
+        {
             memset(buffer, 0, (size_t)size);
+        }
         jbg_dec_free(&decoder);
         return 0;
     }
@@ -177,7 +181,9 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
                       " were requested",
                       decodedSizeUL, size);
         if (size > 0)
+        {
             memset(buffer, 0, (size_t)size);
+        }
         jbg_dec_free(&decoder);
         return 0;
     }
@@ -196,7 +202,9 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
         {
             TIFFErrorExtR(tif, "JBIG", "JBIG decoder returned no image data");
             if (size > 0)
+            {
                 memset(buffer, 0, (size_t)size);
+            }
             jbg_dec_free(&decoder);
             return 0;
         }
@@ -361,7 +369,9 @@ static int JBIGEncode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
     required64 = _TIFFMultiply64(tif, rowbytes64, dir->td_imagelength, module);
     required = _TIFFCastUInt64ToSSize(tif, required64, module);
     if (required == 0)
+    {
         return 0;
+    }
     if (size < required)
     {
         TIFFErrorExtR(tif, module,

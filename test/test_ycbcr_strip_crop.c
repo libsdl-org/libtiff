@@ -57,7 +57,9 @@ static int create_ycbcr_stripped(uint32_t w, uint32_t h, uint16_t ss_h,
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return -1;
+    }
 
     uint32_t rps = (uint32_t)ss_v * 2;
 
@@ -100,7 +102,9 @@ static int create_ycbcr_stripped(uint32_t w, uint32_t h, uint16_t ss_h,
                 uint8_t y_val =
                     (uint8_t)((s * 37 + (by * blocks_per_row + bx) * 7) & 0xFF);
                 for (uint32_t i = 0; i < (uint32_t)ss_h * ss_v; i++)
+                {
                     p[i] = y_val;
+                }
                 p[ss_h * ss_v] = 128;
                 p[ss_h * ss_v + 1] = 128;
                 p += bsz;
@@ -123,7 +127,9 @@ static int read_rgba_crop(uint32_t rw, uint32_t rh, uint32_t x, uint32_t y,
 {
     TIFF *tif = TIFFOpen(fname, "r");
     if (!tif)
+    {
         return -1;
+    }
 
     char emsg[1024] = {0};
     TIFFRGBAImage img;
@@ -203,7 +209,9 @@ static int test_subsamp(uint16_t ss_h, uint16_t ss_v)
                     int db = abs((int)((crop_px >> 16) & 0xFF) -
                                  (int)((full_px >> 16) & 0xFF));
                     if (dr > 1 || dg > 1 || db > 1)
+                    {
                         mismatch = 1;
+                    }
                 }
             }
             if (mismatch)

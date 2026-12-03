@@ -98,14 +98,18 @@ static int test(int classictif, int height, int tiled)
             assert(ret == 1);
 
             if (i == 1 && height > 100000)
+            {
                 i = height - 2;
+            }
         }
     }
     TIFFClose(tif);
 
     f = fopen(filename, "rb");
     if (!f)
+    {
         return 1;
+    }
 
     for (i = 0; i < 2; i++)
     {
@@ -257,7 +261,9 @@ static int test(int classictif, int height, int tiled)
                 }
 
                 if (j == 1 && height > 100000)
+                {
                     j = height - 2;
+                }
             }
 
             if (height > 100000)
@@ -332,12 +338,18 @@ int main(void)
         for (tiled = 0; tiled <= 1; tiled++)
         {
             if (test(is_classic, 1, tiled))
+            {
                 return 1;
+            }
             if (test(is_classic, 8192, tiled))
+            {
                 return 1;
+            }
         }
         if (test(is_classic, 2000000, 0))
+        {
             return 1;
+        }
     }
     return 0;
 }

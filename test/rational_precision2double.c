@@ -161,7 +161,9 @@ static void _XTIFFInitialize(void)
     static int first_time = 1;
 
     if (!first_time)
+    {
         return; /* Been there. Done that. */
+    }
     first_time = 0;
 
     /* Grab the inherited method and install */
@@ -188,7 +190,9 @@ static void _XTIFFDefaultDirectory(TIFF *tif)
      */
 
     if (_ParentExtender)
+    {
         (*_ParentExtender)(tif);
+    }
 }
 
 int main(void)
@@ -226,7 +230,9 @@ int main(void)
     fprintf(stderr, "-------- Test with ClassicTIFF started  ----------\n");
     ret = write_test_tiff(tif, filenameClassicTiff, FALSE);
     if (ret > 0)
+    {
         return (ret);
+    }
 
     /*--- Test with BIG-TIFF ---*/
     /* delete file, if exists */
@@ -245,7 +251,9 @@ int main(void)
     fprintf(stderr, "\n-------- Test with BigTIFF started  ----------\n");
     ret = write_test_tiff(tif, filenameBigTiff, FALSE);
     if (ret > 0)
+    {
         return (ret);
+    }
 
     fprintf(stderr, "\n\n==== Test automatically, if all custom rational tags "
                     "are written/read correctly. ====\n");
@@ -270,7 +278,9 @@ int main(void)
     fprintf(stderr, "-------- Test with ClassicTIFF started  ----------\n");
     ret = write_test_tiff(tif, filenameClassicTiff, TRUE);
     if (ret > 0)
+    {
         return (ret);
+    }
 
     /*--- Test with BIG-TIFF ---*/
     /* delete file, if exists */
@@ -571,9 +581,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead, int blnAllCustomTags)
         fip = TIFFFindField(tif, TIFFTAG_BESTQUALITYSCALE, TIFF_ANY);
         tSetFieldType = fip->set_get_field_type;
         if (tSetFieldType == TIFF_SETGET_DOUBLE)
+        {
             blnIsRational2Double = FALSE;
+        }
         else
+        {
             blnIsRational2Double = TRUE;
+        }
 
         /*--- Write now additional Rational2Double test tags ---*/
         /*--- However, this additional tags are only written as Double
@@ -684,9 +698,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead, int blnAllCustomTags)
                             if (tSetFieldType == TIFF_SETGET_C0_FLOAT ||
                                 tSetFieldType == TIFF_SETGET_C16_FLOAT ||
                                 tSetFieldType == TIFF_SETGET_C32_FLOAT)
+                            {
                                 pVoid = &auxFloatArrayW[i];
+                            }
                             else
+                            {
                                 pVoid = &auxDoubleArrayW[i];
+                            }
                             /* Now decide between fixed or variable array */
                             if (tWriteCount > 1)
                             {
@@ -910,9 +928,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead, int blnAllCustomTags)
     fip = TIFFFindField(tif, TIFFTAG_BESTQUALITYSCALE, TIFF_ANY);
     tSetFieldType = fip->set_get_field_type;
     if (tSetFieldType == TIFF_SETGET_DOUBLE)
+    {
         blnIsRational2Double = FALSE;
+    }
     else
+    {
         blnIsRational2Double = TRUE;
+    }
 
     if (!blnAllCustomTags)
     {
@@ -1143,9 +1165,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead, int blnAllCustomTags)
                         }
                         /* compare read values with written ones */
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         dblDiff = (double)auxFloat - auxDoubleArrayW[i];
                         if (fabs(dblDiff) > fabs(dblDiffLimit))
                         {
@@ -1213,9 +1239,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead, int blnAllCustomTags)
                         }
                         /* compare read values with written ones */
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         dblDiff = auxDouble - auxDoubleArrayW[i];
                         if (fabs(dblDiff) > fabs(dblDiffLimit))
                         {
@@ -1305,10 +1335,14 @@ int write_test_tiff(TIFF *tif, const char *filenameRead, int blnAllCustomTags)
                                 /* compare read values with written ones */
                                 if (tType == TIFF_RATIONAL ||
                                     tType == TIFF_SRATIONAL)
+                                {
                                     dblDiffLimit =
                                         RATIONAL_EPS * auxDoubleArrayW[i];
+                                }
                                 else
+                                {
                                     dblDiffLimit = 1e-6;
+                                }
                                 for (j = 0; j < auxInt32; j++)
                                 {
                                     dblDiff = (double)auxFloatArray[j] -
@@ -1335,10 +1369,14 @@ int write_test_tiff(TIFF *tif, const char *filenameRead, int blnAllCustomTags)
                                 /* compare read values with written ones */
                                 if (tType == TIFF_RATIONAL ||
                                     tType == TIFF_SRATIONAL)
+                                {
                                     dblDiffLimit =
                                         RATIONAL_EPS * auxDoubleArrayW[i];
+                                }
                                 else
+                                {
                                     dblDiffLimit = 1e-6;
+                                }
                                 for (j = 0; j < auxInt32; j++)
                                 {
                                     dblDiff = auxDoubleArray[j] -

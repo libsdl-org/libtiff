@@ -83,12 +83,16 @@ static int run_tiffcp(const char *opt, const char *in, const char *out)
     snprintf(cmd, sizeof(cmd), "\"%s\" %s %s %s", TIFFCP_PATH, opt, in, out);
     status = system(cmd);
     if (status == -1)
+    {
         return -1;
+    }
 #ifdef _WIN32
     return status;
 #else
     if (!WIFEXITED(status))
+    {
         return -1;
+    }
     return WEXITSTATUS(status);
 #endif
 }
@@ -126,7 +130,9 @@ static int write_exif_fields(TIFF *tif, int page)
         !TIFFSetField(tif, EXIFTAG_PIXELXDIMENSION, (uint32_t)SIZE) ||
         !TIFFSetField(tif, EXIFTAG_SUBJECTDISTANCE,
                       (double)page_distance(page)))
+    {
         return 0;
+    }
     return 1;
 }
 
@@ -146,7 +152,9 @@ static int write_image_page(TIFF *tif, int page)
     for (y = 0; y < SIZE; y++)
     {
         if (TIFFWriteScanline(tif, row, y, 0) < 0)
+        {
             return 0;
+        }
     }
     return 1;
 }
@@ -157,7 +165,9 @@ static int write_api_input(const char *path, int npages)
     int page;
 
     if (tif == NULL)
+    {
         return 0;
+    }
     for (page = 0; page < npages; page++)
     {
         if (!write_image_page(tif, page) || !TIFFWriteDirectory(tif))
@@ -318,9 +328,13 @@ static int write_raw_fixture(const char *path, enum raw_kind kind)
         uint32_t exif_link = 800;
 
         if (kind == RAW_BADLINK)
+        {
             exif_link = 100000; /* beyond EOF */
+        }
         else if (kind == RAW_SELFLINK)
+        {
             exif_link = 8; /* points back at IFD0 */
+        }
         raw_image_ifd(buf, 8, 3000, 42, 0, exif_link, 0);
         switch (kind)
         {
@@ -371,7 +385,9 @@ static int write_raw_fixture(const char *path, enum raw_kind kind)
 
     f = fopen(path, "wb");
     if (f == NULL)
+    {
         return 0;
+    }
     if (fwrite(buf, 1, sizeof(buf), f) != sizeof(buf))
     {
         fclose(f);
@@ -390,7 +406,9 @@ static int count_dirs(const char *path)
     int n;
 
     if (tif == NULL)
+    {
         return -1;
+    }
     n = (int)TIFFNumberOfDirectories(tif);
     TIFFClose(tif);
     return n;
@@ -403,7 +421,9 @@ static int read_pixel(const char *path, tdir_t dir, unsigned char *pixel)
     int ok = 0;
 
     if (tif == NULL)
+    {
         return 0;
+    }
     memset(row, 0, sizeof(row));
     if (TIFFSetDirectory(tif, dir) && TIFFReadScanline(tif, row, 0, 0) >= 0)
     {
@@ -421,7 +441,9 @@ static int exif_has_tag(TIFF *tif, uint32_t tag)
     for (i = 0; i < n; i++)
     {
         if (TIFFGetTagListEntry(tif, i) == tag)
+        {
             return 1;
+        }
     }
     return 0;
 }
@@ -447,7 +469,9 @@ static void check_api_exif(TIFF *tif, const char *label, int page)
     {
         diff = fnumber - page_fnumber(page);
         if (diff < 0.0f)
+        {
             diff = -diff;
+        }
     }
     check(diff < 0.01f, label, "FNumber was not copied");
     check(TIFFGetField(tif, EXIFTAG_ISOSPEEDRATINGS, &iso_count, &iso) &&
@@ -461,7 +485,9 @@ static void check_api_exif(TIFF *tif, const char *label, int page)
     {
         diff = distance - page_distance(page);
         if (diff < 0.0f)
+        {
             diff = -diff;
+        }
     }
     check(diff < 0.01f, label, "SubjectDistance was not copied");
 }
@@ -478,14 +504,18 @@ static TIFF *open_exif(const char *path, tdir_t dir, uint64_t *main_offset,
     uint64_t offset = 0;
 
     if (tif == NULL)
+    {
         return NULL;
+    }
     if (!TIFFSetDirectory(tif, dir))
     {
         TIFFClose(tif);
         return NULL;
     }
     if (main_offset != NULL)
+    {
         *main_offset = TIFFCurrentDirOffset(tif);
+    }
     if (!TIFFGetField(tif, TIFFTAG_EXIFIFD, &offset) ||
         !TIFFReadEXIFDirectory(tif, offset))
     {
@@ -493,7 +523,9 @@ static TIFF *open_exif(const char *path, tdir_t dir, uint64_t *main_offset,
         return NULL;
     }
     if (exif_offset != NULL)
+    {
         *exif_offset = offset;
+    }
     return tif;
 }
 
@@ -711,31 +743,43 @@ int main(void)
 
     test_roundtrip();
     if (test_failed == failed_before)
+    {
         printf("PASS: roundtrip\n");
+    }
     failed_before = test_failed;
     test_multipage();
     if (test_failed == failed_before)
+    {
         printf("PASS: multi-page\n");
+    }
     failed_before = test_failed;
     test_interop();
     if (test_failed == failed_before)
+    {
         printf("PASS: interop link\n");
+    }
     failed_before = test_failed;
     test_unknown_tag();
     if (test_failed == failed_before)
+    {
         printf("PASS: unknown tag\n");
+    }
     failed_before = test_failed;
     for (i = 0; i < sizeof(nothing_copyable) / sizeof(nothing_copyable[0]); i++)
     {
         test_nothing_copyable(nothing_copyable[i].label,
                               nothing_copyable[i].kind);
         if (test_failed == failed_before)
+        {
             printf("PASS: %s\n", nothing_copyable[i].label);
+        }
         failed_before = test_failed;
     }
     test_subchain();
     if (test_failed == failed_before)
+    {
         printf("PASS: -o SubIFD chain\n");
+    }
 
     remove(in_file);
     remove(out_file);

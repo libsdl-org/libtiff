@@ -91,13 +91,17 @@ int main(int argc, char *argv[])
             case 'w':
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
+                {
                     usage(EXIT_FAILURE);
+                }
                 tnw = (uint32_t)v;
                 break;
             case 'h':
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
+                {
                     usage(EXIT_FAILURE);
+                }
                 tnh = (uint32_t)v;
                 break;
             case 'c':
@@ -115,20 +119,28 @@ int main(int argc, char *argv[])
         }
     }
     if (argc - optind != 2)
+    {
         usage(EXIT_FAILURE);
+    }
 
     out = TIFFOpen(argv[optind + 1], "w");
     if (out == NULL)
+    {
         return 2;
+    }
     in = TIFFOpen(argv[optind], "r");
     if (in == NULL)
+    {
         return 2;
+    }
 
     uint32_t thumbsize =
         _TIFFMultiply32(NULL, tnw, tnh, "allocating thumbnail buffer");
 
     if (thumbsize == 0)
+    {
         return EXIT_FAILURE;
+    }
 
     thumbnail = (uint8_t *)_TIFFmalloc(thumbsize);
     if (!thumbnail)
@@ -144,9 +156,13 @@ int main(int argc, char *argv[])
         do
         {
             if (!generateThumbnail(in, out))
+            {
                 goto bad;
+            }
             if (!cpIFD(in, out) || !TIFFWriteDirectory(out))
+            {
                 goto bad;
+            }
         } while (TIFFReadDirectory(in));
         TIFFClose(in);
     }
@@ -346,14 +362,18 @@ static void cpTags(TIFF *in, TIFF *out)
             uint16_t compression;
             if (!TIFFGetField(in, TIFFTAG_COMPRESSION, &compression) ||
                 compression != COMPRESSION_CCITTFAX3)
+            {
                 continue;
+            }
         }
         if (p->tag == TIFFTAG_GROUP4OPTIONS)
         {
             uint16_t compression;
             if (!TIFFGetField(in, TIFFTAG_COMPRESSION, &compression) ||
                 compression != COMPRESSION_CCITTFAX4)
+            {
                 continue;
+            }
         }
         cpTag(in, out, p->tag, p->count, p->type);
     }
@@ -383,7 +403,9 @@ static int cpStrips(TIFF *in, TIFF *out)
                 buf =
                     (unsigned char *)_TIFFrealloc(buf, (tmsize_t)bytecounts[s]);
                 if (!buf)
+                {
                     goto bad;
+                }
                 bufsize = (tmsize_t)bytecounts[s];
             }
             if (TIFFReadRawStrip(in, s, buf, (tmsize_t)bytecounts[s]) < 0 ||
@@ -425,7 +447,9 @@ static int cpTiles(TIFF *in, TIFF *out)
                 buf =
                     (unsigned char *)_TIFFrealloc(buf, (tmsize_t)bytecounts[t]);
                 if (!buf)
+                {
                     goto bad;
+                }
                 bufsize = (tmsize_t)bytecounts[t];
             }
             if (TIFFReadRawTile(in, t, buf, (tmsize_t)bytecounts[t]) < 0 ||
@@ -450,12 +474,16 @@ static int cpIFD(TIFF *in, TIFF *out)
     if (TIFFIsTiled(in))
     {
         if (!cpTiles(in, out))
+        {
             return (0);
+        }
     }
     else
     {
         if (!cpStrips(in, out))
+        {
             return (0);
+        }
     }
     return (1);
 }
@@ -478,21 +506,37 @@ static void setupBitsTables(void)
     {
         int n = 0;
         if (i & 0x01)
+        {
             n++;
+        }
         if (i & 0x02)
+        {
             n++;
+        }
         if (i & 0x04)
+        {
             n++;
+        }
         if (i & 0x08)
+        {
             n++;
+        }
         if (i & 0x10)
+        {
             n++;
+        }
         if (i & 0x20)
+        {
             n++;
+        }
         if (i & 0x40)
+        {
             n++;
+        }
         if (i & 0x80)
+        {
             n++;
+        }
         bits[i] = (uint8_t)n;
     }
 }
@@ -511,9 +555,13 @@ static void expFill(float pct[], uint32_t p, uint32_t n)
     uint32_t i;
     uint32_t c = (p * n) / 100;
     for (i = 1; i < c; i++)
+    {
         pct[i] = (float)(1 - exp(i / ((double)(n - 1))) / M_E);
+    }
     for (; i < n; i++)
+    {
         pct[i] = 0.;
+    }
 }
 
 static void setupCmap(void)
@@ -543,7 +591,9 @@ static void setupCmap(void)
             break;
         case LINEAR:
             for (i = 1; i < 256; i++)
+            {
                 pct[i] = 1 - ((float)i) / (256 - 1);
+            }
             break;
         default:
             break;
@@ -552,11 +602,15 @@ static void setupCmap(void)
     {
         case PHOTOMETRIC_MINISWHITE:
             for (i = 0; i < 256; i++)
+            {
                 cmap[i] = (uint8_t)clamp(255 * pct[(256 - 1) - i], 0, 255);
+            }
             break;
         case PHOTOMETRIC_MINISBLACK:
             for (i = 0; i < 256; i++)
+            {
                 cmap[i] = (uint8_t)clamp(255 * pct[i], 0, 255);
+            }
             break;
         default:
             break;
@@ -613,7 +667,9 @@ static void setupStepTables(uint32_t sw)
             src0[x] = (uint8_t)(b >> (sx0 & 7));
             fw -= (int)(8 - (sx0 & 7));
             if (fw < 0)
+            {
                 fw = 0;
+            }
             src1[x] = (uint8_t)(fw >> 3);
             fw -= (fw >> 3) << 3;
             src2[x] = (uint8_t)(0xff << (8 - fw));
@@ -643,7 +699,9 @@ static void setrow(uint8_t *row, uint32_t nrows, const uint8_t *rows[])
             {
                 default:
                     for (i = fw; i > 8; i--)
+                    {
                         acc += bits[*src++];
+                    }
                     /* fall through... */
                 case 8:
                     acc += bits[*src++]; /* fall through */
@@ -776,7 +834,9 @@ static int generateThumbnail(TIFF *in, TIFF *out)
     TIFFGetFieldDefaulted(in, TIFFTAG_SAMPLESPERPIXEL, &spp);
     TIFFGetFieldDefaulted(in, TIFFTAG_ROWSPERSTRIP, &rps);
     if (spp != 1 || bps != 1)
+    {
         return 0;
+    }
     rowsize = TIFFScanlineSize(in);
     rastersize = _TIFFMultiplySSize(in, rowsize, sh, "raster buffer size");
     if (rastersize == 0 || (uint64_t)rastersize > (uint64_t)INT32_MAX - 3U)
@@ -839,7 +899,9 @@ static int generateThumbnail(TIFF *in, TIFF *out)
         uint32_t thumbsize =
             _TIFFMultiply32(out, tnw, tnh, "thumbnail strip size");
         if (thumbsize == 0)
+        {
             return 0;
+        }
         return (TIFFWriteEncodedStrip(out, 0, thumbnail, thumbsize) != -1 &&
                 TIFFWriteDirectory(out) != -1);
     }
@@ -868,6 +930,8 @@ static void usage(int code)
 
     fprintf(out, "%s\n\n", TIFFGetVersion());
     for (i = 0; usage_info[i] != NULL; i++)
+    {
         fprintf(out, "%s\n", usage_info[i]);
+    }
     exit(code);
 }

@@ -33,7 +33,9 @@ static int fail(TIFF *tif, const char *filename, const char *message)
 {
     fprintf(stderr, "%s\n", message);
     if (tif != NULL)
+    {
         TIFFClose(tif);
+    }
     remove(filename);
     return 1;
 }
@@ -59,7 +61,9 @@ static int create_16bit_file(const char *filename, const uint16_t *row0,
 
     TIFF *tif = TIFFOpen(filename, swapped_write_mode());
     if (tif == NULL)
+    {
         return 0;
+    }
 
     if (!set_common_fields(tif, 4, 2, 16))
     {
@@ -100,51 +104,67 @@ static int test_16bit_reads(void)
     uint16_t outbuf[4];
 
     if (!create_16bit_file(filename, row0, row1))
+    {
         return fail(NULL, filename, "Cannot create 16-bit test file");
+    }
 
     /* Disable memory mapping so that the uncompressed read shortcut
      * (raw read followed by postdecode) is also exercised. */
     TIFF *tif = TIFFOpen(filename, "rm");
     if (tif == NULL)
+    {
         return fail(NULL, filename, "Cannot open 16-bit test file");
+    }
 
     /* An odd byte count must be rejected... */
     if (TIFFReadEncodedStrip(tif, 0, buffer, 7) != (tmsize_t)(-1))
+    {
         return fail(tif, filename,
                     "TIFFReadEncodedStrip() accepted an odd size on "
                     "byte-swapped 16-bit data");
+    }
 
     /* ...without breaking subsequent full reads. */
     if (TIFFReadEncodedStrip(tif, 0, buffer, 8) != 8 ||
         memcmp(buffer, row0, 8) != 0)
+    {
         return fail(tif, filename,
                     "TIFFReadEncodedStrip() failed after a rejected read");
+    }
 
     if (TIFFReadRawStrip(tif, 0, rawstrip, 8) != 8)
+    {
         return fail(tif, filename, "TIFFReadRawStrip() failed");
+    }
 
     /* An odd output size must make TIFFReadFromUserBuffer() report
      * failure (zero), not a truthy -1. */
     memcpy(inbuf, rawstrip, 8);
     if (TIFFReadFromUserBuffer(tif, 0, inbuf, 8, outbuf, 7) != 0)
+    {
         return fail(tif, filename,
                     "TIFFReadFromUserBuffer() did not report failure for "
                     "an odd output size");
+    }
 
     /* The failure must restore the library-owned buffer state: a
      * subsequent normal read must not touch the caller's input buffer. */
     memset(inbuf, 0xCC, sizeof(inbuf));
     if (TIFFReadEncodedStrip(tif, 1, buffer, 8) != 8 ||
         memcmp(buffer, row1, 8) != 0)
+    {
         return fail(tif, filename,
                     "TIFFReadFromUserBuffer() failure corrupted the TIFF "
                     "handle state");
+    }
 
     /* A valid TIFFReadFromUserBuffer() call must still succeed. */
     memcpy(inbuf, rawstrip, 8);
     if (TIFFReadFromUserBuffer(tif, 0, inbuf, 8, outbuf, 8) != 1 ||
         memcmp(outbuf, row0, 8) != 0)
+    {
         return fail(tif, filename, "Valid TIFFReadFromUserBuffer() failed");
+    }
 
     TIFFClose(tif);
     remove(filename);
@@ -165,37 +185,53 @@ static int test_sample_lengths(uint16_t bitspersample)
     tmsize_t remainder;
     TIFF *tif = TIFFOpen(filename, swapped_write_mode());
     if (tif == NULL)
+    {
         return fail(NULL, filename, "Cannot create sample-length test file");
+    }
     if (!set_common_fields(tif, 2, 1, bitspersample) ||
         !TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT))
+    {
         return fail(tif, filename, "Cannot set sample-length fields");
+    }
 
     for (remainder = 1; remainder < samplebytes; ++remainder)
     {
         memcpy(strip, row, sizeof(strip));
         if (TIFFWriteEncodedStrip(tif, 0, strip, size - remainder) != -1 ||
             memcmp(strip, row, sizeof(strip)) != 0)
+        {
             return fail(tif, filename,
                         "Partial-sample write did not fail without swapping");
+        }
     }
     memcpy(strip, row, sizeof(strip));
     if (TIFFWriteEncodedStrip(tif, 0, strip, size) != size)
+    {
         return fail(tif, filename, "Full-sample write failed after rejection");
+    }
     TIFFClose(tif);
 
     tif = TIFFOpen(filename, "rm");
     if (tif == NULL)
+    {
         return fail(NULL, filename, "Cannot reopen sample-length test file");
+    }
     if (!TIFFIsByteSwapped(tif))
+    {
         return fail(tif, filename, "Sample-length file must require swapping");
+    }
     for (remainder = 1; remainder < samplebytes; ++remainder)
     {
         if (TIFFReadEncodedStrip(tif, 0, buffer, size - remainder) != -1)
+        {
             return fail(tif, filename, "Partial-sample read was accepted");
+        }
         if (TIFFReadEncodedStrip(tif, 0, buffer, size) != size ||
             memcmp(buffer, row, (size_t)size) != 0)
+        {
             return fail(tif, filename,
                         "Full-sample read failed after rejection");
+        }
     }
     TIFFClose(tif);
     remove(filename);
@@ -213,9 +249,13 @@ static int TIFF_ATTRIBUTE((__format__(__printf__, 4, 0)))
     if (module != NULL && strcmp(module, "TIFFReadEncodedStrip") == 0 &&
         strstr(message, "_TIFFSwab24BitData") != NULL &&
         strstr(message, "not a multiple of 3") != NULL)
+    {
         ++*length_errors;
+    }
     else
+    {
         fprintf(stderr, "%s: %s\n", module ? module : "TIFF", message);
+    }
     return 1;
 }
 
@@ -233,10 +273,14 @@ static int test_issue_669(void)
     TIFFOpenOptions *opts;
     TIFF *tif;
     if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
         return 0;
+    }
     tif = TIFFOpen(filename, swapped_write_mode());
     if (tif == NULL)
+    {
         return fail(NULL, filename, "Cannot create issue #669 test file");
+    }
     if (!set_common_fields(tif, 1, 2, 24) ||
         !TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3) ||
         !TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR) ||
@@ -245,22 +289,32 @@ static int test_issue_669(void)
         TIFFWriteRawStrip(tif, 0, rawstrip, sizeof(rawstrip)) !=
             (tmsize_t)sizeof(rawstrip) ||
         !TIFFWriteDirectory(tif))
+    {
         return fail(tif, filename, "Cannot write issue #669 test file");
+    }
     TIFFClose(tif);
 
     opts = TIFFOpenOptionsAlloc();
     if (opts == NULL)
+    {
         return fail(NULL, filename, "Cannot allocate TIFF open options");
+    }
     TIFFOpenOptionsSetErrorHandlerExtR(opts, issue_669_error, &length_errors);
     tif = TIFFOpenExt(filename, "rm", opts);
     TIFFOpenOptionsFree(opts);
     if (tif == NULL)
+    {
         return fail(NULL, filename, "Cannot reopen issue #669 test file");
+    }
     if (!TIFFIsByteSwapped(tif) || TIFFStripSize(tif) != 18)
+    {
         return fail(tif, filename, "Unexpected issue #669 strip layout");
+    }
     if (TIFFReadEncodedStrip(tif, 0, buffer, 4) != -1 || length_errors != 1)
+    {
         return fail(tif, filename,
                     "Issue #669 did not report a postdecode-length error");
+    }
     TIFFClose(tif);
     remove(filename);
     return 0;
@@ -277,36 +331,50 @@ static int test_16bit_writes(void)
 
     TIFF *tif = TIFFOpen(filename, swapped_write_mode());
     if (tif == NULL)
+    {
         return fail(NULL, filename, "Cannot create 16-bit write test file");
+    }
 
     if (!set_common_fields(tif, 4, 1, 16))
+    {
         return fail(tif, filename, "Cannot set 16-bit fields");
+    }
 
     /* An odd byte count must be rejected before the source buffer is
      * byte-swapped in place. */
     memcpy(strip, row0, 8);
     if (TIFFWriteEncodedStrip(tif, 0, strip, 7) != (tmsize_t)(-1))
+    {
         return fail(tif, filename,
                     "TIFFWriteEncodedStrip() accepted an odd size on a "
                     "byte-swapped 16-bit file");
+    }
     if (memcmp(strip, row0, 8) != 0)
+    {
         return fail(tif, filename,
                     "Rejected TIFFWriteEncodedStrip() altered the source "
                     "buffer");
+    }
 
     /* A full write must still succeed and round-trip. */
     if (TIFFWriteEncodedStrip(tif, 0, strip, 8) != 8)
+    {
         return fail(tif, filename,
                     "TIFFWriteEncodedStrip() failed after a rejected "
                     "write");
+    }
     TIFFClose(tif);
 
     tif = TIFFOpen(filename, "rm");
     if (tif == NULL)
+    {
         return fail(NULL, filename, "Cannot reopen 16-bit write test file");
+    }
     if (TIFFReadEncodedStrip(tif, 0, buffer, 8) != 8 ||
         memcmp(buffer, row0, 8) != 0)
+    {
         return fail(tif, filename, "16-bit write did not round-trip");
+    }
 
     TIFFClose(tif);
     remove(filename);

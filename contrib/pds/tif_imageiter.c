@@ -81,6 +81,7 @@ int TIFFImageIterBegin(TIFFImageIter *img, TIFF *tif, int stop, char emsg[1024])
     TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES, &extrasamples,
                           &sampleinfo);
     if (extrasamples == 1)
+    {
         switch (sampleinfo[0])
         {
             case EXTRASAMPLE_ASSOCALPHA: /* data is pre-multiplied */
@@ -88,6 +89,7 @@ int TIFFImageIterBegin(TIFFImageIter *img, TIFF *tif, int stop, char emsg[1024])
                 img->alpha = sampleinfo[0];
                 break;
         }
+    }
     colorchannels = img->samplesperpixel - extrasamples;
     TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &planarconfig);
     if (!TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &img->photometric))
@@ -96,9 +98,13 @@ int TIFFImageIterBegin(TIFFImageIter *img, TIFF *tif, int stop, char emsg[1024])
         {
             case 1:
                 if (isCCITTCompression(tif))
+                {
                     img->photometric = PHOTOMETRIC_MINISWHITE;
+                }
                 else
+                {
                     img->photometric = PHOTOMETRIC_MINISBLACK;
+                }
                 break;
             case 3:
                 img->photometric = PHOTOMETRIC_RGB;
@@ -298,7 +304,9 @@ static int gtTileContig(TIFFImageIter *img, void *udata, uint32_t w, uint32_t h)
         for (col = 0; col < w; col += tw)
         {
             if (TIFFReadTile(tif, buf, col, row, 0, 0) < 0 && img->stoponerr)
+            {
                 break;
+            }
             if (col + tw > w)
             {
                 /*
@@ -355,7 +363,9 @@ static int gtTileSeparate(TIFFImageIter *img, void *udata, uint32_t w,
     b = g + tilesize;
     a = b + tilesize;
     if (!alpha)
+    {
         memset(a, 0xff, tilesize);
+    }
     TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tw);
     TIFFGetField(tif, TIFFTAG_TILELENGTH, &th);
     orientation = img->orientation;
@@ -365,14 +375,22 @@ static int gtTileSeparate(TIFFImageIter *img, void *udata, uint32_t w,
         for (col = 0; col < w; col += tw)
         {
             if (TIFFReadTile(tif, r, col, row, 0, 0) < 0 && img->stoponerr)
+            {
                 break;
+            }
             if (TIFFReadTile(tif, g, col, row, 0, 1) < 0 && img->stoponerr)
+            {
                 break;
+            }
             if (TIFFReadTile(tif, b, col, row, 0, 2) < 0 && img->stoponerr)
+            {
                 break;
+            }
             if (alpha && TIFFReadTile(tif, a, col, row, 0, 3) < 0 &&
                 img->stoponerr)
+            {
                 break;
+            }
             if (col + tw > w)
             {
                 /*
@@ -429,7 +447,9 @@ static int gtStripContig(TIFFImageIter *img, void *udata, uint32_t w,
         if (TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 0), buf,
                                  nrow * scanline) < 0 &&
             img->stoponerr)
+        {
             break;
+        }
         (*callback)(img, udata, 0, row, w, nrow, fromskew, buf);
     }
     _TIFFfree(buf);
@@ -469,7 +489,9 @@ static int gtStripSeparate(TIFFImageIter *img, void *udata, uint32_t w,
     b = g + stripsize;
     a = b + stripsize;
     if (!alpha)
+    {
         memset(a, 0xff, stripsize);
+    }
     orientation = img->orientation;
     TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);
     scanline = TIFFScanlineSize(tif);
@@ -480,19 +502,27 @@ static int gtStripSeparate(TIFFImageIter *img, void *udata, uint32_t w,
         if (TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 0), r,
                                  nrow * scanline) < 0 &&
             img->stoponerr)
+        {
             break;
+        }
         if (TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 1), g,
                                  nrow * scanline) < 0 &&
             img->stoponerr)
+        {
             break;
+        }
         if (TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 2), b,
                                  nrow * scanline) < 0 &&
             img->stoponerr)
+        {
             break;
+        }
         if (alpha && (TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 3),
                                            a, nrow * scanline) < 0 &&
                       img->stoponerr))
+        {
             break;
+        }
         (*callback)(img, udata, 0, row, w, nrow, fromskew, r, g, b, a);
     }
     _TIFFfree(buf);

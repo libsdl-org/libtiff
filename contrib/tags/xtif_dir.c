@@ -44,7 +44,9 @@ static void _XTIFFPrintDirectory(TIFF *tif, FILE *fd, long flags)
 
     /* call the inherited method */
     if (PARENT(xt, printdir))
+    {
         (PARENT(xt, printdir))(tif, fd, flags);
+    }
 
     /* XXX Add field printing here. Replace the three example
      *    tags implemented below with your own.
@@ -66,11 +68,15 @@ static void _XTIFFPrintDirectory(TIFF *tif, FILE *fd, long flags)
             num = xd->xd_num_multi;
             fprintf(fd, "(");
             for (i = 0; i < num; i++)
+            {
                 fprintf(fd, " %lg", *value++);
+            }
             fprintf(fd, ")\n");
         }
         else
+        {
             fprintf(fd, "(present)\n");
+        }
     }
 
     if (TIFFFieldSet(tif, FIELD_EXAMPLE_SINGLE))
@@ -277,7 +283,9 @@ static void _XTIFFDefaultDirectory(TIFF *tif)
      */
 
     if (_ParentExtender)
+    {
         (*_ParentExtender)(tif);
+    }
 }
 
 /*
@@ -290,7 +298,9 @@ static void _XTIFFInitialize(void)
     static first_time = 1;
 
     if (!first_time)
+    {
         return; /* Been there. Done that. */
+    }
     first_time = 0;
 
     /* Grab the inherited method and install */

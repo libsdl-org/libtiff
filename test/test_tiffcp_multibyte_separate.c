@@ -60,7 +60,9 @@ static unsigned int pattern_value(unsigned int s, unsigned int x,
                                   unsigned int y, unsigned int bps)
 {
     if (bps == 8)
+    {
         return (s * 85 + y * 3 + x * 5) & 0xFF;
+    }
     return (s + 1) * 1000 + y * WIDTH + x;
 }
 
@@ -113,7 +115,9 @@ static int write_reference(const char *path, int tiled, unsigned int bps,
                 unsigned char *p =
                     plane + ((size_t)y * WIDTH + x) * bytes_per_sample;
                 if (bytes_per_sample == 1)
+                {
                     p[0] = (unsigned char)v;
+                }
                 else
                 {
                     p[0] = (unsigned char)(v & 0xFF);
@@ -265,7 +269,9 @@ static int check_pattern(const char *path)
                 }
                 free(tilebuf);
                 if (!ok)
+                {
                     break;
+                }
             }
             else
             {
@@ -281,9 +287,13 @@ static int check_pattern(const char *path)
                 unsigned int got;
                 const unsigned char *p = rowbuf + (size_t)x * bytes_per_sample;
                 if (bytes_per_sample == 1)
+                {
                     got = p[0];
+                }
                 else
+                {
                     got = (unsigned int)p[0] | ((unsigned int)p[1] << 8);
+                }
                 if (got != expect)
                 {
                     fprintf(stderr,
@@ -598,7 +608,9 @@ int main(void)
         };
         size_t i;
         for (i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+        {
             remove(files[i]);
+        }
     }
 
     if (test_failed)

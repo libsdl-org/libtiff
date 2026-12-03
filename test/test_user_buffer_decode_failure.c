@@ -95,9 +95,13 @@ static void fill_image(unsigned char *data)
     {
         state = state * 1664525u + 1013904223u;
         if ((state & 0x300) != 0)
+        {
             data[i] = (state & 0x400) ? 0xFF : 0x00;
+        }
         else
+        {
             data[i] = (unsigned char)(state >> 24);
+        }
     }
 }
 
@@ -105,7 +109,9 @@ static TIFF *create_file(const char *filename, const TestCase *tc, int tiled)
 {
     TIFF *tif = TIFFOpen(filename, "w");
     if (!tif)
+    {
         return NULL;
+    }
     if (!TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, WIDTH) ||
         !TIFFSetField(tif, TIFFTAG_IMAGELENGTH, HEIGHT) ||
         !TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1) ||
@@ -113,18 +119,26 @@ static TIFF *create_file(const char *filename, const TestCase *tc, int tiled)
         !TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG) ||
         !TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE) ||
         !TIFFSetField(tif, TIFFTAG_COMPRESSION, tc->compression))
+    {
         goto failure;
+    }
     if (tc->group3options &&
         !TIFFSetField(tif, TIFFTAG_GROUP3OPTIONS, tc->group3options))
+    {
         goto failure;
+    }
     if (tiled)
     {
         if (!TIFFSetField(tif, TIFFTAG_TILEWIDTH, WIDTH) ||
             !TIFFSetField(tif, TIFFTAG_TILELENGTH, HEIGHT))
+        {
             goto failure;
+        }
     }
     else if (!TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, HEIGHT))
+    {
         goto failure;
+    }
     return tif;
 
 failure:
@@ -143,14 +157,20 @@ static int read_cut_as_strip(const TestCase *tc, unsigned char *raw,
     tmsize_t ret;
     TIFF *tif = create_file(TRUNC_NAME, tc, 0);
     if (!tif)
+    {
         return -1;
+    }
     written = TIFFWriteRawStrip(tif, 0, raw, keep);
     TIFFClose(tif);
     if (written != keep)
+    {
         return -1;
+    }
     tif = TIFFOpen(TRUNC_NAME, "r");
     if (!tif)
+    {
         return -1;
+    }
     ret = TIFFReadEncodedStrip(tif, 0, decoded, DECODED_SIZE);
     TIFFClose(tif);
     return ret < 0 ? 0 : 1;
@@ -168,21 +188,29 @@ static int read_cut_as_tile(const TestCase *tc, unsigned char *raw,
     tmsize_t written;
     TIFF *tif = create_file(TRUNC_NAME, tc, 1);
     if (!tif)
+    {
         return -1;
+    }
     written = TIFFWriteRawTile(tif, 0, raw, keep);
     TIFFClose(tif);
     if (written != keep)
+    {
         return -1;
+    }
 
     tif = TIFFOpen(TRUNC_NAME, "r");
     if (!tif)
+    {
         return -1;
+    }
     *encoded = TIFFReadEncodedTile(tif, 0, decoded, DECODED_SIZE) < 0 ? 0 : 1;
     TIFFClose(tif);
 
     tif = TIFFOpen(TRUNC_NAME, "r");
     if (!tif)
+    {
         return -1;
+    }
     /* Pass stop_on_error so that a failed decode is reported as a zero
      * return and can be compared with the reference. Without it the failure
      * is not reported, and the zeroed tile buffer is converted instead. */
@@ -285,23 +313,30 @@ static int test_layout(const TestCase *tc, int tiled, int *tile_rejected)
         tif = NULL;
 
         if (!reference)
+        {
             rejected++;
+        }
         if ((from_buffer != 0) != (reference != 0))
         {
             if (mismatches < 3)
+            {
                 fprintf(stderr,
                         "%s, %s data cut to %d of %d bytes: "
                         "TIFFReadEncodedStrip() %s, TIFFReadFromUserBuffer() "
                         "returned %d\n",
                         tc->name, layout, (int)keep, (int)rawsize,
                         reference ? "succeeded" : "failed", from_buffer);
+            }
             mismatches++;
         }
         if (!encoded_tile)
+        {
             (*tile_rejected)++;
+        }
         if (encoded_tile != reference || rgba_tile != reference)
         {
             if (mismatches < 3)
+            {
                 fprintf(stderr,
                         "%s, %s data cut to %d of %d bytes: "
                         "TIFFReadEncodedStrip() %s, TIFFReadEncodedTile() "
@@ -310,6 +345,7 @@ static int test_layout(const TestCase *tc, int tiled, int *tile_rejected)
                         reference ? "succeeded" : "failed",
                         encoded_tile ? "succeeded" : "failed",
                         rgba_tile ? "succeeded" : "failed");
+            }
             mismatches++;
         }
     }
@@ -325,9 +361,13 @@ static int test_layout(const TestCase *tc, int tiled, int *tile_rejected)
 
 failure:
     if (tif)
+    {
         TIFFClose(tif);
+    }
     if (raw)
+    {
         _TIFFfree(raw);
+    }
     return -1;
 }
 
@@ -346,15 +386,21 @@ int main(void)
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     {
         if (!TIFFIsCODECConfigured(cases[i].compression))
+        {
             continue;
+        }
         tested = 1;
         for (tiled = 0; tiled <= 1; tiled++)
         {
             int rejected = test_layout(&cases[i], tiled, &tile_rejected);
             if (rejected < 0)
+            {
                 ret = 1;
+            }
             else
+            {
                 total_rejected += rejected;
+            }
         }
     }
     /* Without a failing decode the comparisons above say nothing. */

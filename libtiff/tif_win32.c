@@ -123,14 +123,20 @@ static tmsize_t _tiffReadProc(thandle_t fd, void *buf, tmsize_t size)
     {
         n = 0x80000000UL;
         if ((uint64_t)n > mb)
+        {
             n = (DWORD)mb;
+        }
         if (!ReadFile(fd, (LPVOID)ma, n, &o, NULL))
+        {
             return (0);
+        }
         ma += o;
         mb -= o;
         p += o;
         if (o != n)
+        {
             break;
+        }
     }
     return (p);
 }
@@ -169,14 +175,20 @@ static tmsize_t _tiffWriteProc(thandle_t fd, void *buf, tmsize_t size)
     {
         n = 0x80000000UL;
         if ((uint64_t)n > mb)
+        {
             n = (DWORD)mb;
+        }
         if (!WriteFile(fd, (LPVOID)ma, n, &o, NULL))
+        {
             return (0);
+        }
         ma += o;
         mb -= o;
         p += o;
         if (o != n)
+        {
             break;
+        }
     }
     return (p);
 }
@@ -220,7 +232,9 @@ static uint64_t _tiffSeekProc(thandle_t fd, uint64_t off, int whence)
         SetFilePointer(fd, (LONG)offli.LowPart, &offli.HighPart, dwMoveMethod);
     if ((offli.LowPart == INVALID_SET_FILE_POINTER) &&
         (GetLastError() != NO_ERROR))
+    {
         return ((uint64_t)-1);
+    }
     return ((uint64_t)offli.QuadPart);
 }
 
@@ -252,9 +266,13 @@ static uint64_t _tiffSizeProc(thandle_t fd)
 {
     LARGE_INTEGER m;
     if (GetFileSizeEx(fd, &m))
+    {
         return ((uint64_t)m.QuadPart);
+    }
     else
+    {
         return (0);
+    }
 }
 
 /*
@@ -296,17 +314,23 @@ static int _tiffMapProc(thandle_t fd, void **pbase, toff_t *psize)
     size = _tiffSizeProc(fd);
     sizem = (tmsize_t)size;
     if (!size || (uint64_t)sizem != size)
+    {
         return (0);
+    }
 
     /* By passing in 0 for the maximum file size, it specifies that we
        create a file mapping object for the full file size. */
     hMapFile = CreateFileMapping(fd, NULL, PAGE_READONLY, 0, 0, NULL);
     if (hMapFile == NULL)
+    {
         return (0);
+    }
     *pbase = MapViewOfFile(hMapFile, FILE_MAP_READ, 0, 0, 0);
     CloseHandle(hMapFile);
     if (*pbase == NULL)
+    {
         return (0);
+    }
     *psize = size;
     return (1);
 }
@@ -363,7 +387,9 @@ TIFF *TIFFFdOpenExt(int ifd, const char *name, const char *mode,
         fSuppressMap ? _tiffDummyMapProc : _tiffMapProc,
         fSuppressMap ? _tiffDummyUnmapProc : _tiffUnmapProc, opts);
     if (tif)
+    {
         tif->tif_fd = ifd;
+    }
     return (tif);
 }
 
@@ -421,7 +447,9 @@ TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
 
     tif = TIFFFdOpenExt(thandle_to_int(fd), name, mode, opts);
     if (!tif)
+    {
         CloseHandle(fd);
+    }
     return tif;
 }
 
@@ -557,7 +585,9 @@ TIFF *TIFFOpenWExt(const wchar_t *name, const char *mode, TIFFOpenOptions *opts)
     tif = TIFFFdOpenExt(thandle_to_int(fd),
                         (mbname != NULL) ? mbname : "<unknown>", mode, opts);
     if (!tif)
+    {
         CloseHandle(fd);
+    }
 
     _TIFFfree(mbname);
 
@@ -569,7 +599,9 @@ TIFF *TIFFOpenWExt(const wchar_t *name, const char *mode, TIFFOpenOptions *opts)
 void *_TIFFmalloc(tmsize_t s)
 {
     if (s == 0)
+    {
         return ((void *)NULL);
+    }
 
     return (malloc((size_t)s));
 }
@@ -577,7 +609,9 @@ void *_TIFFmalloc(tmsize_t s)
 void *_TIFFcalloc(tmsize_t nmemb, tmsize_t siz)
 {
     if (nmemb == 0 || siz == 0)
+    {
         return ((void *)NULL);
+    }
 
     return calloc((size_t)nmemb, (size_t)siz);
 }
@@ -617,7 +651,9 @@ int _TIFFmemcmp(const void *p1, const void *p2, tmsize_t c)
 static void Win32WarningHandler(const char *module, const char *fmt, va_list ap)
 {
     if (module != NULL)
+    {
         fprintf(stderr, "%s: ", module);
+    }
     fprintf(stderr, "Warning, ");
     vfprintf(stderr, fmt, ap);
     fprintf(stderr, ".\n");
@@ -640,7 +676,9 @@ TIFFErrorHandler _TIFFwarningHandler = Win32WarningHandler;
 static void Win32ErrorHandler(const char *module, const char *fmt, va_list ap)
 {
     if (module != NULL)
+    {
         fprintf(stderr, "%s: ", module);
+    }
     vfprintf(stderr, fmt, ap);
     fprintf(stderr, ".\n");
 }

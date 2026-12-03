@@ -52,9 +52,13 @@ static uint8_t *make_buffer(tmsize_t size)
     tmsize_t i;
     uint8_t *buf = (uint8_t *)malloc((size_t)size);
     if (buf == NULL)
+    {
         return NULL;
+    }
     for (i = 0; i < size; i++)
+    {
         buf[i] = (uint8_t)(i * 7);
+    }
     return buf;
 }
 
@@ -96,13 +100,19 @@ static tmsize_t strile_size(TIFF *tif, uint32_t i)
     uint32_t rowsperstrip, rows;
 
     if (TIFFIsTiled(tif))
+    {
         return TIFFTileSize(tif);
+    }
     TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);
     if (rowsperstrip > LENGTH)
+    {
         rowsperstrip = LENGTH;
+    }
     rows = LENGTH - i * rowsperstrip;
     if (rows > rowsperstrip)
+    {
         rows = rowsperstrip;
+    }
     return TIFFVStripSize(tif, rows);
 }
 
@@ -121,7 +131,9 @@ static int test_write(uint32_t width, uint16_t spp, uint32_t tilewidth,
     int ret = 0;
 
     if (tif == NULL)
+    {
         return 1;
+    }
     size = strile_size(tif, 0);
     count = TIFFIsTiled(tif) ? TIFFNumberOfTiles(tif) : TIFFNumberOfStrips(tif);
     buf = make_buffer(size);
@@ -175,7 +187,9 @@ static int test_write(uint32_t width, uint16_t spp, uint32_t tilewidth,
         }
     }
     if (tif != NULL)
+    {
         TIFFClose(tif);
+    }
     free(readbuf);
     free(buf);
     return ret;
@@ -191,9 +205,13 @@ static int test_rejected(const char *what, uint32_t width, uint16_t photometric,
     tmsize_t written;
 
     if (tif == NULL)
+    {
         return 1;
+    }
     if (partial_row < 0) /* more rows than RowsPerStrip */
+    {
         cc = TIFFScanlineSize(tif) * (LENGTH + 1);
+    }
     else if (partial_row)
     {
         tmsize_t rowsize =
@@ -201,7 +219,9 @@ static int test_rejected(const char *what, uint32_t width, uint16_t photometric,
         cc = rowsize + rowsize / 2;
     }
     else
+    {
         cc = TIFFStripSize(tif);
+    }
     buf = make_buffer(cc);
     if (buf == NULL)
     {

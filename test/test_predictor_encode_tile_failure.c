@@ -69,14 +69,18 @@ static int write_tile(tmsize_t limit, const float *data)
     int ret;
 
     if (!opts)
+    {
         return -1;
+    }
     TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, limit);
     TIFFOpenOptionsSetErrorHandlerExtR(opts, silent_handler, NULL);
     TIFFOpenOptionsSetWarningHandlerExtR(opts, silent_handler, NULL);
     tif = TIFFOpenExt(filename, "w", opts);
     TIFFOpenOptionsFree(opts);
     if (!tif)
+    {
         return 0;
+    }
 
     if (!TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, TILE_SIZE) ||
         !TIFFSetField(tif, TIFFTAG_IMAGELENGTH, TILE_SIZE) ||
@@ -110,7 +114,9 @@ static int tile_reads_back(const float *data)
     int ok;
 
     if (!tif)
+    {
         return 0;
+    }
     ok = TIFFReadEncodedTile(tif, 0, readback, (tmsize_t)sizeof(readback)) ==
              (tmsize_t)sizeof(readback) &&
          memcmp(readback, data, sizeof(readback)) == 0;
@@ -125,7 +131,9 @@ int main(void)
     int i;
 
     for (i = 0; i < NPIXELS; i++)
+    {
         data[i] = (float)i * 1.25f + 0.5f;
+    }
 
     /* Sanity check: without a memory limit the tile round-trips. */
     if (write_tile(0, data) != 1 || !tile_reads_back(data))
@@ -153,9 +161,13 @@ int main(void)
             return 1;
         }
         if (r == 1)
+        {
             hi = mid;
+        }
         else
+        {
             lo = mid + 1;
+        }
     }
 
     /* Around that threshold, every write that reports success must have

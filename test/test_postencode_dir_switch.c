@@ -106,10 +106,14 @@ int main(void)
     int ret = 0;
 
     if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
         return 0;
+    }
 
     if (!write_file())
+    {
         return 1;
+    }
 
     tif = TIFFOpen(filename, "r+");
     if (!tif)
@@ -144,9 +148,13 @@ int main(void)
     {
         tif = TIFFOpen(filename, "r");
         if (!tif || !TIFFSetDirectory(tif, 1) || !check_dir1(tif))
+        {
             ret = 1;
+        }
         if (tif)
+        {
             TIFFClose(tif);
+        }
     }
 
     unlink(filename);

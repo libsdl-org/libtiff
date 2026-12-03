@@ -120,7 +120,9 @@ int main(void)
     ret1 = write_test_tiff(tif, filename);
 
     if (ret1 > 0)
+    {
         return (ret1);
+    }
 
     /*--- Test with BIG-TIFF ---*/
     /* delete file, if exists */
@@ -140,9 +142,13 @@ int main(void)
     ret2 = write_test_tiff(tif, filenameBigTiff);
 
     if (ret2 > 0)
+    {
         return (ret2 + 10);
+    }
     else
+    {
         return (ret2);
+    }
 
 } /* main() */
 
@@ -526,7 +532,9 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
         if (!blnIsRational2Double)
         {
             for (j = 0; j < 3; j++)
+            {
                 auxFloatArray[j] = (float)auxDoubleArrayGPS1[j];
+            }
             if (!TIFFSetField(tif, GPSTAG_LATITUDE, auxFloatArray))
             {
                 fprintf(stderr, "Can't write GPSTAG_LATITUDE\n");
@@ -550,7 +558,9 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
         if (!blnIsRational2Double)
         {
             for (j = 0; j < 3; j++)
+            {
                 auxFloatArray[j] = (float)auxDoubleArrayGPS2[j];
+            }
             if (!TIFFSetField(tif, GPSTAG_LONGITUDE, auxFloatArray))
             {
                 fprintf(stderr, "Can't write GPSTAG_LONGITUDE\n");
@@ -740,9 +750,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
                 /* Shorter strings than in auxTextArraxW need a
                  * NULL-termination. Therefore copy the string. */
                 if (tWriteCount > 0)
+                {
                     auxInt32 = tWriteCount - 1;
+                }
                 else
+                {
                     auxInt32 = (int32_t)strlen(auxTextArrayW[i]) - 1;
+                }
                 strncpy(auxCharArray, auxTextArrayW[i], (size_t)auxInt32);
                 auxCharArray[auxInt32] = 0;
                 if (!TIFFSetField(tif, tTag, auxCharArray))
@@ -826,9 +840,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
                     if (tSetFieldType == TIFF_SETGET_C0_FLOAT ||
                         tSetFieldType == TIFF_SETGET_C16_FLOAT ||
                         tSetFieldType == TIFF_SETGET_C32_FLOAT)
+                    {
                         pVoid = &auxFloatArrayW[i];
+                    }
                     else
+                    {
                         pVoid = &auxDoubleArrayW[i];
+                    }
                     /* Now decide between fixed or variable array */
                     if (tWriteCount > 1)
                     {
@@ -1229,7 +1247,9 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
         memcpy(auxFloatArray, pVoidArray, 3 * sizeof(float));
         /* for comparison copy to doubleArray */
         for (i = 0; i < 3; i++)
+        {
             auxDoubleArray[i] = (double)auxFloatArray[i];
+        }
     }
     else
     {
@@ -1277,7 +1297,9 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
         memcpy(auxFloatArray, pVoidArray, 3 * sizeof(float));
         /* for comparison copy to doubleArray */
         for (i = 0; i < 3; i++)
+        {
             auxDoubleArray[i] = (double)auxFloatArray[i];
+        }
     }
     else
     {
@@ -1340,7 +1362,9 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
         memcpy(auxFloatArray, pVoidArray, 3 * sizeof(float));
         /* for comparison copy to doubleArray */
         for (i = 0; i < 3; i++)
+        {
             auxDoubleArray[i] = (double)auxFloatArray[i];
+        }
     }
     else
     {
@@ -1509,9 +1533,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
                 strncpy(auxCharArray, pAscii, sizeof(auxCharArray) - 1u);
                 auxCharArray[sizeof(auxCharArray) - 1u] = '\0';
                 if (tWriteCount > 0)
+                {
                     auxInt32 = tWriteCount - 1;
+                }
                 else
+                {
                     auxInt32 = (int32_t)strlen(auxCharArray);
+                }
                 retCode2 =
                     strncmp(auxCharArray, auxTextArrayW[i], (size_t)auxInt32);
                 if (retCode2 != 0)
@@ -1593,9 +1621,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
                 }
                 /* compare read values with written ones */
                 if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                {
                     dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                }
                 else
+                {
                     dblDiffLimit = 1e-6;
+                }
                 dblDiff = (double)auxFloat - auxDoubleArrayW[i];
                 if (fabs(dblDiff) > fabs(dblDiffLimit))
                 {
@@ -1662,9 +1694,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
                 }
                 /* compare read values with written ones */
                 if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                {
                     dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                }
                 else
+                {
                     dblDiffLimit = 1e-6;
+                }
                 dblDiff = auxDouble - auxDoubleArrayW[i];
                 if (fabs(dblDiff) > fabs(dblDiffLimit))
                 {
@@ -1747,9 +1783,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
                                ((size_t)auxInt32 * sizeof(auxFloatArray[0])));
                         /* compare read values with written ones */
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         for (j = 0; j < auxInt32; j++)
                         {
                             dblDiff = (double)auxFloatArray[j] -
@@ -1774,9 +1814,13 @@ int write_test_tiff(TIFF *tif, const char *filenameRead)
                                ((size_t)auxInt32 * sizeof(auxDoubleArray[0])));
                         /* compare read values with written ones */
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         for (j = 0; j < auxInt32; j++)
                         {
                             dblDiff =

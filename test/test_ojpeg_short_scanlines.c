@@ -273,7 +273,9 @@ static int check_padded_tile(const unsigned char *image, size_t imagesize)
     {
         fprintf(stderr, "Cannot write %s\n", filename);
         if (f != NULL)
+        {
             fclose(f);
+        }
         return 1;
     }
     if (fclose(f) != 0)
@@ -316,13 +318,17 @@ static int check_padded_tile(const unsigned char *image, size_t imagesize)
 
     tiles_across = (imagewidth + tilewidth - 1) / tilewidth;
     if (tiles_across == 0)
+    {
         tiles_across = 1;
+    }
     tile_row = 1 / tiles_across;
     row_start = tile_row * tilelength;
     rows = (uint32_t)(tilesize / rowsize);
     valid = row_start < imagelength ? imagelength - row_start : 0;
     if (valid > rows)
+    {
         valid = rows;
+    }
 
     memset(buf, 0xA5, (size_t)tilesize);
     n = TIFFReadEncodedTile(tif, 1, buf, tilesize);
@@ -336,7 +342,9 @@ static int check_padded_tile(const unsigned char *image, size_t imagesize)
     {
         int written = 0;
         for (i = 0; i < (tmsize_t)valid * rowsize; i++)
+        {
             written |= buf[i] != 0xA5;
+        }
         if (valid > 0 && !written)
         {
             fprintf(stderr, "Padded tile: image rows were not written\n");
@@ -370,7 +378,9 @@ int main(void)
     int ret = 0;
 
     if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
         return 0;
+    }
 
     f = fopen(filename, "wb");
     if (f == NULL ||
@@ -378,7 +388,9 @@ int main(void)
     {
         fprintf(stderr, "Cannot write %s\n", filename);
         if (f != NULL)
+        {
             fclose(f);
+        }
         return 1;
     }
     if (fclose(f) != 0)
@@ -409,8 +421,12 @@ int main(void)
     TIFFClose(tif);
     remove(filename);
     if (ret == 0)
+    {
         ret = check_padded_tile(ojpeg_padded_gray, sizeof(ojpeg_padded_gray));
+    }
     if (ret == 0)
+    {
         ret = check_padded_tile(ojpeg_padded_ycbcr, sizeof(ojpeg_padded_ycbcr));
+    }
     return ret;
 }

@@ -76,7 +76,9 @@ HDIB LoadTIFFinDIB(LPSTR lpFileName)
     tif = TIFFOpen(lpFileName, "r");
 
     if (!tif)
+    {
         goto TiffOpenError;
+    }
 
     TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &imageWidth);
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &imageLength);
@@ -92,19 +94,27 @@ HDIB LoadTIFFinDIB(LPSTR lpFileName)
     // Align = Number of byte to add at the end of each line of the DIB
     Align = 4 - (LineSize % 4);
     if (Align == 4)
+    {
         Align = 0;
+    }
 
     // Create a new DIB
     hDIB = CreateDIB((DWORD)imageWidth, (DWORD)imageLength,
                      (WORD)(BitsPerSample * SamplePerPixel));
     lpDIB = (LPBITMAPINFOHEADER)GlobalLock(hDIB);
     if (!lpDIB)
+    {
         goto OutOfDIBMemory;
+    }
 
     if (lpDIB)
+    {
         lpBits = FindDIBBits((LPSTR)lpDIB);
+    }
     else
+    {
         lpBits = NULL;
+    }
 
     // In the tiff file the lines are save from up to down
     // In a DIB the lines must be save from down to up
@@ -118,7 +128,9 @@ HDIB LoadTIFFinDIB(LPSTR lpFileName)
         buf = GlobalLock(hStrip);
 
         if (!buf)
+        {
             goto OutOfBufMemory;
+        }
 
         // PhotometricInterpretation = 2 image is RGB
         // PhotometricInterpretation = 3 image have a color palette
@@ -135,9 +147,13 @@ HDIB LoadTIFFinDIB(LPSTR lpFileName)
 
             // Is the palette 16 or 8 bits ?
             if (checkcmap(1 << BitsPerSample, red, green, blue) == 16)
+            {
                 Palette16Bits = TRUE;
+            }
             else
+            {
                 Palette16Bits = FALSE;
+            }
 
             lpbmi = (LPBITMAPINFO)lpDIB;
 
@@ -175,6 +191,7 @@ HDIB LoadTIFFinDIB(LPSTR lpFileName)
                 for (l = 0; l < nrow; l++)
                 {
                     if (SamplePerPixel == 3)
+                    {
                         for (i = 0; i < (int)(imageWidth); i++)
                         {
                             lpBits[i * SamplePerPixel + 0] =
@@ -184,9 +201,12 @@ HDIB LoadTIFFinDIB(LPSTR lpFileName)
                             lpBits[i * SamplePerPixel + 2] =
                                 buf[l * LineSize + i * Sample PerPixel + 0];
                         }
+                    }
                     else
+                    {
                         memcpy(lpBits, &buf[(int)(l * LineSize)],
                                (int)imageWidth * SamplePerPixel);
+                    }
 
                     lpBits -= imageWidth * SamplePerPixel + Align;
                 }
@@ -214,8 +234,12 @@ TiffOpenError:
 static int checkcmap(int n, uint16_t *r, uint16_t *g, uint16_t *b)
 {
     while (n-- > 0)
+    {
         if (*r++ >= 256 || *g++ >= 256 || *b++ >= 256)
+        {
             return (16);
+        }
+    }
 
     return (8);
 }
@@ -244,15 +268,25 @@ HDIB CreateDIB(DWORD dwWidth, DWORD dwHeight, WORD wBitCount)
 
     // Make sure bits per pixel is valid
     if (wBitCount <= 1)
+    {
         wBitCount = 1;
+    }
     else if (wBitCount <= 4)
+    {
         wBitCount = 4;
+    }
     else if (wBitCount <= 8)
+    {
         wBitCount = 8;
+    }
     else if (wBitCount <= 24)
+    {
         wBitCount = 24;
+    }
     else
+    {
         wBitCount = 4; // set default value to 4 if parameter is bogus
+    }
 
     // initialize BITMAPINFOHEADER
     bi.biSize = sizeof(BITMAPINFOHEADER);
@@ -309,9 +343,13 @@ WORD FAR PaletteSize(LPSTR lpDIB)
 {
     /* calculate the size required by the palette */
     if (IS_WIN30_DIB(lpDIB))
+    {
         return (DIBNumColors(lpDIB) * sizeof(RGBQUAD));
+    }
     else
+    {
         return (DIBNumColors(lpDIB) * sizeof(RGBTRIPLE));
+    }
 }
 
 WORD DIBNumColors(LPSTR lpDIB)
@@ -330,16 +368,22 @@ WORD DIBNumColors(LPSTR lpDIB)
 
         dwClrUsed = ((LPBITMAPINFOHEADER)lpDIB)->biClrUsed;
         if (dwClrUsed)
+        {
             return (WORD)dwClrUsed;
+        }
     }
 
     /*  Calculate the number of colors in the color table based on
      *  the number of bits per pixel for the DIB.
      */
     if (IS_WIN30_DIB(lpDIB))
+    {
         wBitCount = ((LPBITMAPINFOHEADER)lpDIB)->biBitCount;
+    }
     else
+    {
         wBitCount = ((LPBITMAPCOREHEADER)lpDIB)->bcBitCount;
+    }
 
     /* return number of colors based on bits per pixel */
     switch (wBitCount)

@@ -45,7 +45,9 @@ static void dumparray(const char *name, unsigned char runs[256])
             sep = "    ";
         }
         else
+        {
             sep = ", ";
+        }
     }
     printf("\n};\n");
 }

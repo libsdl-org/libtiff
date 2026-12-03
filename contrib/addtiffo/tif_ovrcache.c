@@ -178,9 +178,13 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
         /* TODO: use of TIFFError is inconsistent with use of fprintf in
          * addtiffo.c, sort out */
         if (psCache->pabyRow1Blocks)
+        {
             _TIFFfree(psCache->pabyRow1Blocks);
+        }
         if (psCache->pabyRow2Blocks)
+        {
             _TIFFfree(psCache->pabyRow2Blocks);
+        }
         _TIFFfree(psCache);
         return NULL;
     }
@@ -265,12 +269,16 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
                                    "overview strip offset");
                     if ((nTileY == 0 && iTileY != 0) || nNextTileY == 0 ||
                         nTileY > UINT32_MAX || nTileY >= psCache->nYSize)
+                    {
                         return;
+                    }
                     nTileID = TIFFComputeStrip(psCache->hTIFF, (uint32_t)nTileY,
                                                (tsample_t)iSample);
                     RowsInStrip = psCache->nBlockYSize;
                     if (nNextTileY > psCache->nYSize)
+                    {
                         RowsInStrip = (uint32_t)(psCache->nYSize - nTileY);
+                    }
                     if (TIFFWriteEncodedStrip(
                             psCache->hTIFF, nTileID, pabyData,
                             TIFFVStripSize(psCache->hTIFF, RowsInStrip)) < 0)
@@ -305,11 +313,15 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
                                "overview strip offset");
                 if ((nTileY == 0 && iTileY != 0) || nNextTileY == 0 ||
                     nTileY > UINT32_MAX || nTileY >= psCache->nYSize)
+                {
                     return;
+                }
                 nTileID = TIFFComputeStrip(psCache->hTIFF, (uint32_t)nTileY, 0);
                 RowsInStrip = psCache->nBlockYSize;
                 if (nNextTileY > psCache->nYSize)
+                {
                     RowsInStrip = (uint32_t)(psCache->nYSize - nTileY);
+                }
                 if (TIFFWriteEncodedStrip(
                         psCache->hTIFF, nTileID, pabyData,
                         TIFFVStripSize(psCache->hTIFF, RowsInStrip)) < 0)
@@ -331,7 +343,9 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
         tmsize_t nBytesPerRow = _TIFFCastUInt64ToSSize(
             psCache->hTIFF, psCache->nBytesPerRow, "overview cache row");
         if (nBytesPerRow == 0 && psCache->nBytesPerRow != 0)
+        {
             return;
+        }
         _TIFFmemset(pabyData, 0, nBytesPerRow);
     }
 
@@ -362,7 +376,9 @@ unsigned char *TIFFGetOvrBlock(TIFFOvrCache *psCache, int iTileX, int iTileY,
     tmsize_t nRowOffsetSize;
 
     if (iTileY > psCache->nBlockOffset + 1)
+    {
         TIFFWriteOvrRow(psCache);
+    }
 
     assert(iTileX >= 0 && iTileX < psCache->nBlocksPerRow);
     assert(iTileY >= 0 && iTileY < psCache->nBlocksPerColumn);
@@ -376,17 +392,23 @@ unsigned char *TIFFGetOvrBlock(TIFFOvrCache *psCache, int iTileX, int iTileY,
             _TIFFMultiply64(psCache->hTIFF, (uint32_t)iTileX, psCache->nSamples,
                             "overview block offset");
         if (nOffset == 0 && iTileX != 0 && psCache->nSamples != 0)
+        {
             return NULL;
+        }
         nOffset = _TIFFAdd64(psCache->hTIFF, nOffset, (uint32_t)iSample,
                              "overview block offset");
         if (nOffset == 0 && (iTileX != 0 || iSample != 0))
+        {
             return NULL;
+        }
         nOffset =
             _TIFFMultiply64(psCache->hTIFF, nOffset, psCache->nBytesPerBlock,
                             "overview block offset");
         if (nOffset == 0 && psCache->nBytesPerBlock != 0 &&
             (iTileX != 0 || iSample != 0))
+        {
             return NULL;
+        }
         nBlockOffset = nOffset;
         nRowOffset = nOffset;
     }
@@ -397,17 +419,23 @@ unsigned char *TIFFGetOvrBlock(TIFFOvrCache *psCache, int iTileX, int iTileY,
             _TIFFMultiply64(psCache->hTIFF, (uint32_t)iTileX,
                             psCache->nBytesPerBlock, "overview block offset");
         if (nOffset == 0 && iTileX != 0 && psCache->nBytesPerBlock != 0)
+        {
             return NULL;
+        }
         nBlockOffset = nOffset;
         nSampleOffset = _TIFFMultiply64(
             psCache->hTIFF, (uint32_t)((psCache->nBitsPerPixel + 7) / 8),
             (uint16_t)iSample, "overview block offset");
         if (nSampleOffset == 0 && iSample != 0)
+        {
             return NULL;
+        }
         nOffset = _TIFFAdd64(psCache->hTIFF, nOffset, nSampleOffset,
                              "overview block offset");
         if (nOffset == 0 && (iTileX != 0 || iSample != 0))
+        {
             return NULL;
+        }
         nRowOffset = nOffset;
     }
 
@@ -419,18 +447,26 @@ unsigned char *TIFFGetOvrBlock(TIFFOvrCache *psCache, int iTileX, int iTileY,
              (nBlockOffset != 0 || psCache->nBytesPerBlock != 0)) ||
             nBlockEnd > psCache->nBytesPerRow || nRowOffset < nBlockOffset ||
             nRowOffset >= nBlockEnd)
+        {
             return NULL;
+        }
     }
 
     nRowOffsetSize = _TIFFCastUInt64ToSSize(psCache->hTIFF, nRowOffset,
                                             "overview block offset");
     if (nRowOffsetSize == 0 && nRowOffset != 0)
+    {
         return NULL;
+    }
 
     if (iTileY == psCache->nBlockOffset)
+    {
         return psCache->pabyRow1Blocks + nRowOffsetSize;
+    }
     else
+    {
         return psCache->pabyRow2Blocks + nRowOffsetSize;
+    }
 }
 
 /************************************************************************/
@@ -445,7 +481,9 @@ unsigned char *TIFFGetOvrBlock_Subsampled(TIFFOvrCache *psCache, int iTileX,
     tmsize_t nRowOffsetSize;
 
     if (iTileY > psCache->nBlockOffset + 1)
+    {
         TIFFWriteOvrRow(psCache);
+    }
 
     assert(iTileX >= 0 && iTileX < psCache->nBlocksPerRow);
     assert(iTileY >= 0 && iTileY < psCache->nBlocksPerColumn);
@@ -457,7 +495,9 @@ unsigned char *TIFFGetOvrBlock_Subsampled(TIFFOvrCache *psCache, int iTileX,
         _TIFFMultiply64(psCache->hTIFF, (uint32_t)iTileX,
                         psCache->nBytesPerBlock, "overview block offset");
     if (nRowOffset == 0 && iTileX != 0)
+    {
         return NULL;
+    }
 
     {
         uint64_t nBlockEnd =
@@ -466,18 +506,26 @@ unsigned char *TIFFGetOvrBlock_Subsampled(TIFFOvrCache *psCache, int iTileX,
         if ((nBlockEnd == 0 &&
              (nRowOffset != 0 || psCache->nBytesPerBlock != 0)) ||
             nBlockEnd > psCache->nBytesPerRow)
+        {
             return NULL;
+        }
     }
 
     nRowOffsetSize = _TIFFCastUInt64ToSSize(psCache->hTIFF, nRowOffset,
                                             "overview block offset");
     if (nRowOffsetSize == 0 && nRowOffset != 0)
+    {
         return NULL;
+    }
 
     if (iTileY == psCache->nBlockOffset)
+    {
         return psCache->pabyRow1Blocks + nRowOffsetSize;
+    }
     else
+    {
         return psCache->pabyRow2Blocks + nRowOffsetSize;
+    }
 }
 
 /************************************************************************/
@@ -488,7 +536,9 @@ void TIFFDestroyOvrCache(TIFFOvrCache *psCache)
 
 {
     while (psCache->nBlockOffset < psCache->nBlocksPerColumn)
+    {
         TIFFWriteOvrRow(psCache);
+    }
 
     _TIFFfree(psCache->pabyRow1Blocks);
     _TIFFfree(psCache->pabyRow2Blocks);

@@ -46,7 +46,9 @@ static int make_tiff(const char *filename)
     int ok = tif != NULL;
 
     if (!ok)
+    {
         return 0;
+    }
     ok = TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 16) &&
          TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2) &&
          TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8) &&
@@ -72,7 +74,9 @@ int main(void)
     int status = 0;
 
     if (!TIFFIsCODECConfigured(COMPRESSION_ADOBE_DEFLATE))
+    {
         return 0;
+    }
 
     if (!make_tiff(filename))
     {

@@ -72,7 +72,9 @@ static int make_logluv_tiled(const char *path, tmsize_t *rowlen_out)
     uint32_t tile_h = HEIGHT;
 
     if (tif == NULL)
+    {
         return -1;
+    }
 
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, WIDTH);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, HEIGHT);
@@ -111,7 +113,9 @@ static int make_logluv_stripped(const char *path, tmsize_t *rowlen_out)
     TIFF *tif = TIFFOpen(path, "w");
 
     if (tif == NULL)
+    {
         return -1;
+    }
 
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, WIDTH);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, HEIGHT);
@@ -148,7 +152,9 @@ static int make_logluv_stripped(const char *path, tmsize_t *rowlen_out)
 static tmsize_t fractional_size(tmsize_t rowlen)
 {
     if (rowlen < 2)
+    {
         return 0;
+    }
     return rowlen + rowlen / 2;
 }
 
@@ -233,10 +239,14 @@ static int test_tile(const char *path)
         status = 1;
     }
     if (!canary_intact(buf, sz, full, "TIFFReadEncodedTile()"))
+    {
         status = 1;
+    }
 
     if (status == 0)
+    {
         fprintf(stderr, "Tile: fractional row count correctly rejected\n");
+    }
     free(buf);
     TIFFClose(tif);
     return status;
@@ -299,10 +309,14 @@ static int test_strip(const char *path)
         status = 1;
     }
     if (!canary_intact(buf, sz, full, "TIFFReadEncodedStrip()"))
+    {
         status = 1;
+    }
 
     if (status == 0)
+    {
         fprintf(stderr, "Strip: fractional row count correctly rejected\n");
+    }
     free(buf);
     TIFFClose(tif);
     return status;
@@ -380,10 +394,12 @@ static int test_encode(const char *path, int tiled)
     }
 
     if (status == 0)
+    {
         fprintf(stderr,
                 "%s encode: fractional row count correctly "
                 "rejected\n",
                 tiled ? "Tile" : "Strip");
+    }
     free(buf);
     TIFFClose(tif);
     return status;

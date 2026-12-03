@@ -69,16 +69,22 @@ static void compresssep(unsigned char *out, unsigned char *r, unsigned char *g,
 {
 
     while (n-- > 0)
+    {
         *out++ =
             (unsigned char)((RED * (*r++) + GREEN * (*g++) + BLUE * (*b++)) >>
                             8);
+    }
 }
 
 static int checkcmap(TIFF *tif, int n, uint16_t *r, uint16_t *g, uint16_t *b)
 {
     while (n-- > 0)
+    {
         if (*r++ >= 256 || *g++ >= 256 || *b++ >= 256)
+        {
             return (16);
+        }
+    }
     TIFFWarning(TIFFFileName(tif), "Assuming 8-bit colormap");
     return (8);
 }
@@ -135,11 +141,14 @@ int main(int argc, char *argv[])
     outbuf = (unsigned char *)NULL;
 
     while ((c = getopt(argc, argv, "c:r:R:G:B:h")) != -1)
+    {
         switch (c)
         {
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = (uint32_t)atoi(optarg);
@@ -147,19 +156,25 @@ int main(int argc, char *argv[])
             case 'R':
                 c = atoi(optarg);
                 if (c < 0 || c > 100)
+                {
                     usage(EXIT_FAILURE);
+                }
                 red_percent = c;
                 break;
             case 'G':
                 c = atoi(optarg);
                 if (c < 0 || c > 100)
+                {
                     usage(EXIT_FAILURE);
+                }
                 green_percent = c;
                 break;
             case 'B':
                 c = atoi(optarg);
                 if (c < 0 || c > 100)
+                {
                     usage(EXIT_FAILURE);
+                }
                 blue_percent = c;
                 break;
             case 'h':
@@ -173,16 +188,23 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     if (red_percent + green_percent + blue_percent != 100)
+    {
         usage(EXIT_FAILURE);
+    }
     RED = PCT(red_percent);
     GREEN = PCT(green_percent);
     BLUE = PCT(blue_percent);
     if (argc - optind < 2)
+    {
         usage(EXIT_FAILURE);
+    }
     in = TIFFOpen(argv[optind], "r");
     if (in == NULL)
+    {
         return (EXIT_FAILURE);
+    }
     photometric = 0;
     TIFFGetField(in, TIFFTAG_PHOTOMETRIC, &photometric);
     if (photometric != PHOTOMETRIC_RGB && photometric != PHOTOMETRIC_PALETTE)
@@ -241,7 +263,9 @@ int main(int argc, char *argv[])
             case COMPRESSION_ADOBE_DEFLATE:
             case COMPRESSION_DEFLATE:
                 if (predictor != 0)
+                {
                     TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                }
                 break;
             default:
                 break;
@@ -291,10 +315,14 @@ int main(int argc, char *argv[])
             for (row = 0; row < h; row++)
             {
                 if (TIFFReadScanline(in, inbuf, row, 0) < 0)
+                {
                     break;
+                }
                 compresspalette(outbuf, inbuf, w, red, green, blue);
                 if (TIFFWriteScanline(out, outbuf, row, 0) < 0)
+                {
                     break;
+                }
             }
             break;
         case pack(PHOTOMETRIC_RGB, PLANARCONFIG_CONTIG):
@@ -307,10 +335,14 @@ int main(int argc, char *argv[])
             for (row = 0; row < h; row++)
             {
                 if (TIFFReadScanline(in, inbuf, row, 0) < 0)
+                {
                     break;
+                }
                 compresscontig(outbuf, inbuf, w);
                 if (TIFFWriteScanline(out, outbuf, row, 0) < 0)
+                {
                     break;
+                }
             }
             break;
         case pack(PHOTOMETRIC_RGB, PLANARCONFIG_SEPARATE):
@@ -332,7 +364,9 @@ int main(int argc, char *argv[])
                         in, rowsize, s, "sample plane offset");
                     if ((plane_offset == 0 && s != 0 && rowsize != 0) ||
                         TIFFReadScanline(in, inbuf + plane_offset, row, s) < 0)
+                    {
                         goto tiff2bw_error;
+                    }
                 }
                 {
                     tmsize_t plane1_offset = _TIFFComputeRowOffset(
@@ -341,12 +375,16 @@ int main(int argc, char *argv[])
                         in, rowsize, 2, "sample plane offset");
                     if ((plane1_offset == 0 && rowsize != 0) ||
                         (plane2_offset == 0 && rowsize != 0))
+                    {
                         goto tiff2bw_error;
+                    }
                     compresssep(outbuf, inbuf, inbuf + plane1_offset,
                                 inbuf + plane2_offset, w);
                 }
                 if (TIFFWriteScanline(out, outbuf, row, 0) < 0)
+                {
                     break;
+                }
             }
             break;
         }
@@ -355,31 +393,47 @@ int main(int argc, char *argv[])
     }
 #undef pack
     if (inbuf)
+    {
         _TIFFfree(inbuf);
+    }
     if (outbuf)
+    {
         _TIFFfree(outbuf);
+    }
     TIFFClose(in);
     TIFFClose(out);
     return (EXIT_SUCCESS);
 
 tiff2bw_error:
     if (inbuf)
+    {
         _TIFFfree(inbuf);
+    }
     if (outbuf)
+    {
         _TIFFfree(outbuf);
+    }
     if (out)
+    {
         TIFFClose(out);
+    }
     if (in)
+    {
         TIFFClose(in);
+    }
     return (EXIT_FAILURE);
 }
 
 static int processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (streq(opt, "packbits"))
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strneq(opt, "jpeg", 4))
     {
         char *cp = strchr(opt, ':');
@@ -388,11 +442,17 @@ static int processCompressOptions(char *opt)
         while (cp)
         {
             if (isdigit((int)cp[1]))
+            {
                 quality = atoi(cp + 1);
+            }
             else if (cp[1] == 'r')
+            {
                 jpegcolormode = JPEGCOLORMODE_RAW;
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
 
             cp = strchr(cp + 1, ':');
         }
@@ -401,18 +461,24 @@ static int processCompressOptions(char *opt)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 
@@ -569,14 +635,18 @@ static void cpTags(TIFF *in, TIFF *out)
             uint16_t local_compression;
             if (!TIFFGetField(in, TIFFTAG_COMPRESSION, &local_compression) ||
                 local_compression != COMPRESSION_CCITTFAX3)
+            {
                 continue;
+            }
         }
         if (p->tag == TIFFTAG_GROUP4OPTIONS)
         {
             uint16_t local_compression;
             if (!TIFFGetField(in, TIFFTAG_COMPRESSION, &local_compression) ||
                 local_compression != COMPRESSION_CCITTFAX4)
+            {
                 continue;
+            }
         }
         cpTag(in, out, p->tag, p->count, p->type);
     }

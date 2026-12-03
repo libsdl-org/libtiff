@@ -119,11 +119,17 @@ static void set_tags(TIFF *tif, const TestCase *c)
     TIFFSetField(tif, TIFFTAG_COMPRESSION, c->compression);
     TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, c->photometric);
     if (c->group3options)
+    {
         TIFFSetField(tif, TIFFTAG_GROUP3OPTIONS, c->group3options);
+    }
     if (c->faxmode)
+    {
         TIFFSetField(tif, TIFFTAG_FAXMODE, c->faxmode);
+    }
     if (c->datafmt >= 0)
+    {
         TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, c->datafmt);
+    }
 }
 
 /* Returns the compressed first strip, or NULL. */
@@ -142,14 +148,18 @@ static uint8_t *get_raw_strip(const TestCase *c, tmsize_t *size)
         uint32_t state = 12345;
         size_t i;
         if (data == NULL)
+        {
             return NULL;
+        }
         for (i = 0; i < n; i++)
         {
             state = state * 1664525u + 1013904223u;
             data[i] = (uint8_t)(state >> 24);
             /* Runs of black and white bytes for the bilevel codecs. */
             if (c->bps == 1 && (state & 0x300) != 0)
+            {
                 data[i] = (state & 0x400) ? 0xFF : 0x00;
+            }
         }
         tif = TIFFOpen(FULL_NAME, "w");
         if (tif == NULL)
@@ -193,7 +203,9 @@ static int write_truncated(const TestCase *c, const uint8_t *raw, tmsize_t keep)
     TIFF *tif = TIFFOpen(TRUNC_NAME, "w");
     int ok;
     if (tif == NULL)
+    {
         return 0;
+    }
     set_tags(tif, c);
     ok = TIFFWriteRawStrip(tif, 0, (void *)raw, keep) == keep;
     TIFFClose(tif);
@@ -207,11 +219,17 @@ static uint8_t *read_strip(const TestCase *c, uint8_t poison, tmsize_t request,
     TIFF *tif = TIFFOpen(TRUNC_NAME, "r");
     uint8_t *buf;
     if (tif == NULL)
+    {
         return NULL;
+    }
     if (c->faxmode)
+    {
         TIFFSetField(tif, TIFFTAG_FAXMODE, c->faxmode);
+    }
     if (c->datafmt >= 0)
+    {
         TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, c->datafmt);
+    }
     *size = request ? request : TIFFStripSize(tif);
     buf = (uint8_t *)malloc((size_t)*size);
     if (buf != NULL)
@@ -228,10 +246,12 @@ static void report(const TestCase *c, int *failures, const char *what,
                    long keep, long rawsize, long ret, long bad, long size)
 {
     if (*failures == 0)
+    {
         fprintf(stderr,
                 "%s: strip cut to %ld of %ld bytes, read returned %ld, %ld of "
                 "%ld bytes of the buffer %s\n",
                 c->name, keep, rawsize, ret, bad, size, what);
+    }
     (*failures)++;
 }
 
@@ -244,11 +264,15 @@ static int run_case(const TestCase *c)
     tmsize_t fullsize = 0, fullret = 0, keep;
 
     if (raw == NULL)
+    {
         return 1;
+    }
 
     /* The decoding of the intact strip. */
     if (write_truncated(c, raw, rawsize))
+    {
         full = read_strip(c, 0xAA, 0, &fullsize, &fullret);
+    }
     if (full == NULL || fullret != fullsize)
     {
         fprintf(stderr, "%s: cannot decode the intact strip\n", c->name);
@@ -283,7 +307,9 @@ static int run_case(const TestCase *c)
             break;
         }
         for (i = 0; i < fullsize; i++)
+        {
             not_written += (a[i] != b[i]);
+        }
         /* The row that differs from the intact decoding is the last one that
          * can hold decoded data. */
         for (first = 0; first < fullsize && a[first] == full[first]; first++)
@@ -291,22 +317,32 @@ static int run_case(const TestCase *c)
         /* The G3 decoders carry on after a bad code, and the rows that they
          * write then are not part of the image. */
         if (c->compression != COMPRESSION_CCITTFAX3)
+        {
             for (i = first + (tmsize_t)c->bytes_per_row; i < fullsize; i++)
+            {
                 not_zero += (a[i] != 0);
+            }
+        }
 
         if (not_written != 0 || ret_a != ret_b)
+        {
             report(c, &failures, "were not written", (long)keep, (long)rawsize,
                    (long)ret_a, (long)not_written, (long)fullsize);
+        }
         else if (not_zero != 0)
+        {
             report(c, &failures, "after the decoded rows are not zero",
                    (long)keep, (long)rawsize, (long)ret_a, (long)not_zero,
                    (long)fullsize);
+        }
         free(a);
         free(b);
     }
     if (failures > 1)
+    {
         fprintf(stderr, "%s: %d cut positions are affected\n", c->name,
                 failures);
+    }
 
     /* The CCITT and SGILog decoders refuse a request that is not a whole
      * number of rows. That is the only way to reach this error for an intact
@@ -324,7 +360,9 @@ static int run_case(const TestCase *c)
         else
         {
             for (i = 0; i < request; i++)
+            {
                 bad += (a[i] != 0);
+            }
             if (bad != 0)
             {
                 fprintf(stderr,
@@ -353,7 +391,9 @@ int main(void)
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     {
         if (!TIFFIsCODECConfigured(cases[i].compression))
+        {
             continue;
+        }
         failures += run_case(&cases[i]);
     }
 

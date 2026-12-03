@@ -77,7 +77,9 @@ class TiffcpExif : public ::testing::TestWithParam<Layout>
                 link.type = TIFF_IFD;
             }
             else
+            {
                 link.type = TIFF_IFD8;
+            }
             fields.push_back(link);
         }
         file.addIfd(fields);

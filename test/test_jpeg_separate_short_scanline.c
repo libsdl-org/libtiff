@@ -144,9 +144,13 @@ static tmsize_t mem_read(thandle_t h, void *buf, tmsize_t n)
 {
     MemFile *m = (MemFile *)h;
     if (n <= 0 || m->offset >= (toff_t)m->size)
+    {
         return 0;
+    }
     if ((toff_t)n > (toff_t)m->size - m->offset)
+    {
         n = (tmsize_t)((toff_t)m->size - m->offset);
+    }
     memcpy(buf, m->data + m->offset, (size_t)n);
     m->offset += (toff_t)n;
     return n;
@@ -221,7 +225,9 @@ static int check_strip(uint16_t bps)
 
     tif = TIFFOpen(filename, "w");
     if (tif == NULL)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, height);
     TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
@@ -257,7 +263,9 @@ static int check_strip(uint16_t bps)
 
     tif = TIFFOpen(filename, "r");
     if (tif == NULL)
+    {
         ret = 1;
+    }
     for (strip = 1; strip < 3 && ret == 0; strip++)
     {
         memset(buf1, 0xAA, (size_t)ss);
@@ -288,7 +296,9 @@ static int check_strip(uint16_t bps)
         }
     }
     if (tif != NULL)
+    {
         TIFFClose(tif);
+    }
     unlink(filename);
     free(buf1);
     free(buf2);
@@ -312,7 +322,9 @@ int main(void)
 
     t1 = open_image(&m1);
     if (t1 == NULL)
+    {
         return 1;
+    }
     if (!TIFFGetField(t1, TIFFTAG_COMPRESSION, &compression) ||
         compression != COMPRESSION_JPEG)
     {
@@ -325,17 +337,23 @@ int main(void)
     sl = TIFFScanlineSize(t1);
     TIFFClose(t1);
     if (pc != PLANARCONFIG_SEPARATE || spp < 2 || sl <= 0)
+    {
         return 1;
+    }
 
     buf1 = (unsigned char *)malloc((size_t)sl);
     buf2 = (unsigned char *)malloc((size_t)sl);
     if (buf1 == NULL || buf2 == NULL)
+    {
         return 1;
+    }
 
     t1 = open_image(&m1);
     t2 = open_image(&m2);
     if (t1 == NULL || t2 == NULL)
+    {
         return 1;
+    }
     for (plane = 1; plane < spp && ret == 0; plane++)
     {
         /* The chroma components of this 10x10 image are stored at half
@@ -376,11 +394,17 @@ int main(void)
     free(buf1);
     free(buf2);
     if (ret == 0)
+    {
         ret = check_strip(8);
+    }
     if (ret == 0)
+    {
         ret = check_strip(12);
+    }
     if (ret == 0)
+    {
         printf("test_jpeg_separate_short_scanline: OK\n");
+    }
     return ret;
 }
 

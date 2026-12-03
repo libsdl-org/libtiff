@@ -138,11 +138,14 @@ int main(int argc, char *argv[])
 
     num_colors = MAX_CMAP_SIZE;
     while ((c = getopt(argc, argv, "c:C:r:fh")) != -1)
+    {
         switch (c)
         {
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'C': /* set colormap size */
                 num_colors = atoi(optarg);
@@ -175,11 +178,16 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     if (argc - optind != 2)
+    {
         usage(EXIT_FAILURE);
+    }
     in = TIFFOpen(argv[optind], "r");
     if (in == NULL)
+    {
         return (EXIT_FAILURE);
+    }
     TIFFGetField(in, TIFFTAG_IMAGEWIDTH, &imagewidth);
     TIFFGetField(in, TIFFTAG_IMAGELENGTH, &imagelength);
     TIFFGetField(in, TIFFTAG_BITSPERSAMPLE, &bitspersample);
@@ -213,7 +221,9 @@ int main(int argc, char *argv[])
     box_list = freeboxes = (Colorbox *)_TIFFCheckMalloc(
         in, num_colors, sizeof(Colorbox), "color boxes");
     if (box_list == NULL)
+    {
         exit(EXIT_FAILURE);
+    }
     freeboxes[0].next = &freeboxes[1];
     freeboxes[0].prev = NULL;
     for (i = 1; i < num_colors - 1; ++i)
@@ -230,11 +240,15 @@ int main(int argc, char *argv[])
     ptr = freeboxes;
     freeboxes = ptr->next;
     if (freeboxes)
+    {
         freeboxes->prev = NULL;
+    }
     ptr->next = usedboxes;
     usedboxes = ptr;
     if (ptr->next)
+    {
         ptr->next->prev = ptr;
+    }
     get_histogram(in, ptr);
 
     /*
@@ -245,9 +259,13 @@ int main(int argc, char *argv[])
     {
         ptr = largest_box();
         if (ptr != NULL)
+        {
             splitbox(ptr);
+        }
         else
+        {
             freeboxes = NULL;
+        }
     }
 
     /*
@@ -271,7 +289,9 @@ int main(int argc, char *argv[])
     ColorCells = (C_cell **)_TIFFCheckMalloc(in, C_LEN * C_LEN * C_LEN,
                                              sizeof(C_cell *), "color cells");
     if (ColorCells == NULL)
+    {
         exit(EXIT_FAILURE);
+    }
     _TIFFmemset(ColorCells, 0, C_LEN * C_LEN * C_LEN * sizeof(C_cell *));
     /* 5b: create mapping from truncated pixel space to color
        table entries */
@@ -304,14 +324,18 @@ int main(int argc, char *argv[])
             case COMPRESSION_ADOBE_DEFLATE:
             case COMPRESSION_DEFLATE:
                 if (predictor != 0)
+                {
                     TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                }
                 break;
             default:
                 break;
         }
     }
     else
+    {
         CopyField(TIFFTAG_COMPRESSION, compression);
+    }
     TIFFSetField(out, TIFFTAG_PHOTOMETRIC, (short)PHOTOMETRIC_PALETTE);
     CopyField(TIFFTAG_ORIENTATION, shortv);
     TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, (short)1);
@@ -327,9 +351,13 @@ int main(int argc, char *argv[])
     CopyFieldFloat(TIFFTAG_YPOSITION, floatv);
 
     if (dither)
+    {
         quant_fsdither(in, out);
+    }
     else
+    {
         quant(in, out);
+    }
     /*
      * Scale colormap to TIFF-required 16-bit values.
      */
@@ -355,25 +383,35 @@ int main(int argc, char *argv[])
 static int processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (streq(opt, "packbits"))
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 
@@ -447,7 +485,9 @@ static void get_histogram(TIFF *local_in, Colorbox *box)
     {
         uint32_t *ptr = &histogram[0][0][0];
         for (i = B_LEN * B_LEN * B_LEN; i-- > 0;)
+        {
             *ptr++ = 0;
+        }
     }
     for (i = 0; i < imagelength; i++)
     {
@@ -470,17 +510,29 @@ static void get_histogram(TIFF *local_in, Colorbox *box)
                 exit(EXIT_FAILURE);
             }
             if (red < box->rmin)
+            {
                 box->rmin = red;
+            }
             if (red > box->rmax)
+            {
                 box->rmax = red;
+            }
             if (green < box->gmin)
+            {
                 box->gmin = green;
+            }
             if (green > box->gmax)
+            {
                 box->gmax = green;
+            }
             if (blue < box->bmin)
+            {
                 box->bmin = blue;
+            }
             if (blue > box->bmax)
+            {
                 box->bmax = blue;
+            }
             histogram[red][green][blue]++;
         }
     }
@@ -495,9 +547,13 @@ static Colorbox *largest_box(void)
     b = NULL;
     size = 0;
     for (p = usedboxes; p != NULL; p = p->next)
+    {
         if ((p->rmax > p->rmin || p->gmax > p->gmin || p->bmax > p->bmin) &&
             p->total > size)
+        {
             size = (b = p)->total;
+        }
+    }
     return (b);
 }
 
@@ -524,11 +580,17 @@ static void splitbox(Colorbox *ptr)
      */
     i = ptr->rmax - ptr->rmin;
     if (i >= ptr->gmax - ptr->gmin && i >= ptr->bmax - ptr->bmin)
+    {
         axis = RED;
+    }
     else if (ptr->gmax - ptr->gmin >= ptr->bmax - ptr->bmin)
+    {
         axis = GREEN;
+    }
     else
+    {
         axis = BLUE;
+    }
     /* get histogram along longest axis */
     switch (axis)
     {
@@ -541,7 +603,9 @@ static void splitbox(Colorbox *ptr)
                 {
                     iptr = &histogram[ir][ig][ptr->bmin];
                     for (ib = ptr->bmin; ib <= ptr->bmax; ++ib)
+                    {
                         *histp += *iptr++;
+                    }
                 }
                 histp++;
             }
@@ -557,7 +621,9 @@ static void splitbox(Colorbox *ptr)
                 {
                     iptr = &histogram[ir][ig][ptr->bmin];
                     for (ib = ptr->bmin; ib <= ptr->bmax; ++ib)
+                    {
                         *histp += *iptr++;
+                    }
                 }
                 histp++;
             }
@@ -593,23 +659,33 @@ static void splitbox(Colorbox *ptr)
     for (i = first; i <= last && (sum += *histp++) < sum2; ++i)
         ;
     if (i == first)
+    {
         i++;
+    }
 
     /* Create new box, re-allocate points */
     new_box = freeboxes;
     freeboxes = new_box->next;
     if (freeboxes)
+    {
         freeboxes->prev = NULL;
+    }
     if (usedboxes)
+    {
         usedboxes->prev = new_box;
+    }
     new_box->next = usedboxes;
     usedboxes = new_box;
 
     histp = &hist2[first];
     for (sum1 = 0, j = first; j < i; j++)
+    {
         sum1 += *histp++;
+    }
     for (sum2 = 0, j = i; j <= last; j++)
+    {
         sum2 += *histp++;
+    }
     new_box->total = sum1;
     ptr->total = sum2;
 
@@ -648,64 +724,85 @@ static void shrinkbox(Colorbox *box)
     if (box->rmax > box->rmin)
     {
         for (ir = box->rmin; ir <= box->rmax; ++ir)
+        {
             for (ig = box->gmin; ig <= box->gmax; ++ig)
             {
                 histp = &histogram[ir][ig][box->bmin];
                 for (ib = box->bmin; ib <= box->bmax; ++ib)
+                {
                     if (*histp++ != 0)
                     {
                         box->rmin = ir;
                         goto have_rmin;
                     }
+                }
             }
+        }
     have_rmin:
         if (box->rmax > box->rmin)
+        {
             for (ir = box->rmax; ir >= box->rmin; --ir)
+            {
                 for (ig = box->gmin; ig <= box->gmax; ++ig)
                 {
                     histp = &histogram[ir][ig][box->bmin];
                     ib = box->bmin;
                     for (; ib <= box->bmax; ++ib)
+                    {
                         if (*histp++ != 0)
                         {
                             box->rmax = ir;
                             goto have_rmax;
                         }
+                    }
                 }
+            }
+        }
     }
 have_rmax:
     if (box->gmax > box->gmin)
     {
         for (ig = box->gmin; ig <= box->gmax; ++ig)
+        {
             for (ir = box->rmin; ir <= box->rmax; ++ir)
             {
                 histp = &histogram[ir][ig][box->bmin];
                 for (ib = box->bmin; ib <= box->bmax; ++ib)
+                {
                     if (*histp++ != 0)
                     {
                         box->gmin = ig;
                         goto have_gmin;
                     }
+                }
             }
+        }
     have_gmin:
         if (box->gmax > box->gmin)
+        {
             for (ig = box->gmax; ig >= box->gmin; --ig)
+            {
                 for (ir = box->rmin; ir <= box->rmax; ++ir)
                 {
                     histp = &histogram[ir][ig][box->bmin];
                     ib = box->bmin;
                     for (; ib <= box->bmax; ++ib)
+                    {
                         if (*histp++ != 0)
                         {
                             box->gmax = ig;
                             goto have_gmax;
                         }
+                    }
                 }
+            }
+        }
     }
 have_gmax:
     if (box->bmax > box->bmin)
     {
         for (ib = box->bmin; ib <= box->bmax; ++ib)
+        {
             for (ir = box->rmin; ir <= box->rmax; ++ir)
             {
                 histp = &histogram[ir][box->gmin][ib];
@@ -719,9 +816,12 @@ have_gmax:
                     histp += B_LEN;
                 }
             }
+        }
     have_bmin:
         if (box->bmax > box->bmin)
+        {
             for (ib = box->bmax; ib >= box->bmin; --ib)
+            {
                 for (ir = box->rmin; ir <= box->rmax; ++ir)
                 {
                     histp = &histogram[ir][box->gmin][ib];
@@ -736,6 +836,8 @@ have_gmax:
                         histp += B_LEN;
                     }
                 }
+            }
+        }
     }
 have_bmax:;
 }
@@ -769,24 +871,34 @@ static C_cell *create_colorcell(int red, int green, int blue)
         if (rm[i] >> (COLOR_DEPTH - C_DEPTH) != ir ||
             gm[i] >> (COLOR_DEPTH - C_DEPTH) != ig ||
             bm[i] >> (COLOR_DEPTH - C_DEPTH) != ib)
+        {
             continue;
+        }
         ptr->entries[ptr->num_ents][0] = i;
         ptr->entries[ptr->num_ents][1] = 0;
         ++ptr->num_ents;
         tmp = rm[i] - red;
         if (tmp < (MAX_COLOR / C_LEN / 2))
+        {
             tmp = MAX_COLOR / C_LEN - 1 - tmp;
+        }
         dist = tmp * tmp;
         tmp = gm[i] - green;
         if (tmp < (MAX_COLOR / C_LEN / 2))
+        {
             tmp = MAX_COLOR / C_LEN - 1 - tmp;
+        }
         dist += tmp * tmp;
         tmp = bm[i] - blue;
         if (tmp < (MAX_COLOR / C_LEN / 2))
+        {
             tmp = MAX_COLOR / C_LEN - 1 - tmp;
+        }
         dist += tmp * tmp;
         if (dist < mindist)
+        {
             mindist = dist;
+        }
     }
 
     /*
@@ -797,17 +909,25 @@ static C_cell *create_colorcell(int red, int green, int blue)
         if (rm[i] >> (COLOR_DEPTH - C_DEPTH) == ir &&
             gm[i] >> (COLOR_DEPTH - C_DEPTH) == ig &&
             bm[i] >> (COLOR_DEPTH - C_DEPTH) == ib)
+        {
             continue;
+        }
         dist = 0;
         if ((tmp = (int)(red - rm[i])) > 0 ||
             (tmp = (int)(rm[i] - (red + MAX_COLOR / C_LEN - 1))) > 0)
+        {
             dist += tmp * tmp;
+        }
         if ((tmp = (int)(green - gm[i])) > 0 ||
             (tmp = (int)(gm[i] - (green + MAX_COLOR / C_LEN - 1))) > 0)
+        {
             dist += tmp * tmp;
+        }
         if ((tmp = (int)(blue - bm[i])) > 0 ||
             (tmp = (int)(bm[i] - (blue + MAX_COLOR / C_LEN - 1))) > 0)
+        {
             dist += tmp * tmp;
+        }
         if (dist < mindist)
         {
             ptr->entries[ptr->num_ents][0] = i;
@@ -823,6 +943,7 @@ static C_cell *create_colorcell(int red, int green, int blue)
     {
         next_n = 0;
         for (i = 0; i < n; ++i)
+        {
             if (ptr->entries[i][1] > ptr->entries[i + 1][1])
             {
                 tmp = ptr->entries[i][0];
@@ -833,6 +954,7 @@ static C_cell *create_colorcell(int red, int green, int blue)
                 ptr->entries[i + 1][1] = tmp;
                 next_n = i;
             }
+        }
     }
     return (ptr);
 }
@@ -845,7 +967,9 @@ static void map_colortable(void)
     int ir, ig, ib, i;
 
     for (ir = 0; ir < B_LEN; ++ir)
+    {
         for (ig = 0; ig < B_LEN; ++ig)
+        {
             for (ib = 0; ib < B_LEN; ++ib, histp++)
             {
                 if (*histp == 0)
@@ -858,9 +982,11 @@ static void map_colortable(void)
                           ((ig >> (B_DEPTH - C_DEPTH)) << C_DEPTH) +
                           (ib >> (B_DEPTH - C_DEPTH))));
                 if (cell == NULL)
+                {
                     cell =
                         create_colorcell(ir << COLOR_SHIFT, ig << COLOR_SHIFT,
                                          ib << COLOR_SHIFT);
+                }
                 dist = 9999999;
                 for (i = 0; i < cell->num_ents && dist > cell->entries[i][1];
                      ++i)
@@ -879,6 +1005,8 @@ static void map_colortable(void)
                     }
                 }
             }
+        }
+    }
 }
 
 /*
@@ -899,11 +1027,15 @@ static void quant(TIFF *local_in, TIFF *local_out)
     outline = (unsigned char *)_TIFFCheckMalloc(
         local_out, imagewidth, sizeof(unsigned char), "output scanline buffer");
     if (inputline == NULL || outline == NULL)
+    {
         exit(EXIT_FAILURE);
+    }
     for (i = 0; i < imagelength; i++)
     {
         if (TIFFReadScanline(local_in, inputline, i, 0) <= 0)
+        {
             break;
+        }
         inptr = inputline;
         outptr = outline;
         for (j = 0; j < imagewidth; j++)
@@ -915,7 +1047,9 @@ static void quant(TIFF *local_in, TIFF *local_out)
             *outptr++ = (unsigned char)histogram[red][green][blue];
         }
         if (TIFFWriteScanline(local_out, outline, i, 0) < 0)
+        {
             break;
+        }
     }
     _TIFFfree(inputline);
     _TIFFfree(outline);
@@ -980,7 +1114,9 @@ static void quant_fsdither(TIFF *local_in, TIFF *local_out)
         "output scanline buffer");
     if (inputline == NULL || thisline == NULL || nextline == NULL ||
         outline == NULL)
+    {
         exit(EXIT_FAILURE);
+    }
 
     GetInputLine(local_in, 0, goto bad); /* get first line */
     for (i = 0; i < imagelength; ++i)
@@ -988,7 +1124,9 @@ static void quant_fsdither(TIFF *local_in, TIFF *local_out)
         SWAP(short *, thisline, nextline);
         lastline = (i == imax);
         if (i <= imax)
+        {
             GetInputLine(local_in, i, break);
+        }
         thisptr = thisline;
         nextptr = nextline;
         outptr = outline;
@@ -1013,7 +1151,9 @@ static void quant_fsdither(TIFF *local_in, TIFF *local_out)
                           ((g2 >> (B_DEPTH - C_DEPTH)) << C_DEPTH) +
                           (b2 >> (B_DEPTH - C_DEPTH))));
                 if (cell == NULL)
+                {
                     cell = create_colorcell(red, green, blue);
+                }
                 dist = 9999999;
                 for (ci = 0; ci < cell->num_ents && dist > cell->entries[ci][1];
                      ++ci)
@@ -1064,7 +1204,9 @@ static void quant_fsdither(TIFF *local_in, TIFF *local_out)
             }
         }
         if (TIFFWriteScanline(local_out, outline, i, 0) < 0)
+        {
             break;
+        }
     }
 bad:
     _TIFFfree(inputline);
