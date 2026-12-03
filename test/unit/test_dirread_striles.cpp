@@ -19,6 +19,7 @@
  */
 
 #include <algorithm>
+#include <memory>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -1051,3 +1052,220 @@ TEST(StrileLoading, LazyTransientReadFaultPoisonsCache)
 }
 
 } // namespace
+
+/* ===================================================================== */
+/* ported from test/defer_strile_loading.c                               */
+/*                                                                       */
+/* The 'D' (deferred strile loading) and 'O' (on-demand loading) open    */
+/* flags, over classic and BigTIFF, striped and tiled, including a       */
+/* 2-million-strip sparse file, with a raw cross-check that reads the    */
+/* strile bytes straight from the underlying file contents.              */
+/* ===================================================================== */
+
+namespace
+{
+
+/* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
+using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
+
+TiffPtr adopt(TIFF *tif) { return TiffPtr(tif, &TIFFClose); }
+
+void runDeferStrileLoading(bool classic, int height, bool tiled)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        /* 'O' should be ignored in write mode. */
+        TiffPtr tif = adopt(mem.open(classic ? "wDO" : "w8DO", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_NONE), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, height), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        if (tiled)
+        {
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 16), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, 16), 1);
+            for (int j = 0; j < (height + 15) / 16; j++)
+            {
+                unsigned char tilebuffer[256];
+                memset(tilebuffer, (unsigned char)j, 256);
+                ASSERT_EQ(TIFFWriteEncodedTile(t, (uint32_t)j, tilebuffer, 256),
+                          256);
+            }
+        }
+        else
+        {
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1), 1);
+            for (int i = 0; i < height; i++)
+            {
+                unsigned char c = (unsigned char)i;
+                ASSERT_EQ(TIFFWriteEncodedStrip(t, (uint32_t)i, &c, 1), 1);
+                if (i == 1 && height > 100000)
+                    i = height - 2;
+            }
+        }
+    }
+
+    /* The raw cross-check of the C program read the file with stdio; here
+     * the underlying bytes are the fixture's buffer. */
+    const std::vector<uint8_t> &raw = mem.data();
+
+    for (int i = 0; i < 2; i++)
+    {
+        SCOPED_TRACE(i == 0 ? "rD" : "rO");
+        TiffPtr tif = adopt(mem.open(i == 0 ? "rD" : "rO", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        if (tiled)
+        {
+            for (int j = 0; j < (height + 15) / 16; j++)
+            {
+                const unsigned char expected = (unsigned char)j;
+                for (int retry = 0; retry < 2; retry++)
+                {
+                    unsigned char tilebuffer[256];
+                    memset(tilebuffer, 0, 256);
+                    ASSERT_EQ(
+                        TIFFReadEncodedTile(t, (uint32_t)j, tilebuffer, 256),
+                        256);
+                    ASSERT_EQ(tilebuffer[0], expected) << "tile " << j;
+                    ASSERT_EQ(tilebuffer[255], expected) << "tile " << j;
+                }
+
+                int err = 0;
+                const uint64_t offset =
+                    TIFFGetStrileOffsetWithErr(t, (uint32_t)j, &err);
+                ASSERT_NE(offset, 0u);
+                ASSERT_EQ(err, 0);
+                const uint64_t size =
+                    TIFFGetStrileByteCountWithErr(t, (uint32_t)j, &err);
+                ASSERT_EQ(size, 256u);
+                ASSERT_EQ(err, 0);
+
+                ASSERT_LE(offset + 256, raw.size());
+                unsigned char inputbuffer[256];
+                memcpy(inputbuffer, raw.data() + offset, 256);
+                unsigned char tilebuffer[256];
+                memset(tilebuffer, 0, 256);
+                ASSERT_EQ(TIFFReadFromUserBuffer(t, (uint32_t)j, inputbuffer,
+                                                 256, tilebuffer, 256),
+                          1);
+                ASSERT_EQ(tilebuffer[0], expected) << "tile " << j;
+                ASSERT_EQ(tilebuffer[255], expected) << "tile " << j;
+            }
+        }
+        else
+        {
+            for (int j = 0; j < height; j++)
+            {
+                const unsigned char expected = (unsigned char)j;
+                for (int retry = 0; retry < 2; retry++)
+                {
+                    unsigned char c = 0;
+                    ASSERT_EQ(TIFFReadEncodedStrip(t, (uint32_t)j, &c, 1), 1);
+                    ASSERT_EQ(c, expected) << "line " << j;
+                }
+
+                int err = 0;
+                const uint64_t offset =
+                    TIFFGetStrileOffsetWithErr(t, (uint32_t)j, &err);
+                ASSERT_NE(offset, 0u);
+                ASSERT_EQ(err, 0);
+                const uint64_t size =
+                    TIFFGetStrileByteCountWithErr(t, (uint32_t)j, &err);
+                ASSERT_EQ(size, 1u);
+                ASSERT_EQ(err, 0);
+
+                ASSERT_LT(offset, raw.size());
+                unsigned char inputbuffer[1] = {raw[(size_t)offset]};
+                unsigned char tilebuffer[1] = {0};
+                ASSERT_EQ(TIFFReadFromUserBuffer(t, (uint32_t)j, inputbuffer, 1,
+                                                 tilebuffer, 1),
+                          1);
+                ASSERT_EQ(tilebuffer[0], expected) << "line " << j;
+
+                if (j == 1 && height > 100000)
+                    j = height - 2;
+            }
+
+            if (height > 100000)
+            {
+                /* A missing strip reads back as zero without an error. */
+                int err = 0;
+                EXPECT_EQ(TIFFGetStrileOffsetWithErr(t, 2, &err), 0u);
+                EXPECT_EQ(err, 0);
+                EXPECT_EQ(TIFFGetStrileByteCountWithErr(t, 2, &err), 0u);
+                EXPECT_EQ(err, 0);
+            }
+        }
+
+        /* An out-of-range strile index reports an error. */
+        {
+            int err = 0;
+            EXPECT_EQ(TIFFGetStrileOffsetWithErr(t, 0xFFFFFFFFU, &err), 0u);
+            EXPECT_EQ(err, 1);
+            EXPECT_EQ(TIFFGetStrileByteCountWithErr(t, 0xFFFFFFFFU, &err), 0u);
+            EXPECT_EQ(err, 1);
+        }
+
+        /* The whole offset and byte-count arrays stay consistent. */
+        {
+            toff_t *offsets = nullptr;
+            toff_t *bytecounts = nullptr;
+            ASSERT_EQ(TIFFGetField(
+                          t, tiled ? TIFFTAG_TILEOFFSETS : TIFFTAG_STRIPOFFSETS,
+                          &offsets),
+                      1);
+            ASSERT_NE(offsets, nullptr);
+            ASSERT_EQ(TIFFGetField(t,
+                                   tiled ? TIFFTAG_TILEBYTECOUNTS
+                                         : TIFFTAG_STRIPBYTECOUNTS,
+                                   &bytecounts),
+                      1);
+            ASSERT_NE(bytecounts, nullptr);
+            if (tiled)
+            {
+                EXPECT_EQ(bytecounts[0], 256u);
+            }
+            else
+            {
+                EXPECT_EQ(bytecounts[0], 1u);
+                if (height > 1 && height <= 100000)
+                {
+                    EXPECT_EQ(offsets[1], offsets[0] + (toff_t)1);
+                    EXPECT_EQ(offsets[height - 1],
+                              offsets[0] + (toff_t)(height - 1));
+                }
+                EXPECT_EQ(bytecounts[height - 1], 1u);
+            }
+        }
+    }
+}
+
+} // namespace
+
+TEST(DeferStrileLoading, AllConfigurations)
+{
+    for (const bool classic : {true, false})
+    {
+        SCOPED_TRACE(classic ? "classic" : "bigtiff");
+        for (const bool tiled : {false, true})
+        {
+            SCOPED_TRACE(tiled ? "tiled" : "striped");
+            for (const int height : {1, 8192})
+            {
+                SCOPED_TRACE("height " + std::to_string(height));
+                ASSERT_NO_FATAL_FAILURE(
+                    runDeferStrileLoading(classic, height, tiled));
+            }
+        }
+        /* The 2-million-strip sparse file: slow but bounded. */
+        SCOPED_TRACE("sparse 2000000");
+        ASSERT_NO_FATAL_FAILURE(runDeferStrileLoading(classic, 2000000, false));
+    }
+}

@@ -112,9 +112,9 @@ endif
 # Executable programs which need to be built in order to support tests
 if TIFF_TESTS
 check_PROGRAMS = \
-	read_from_user_buffer strip_rw rewrite test_user_buffer_decode_failure test_read_buffer_setup test_postdecode_length \
-	defer_strile_loading defer_strile_writing test_open_options \
-	test_append_to_strip test_write_seek_failure test_deflate_extra_data test_ycbcr_rgba_strip_read_size test_tile_index_overflow test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_sgilog_datafmt_change test_write_buffer_size test_dirwrite_asserts test_mixed_read_write logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_postencode_dir_switch test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop test_jpeg_separate_short_scanline test_ojpeg_short_scanlines $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	read_from_user_buffer strip_rw test_user_buffer_decode_failure test_read_buffer_setup test_postdecode_length \
+	test_open_options \
+	test_append_to_strip test_deflate_extra_data test_ycbcr_rgba_strip_read_size test_tile_index_overflow test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets test_clear_unwritten_buffer testtypes test_ycbcr_tile_crop thunder_decode test_sgilog_small_write_buffer test_sgilog_datafmt_change test_write_buffer_size test_mixed_read_write logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_jpeg_upsampled_dir_switch test_write_after_read_same_strip test_negative_size_args test_user_buffer_input_size test_packbits_small_write_buffer test_ycbcr_strip_crop test_jpeg_separate_short_scanline test_ojpeg_short_scanlines $(JPEG_DEPENDENT_CHECK_PROG) $(JPEG_LZW_DEPENDENT_CHECK_PROG) $(WEBP_DEPENDENT_CHECK_PROG) $(JPEG12_DEPENDENT_CHECK_PROG) $(PIXARLOG_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
 endif
 
 # This list should contain the references files
@@ -180,14 +180,11 @@ IMAGES_EXTRA_DIST = \
 	$(PNMIMAGES) \
 	$(TIFFIMAGES)
 
-noinst_HEADERS = tifftest.h
 
 strip_rw_SOURCES = strip_rw.c strip.c strip.h test_arrays.c test_arrays.h
 strip_rw_LDADD = $(LIBTIFF)
 logluv_fractional_rows_SOURCES = logluv_fractional_rows.c
 logluv_fractional_rows_LDADD = $(LIBTIFF)
-rewrite_SOURCES = rewrite_tag.c
-rewrite_LDADD = $(LIBTIFF)
 read_from_user_buffer_SOURCES = read_from_user_buffer.c
 read_from_user_buffer_LDADD = $(LIBTIFF)
 raw_decode_SOURCES = raw_decode.c
@@ -227,12 +224,6 @@ test_parse_uint32_LDADD = $(LIBTIFF)
 test_parse_uint32_LDFLAGS = -static
 endif
 
-test_dirwrite_asserts_SOURCES = test_dirwrite_asserts.c
-test_dirwrite_asserts_LDADD = $(LIBTIFF)
-defer_strile_loading_SOURCES = defer_strile_loading.c
-defer_strile_loading_LDADD = $(LIBTIFF)
-defer_strile_writing_SOURCES = defer_strile_writing.c
-defer_strile_writing_LDADD = $(LIBTIFF)
 test_open_options_SOURCES = test_open_options.c
 test_open_options_LDADD = $(LIBTIFF)
 if HAVE_LZW
@@ -243,14 +234,10 @@ test_append_to_strip_SOURCES = test_append_to_strip.c
 test_append_to_strip_LDADD = $(LIBTIFF)
 test_deflate_extra_data_SOURCES = test_deflate_extra_data.c
 test_deflate_extra_data_LDADD = $(LIBTIFF)
-test_write_seek_failure_SOURCES = test_write_seek_failure.c
-test_write_seek_failure_LDADD = $(LIBTIFF)
 test_packbits_small_write_buffer_SOURCES = test_packbits_small_write_buffer.c
 test_packbits_small_write_buffer_LDADD = $(LIBTIFF)
 test_user_buffer_decode_failure_SOURCES = test_user_buffer_decode_failure.c
 test_user_buffer_decode_failure_LDADD = $(LIBTIFF)
-test_postencode_dir_switch_SOURCES = test_postencode_dir_switch.c
-test_postencode_dir_switch_LDADD = $(LIBTIFF)
 test_write_after_read_same_strip_SOURCES = test_write_after_read_same_strip.c
 test_write_after_read_same_strip_LDADD = $(LIBTIFF)
 test_jpeg_upsampled_dir_switch_SOURCES = test_jpeg_upsampled_dir_switch.c

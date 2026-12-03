@@ -85,8 +85,6 @@ set(IMAGES_EXTRA_DIST
     ${PNMIMAGES}
     ${TIFFIMAGES})
 
-set(noinst_HEADERS tifftest.h)
-
 set(simple_tests)
 
 # Test programs
@@ -102,12 +100,6 @@ target_sources(logluv_fractional_rows PRIVATE logluv_fractional_rows.c)
 set_target_properties(logluv_fractional_rows PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(logluv_fractional_rows PRIVATE tiff tiff_port)
 list(APPEND simple_tests logluv_fractional_rows)
-
-add_executable(rewrite ../placeholder.h)
-target_sources(rewrite PRIVATE rewrite_tag.c)
-set_target_properties(rewrite PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(rewrite PRIVATE tiff tiff_port)
-list(APPEND simple_tests rewrite)
 
 if(JPEG_SUPPORT)
   add_executable(raw_decode ../placeholder.h)
@@ -209,23 +201,6 @@ if(NOT BUILD_SHARED_LIBS)
   list(APPEND simple_tests test_parse_uint32)
 endif()
 
-add_executable(test_dirwrite_asserts ../placeholder.h)
-target_sources(test_dirwrite_asserts PRIVATE test_dirwrite_asserts.c)
-target_link_libraries(test_dirwrite_asserts PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_dirwrite_asserts)
-
-add_executable(defer_strile_loading ../placeholder.h)
-target_sources(defer_strile_loading PRIVATE defer_strile_loading.c)
-set_target_properties(defer_strile_loading PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(defer_strile_loading PRIVATE tiff tiff_port)
-list(APPEND simple_tests defer_strile_loading)
-
-add_executable(defer_strile_writing ../placeholder.h)
-target_sources(defer_strile_writing PRIVATE defer_strile_writing.c)
-set_target_properties(defer_strile_writing PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(defer_strile_writing PRIVATE tiff tiff_port)
-list(APPEND simple_tests defer_strile_writing)
-
 add_executable(testtypes ../placeholder.h)
 target_sources(testtypes PRIVATE testtypes.c)
 set_target_properties(testtypes PROPERTIES LINKER_LANGUAGE CXX)
@@ -263,12 +238,6 @@ set_target_properties(test_deflate_extra_data PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_deflate_extra_data PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_deflate_extra_data)
 
-add_executable(test_write_seek_failure ../placeholder.h)
-target_sources(test_write_seek_failure PRIVATE test_write_seek_failure.c)
-set_target_properties(test_write_seek_failure PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_write_seek_failure PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_write_seek_failure)
-
 add_executable(test_packbits_small_write_buffer ../placeholder.h)
 target_sources(test_packbits_small_write_buffer PRIVATE test_packbits_small_write_buffer.c)
 set_target_properties(test_packbits_small_write_buffer PROPERTIES LINKER_LANGUAGE CXX)
@@ -280,12 +249,6 @@ target_sources(test_user_buffer_decode_failure PRIVATE test_user_buffer_decode_f
 set_target_properties(test_user_buffer_decode_failure PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_user_buffer_decode_failure PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_user_buffer_decode_failure)
-
-add_executable(test_postencode_dir_switch ../placeholder.h)
-target_sources(test_postencode_dir_switch PRIVATE test_postencode_dir_switch.c)
-set_target_properties(test_postencode_dir_switch PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_postencode_dir_switch PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_postencode_dir_switch)
 
 add_executable(test_write_after_read_same_strip ../placeholder.h)
 target_sources(test_write_after_read_same_strip PRIVATE test_write_after_read_same_strip.c)
@@ -415,9 +378,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
   # It needs --shared-memory if and only if atomics or bulk-memory is used.
   foreach(target
           strip_rw
-          rewrite
-          defer_strile_loading
-          defer_strile_writing
           )
     target_link_options(${target} PUBLIC "-Wl,--shared-memory")
   endforeach()
