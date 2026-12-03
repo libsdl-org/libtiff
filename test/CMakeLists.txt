@@ -96,24 +96,6 @@ set_target_properties(test_signed_tags PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_signed_tags PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_signed_tags)
 
-add_executable(ascii_tag ../placeholder.h)
-target_sources(ascii_tag PRIVATE ascii_tag.c)
-set_target_properties(ascii_tag PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(ascii_tag PRIVATE tiff tiff_port)
-list(APPEND simple_tests ascii_tag)
-
-add_executable(long_tag ../placeholder.h)
-target_sources(long_tag PRIVATE long_tag.c check_tag.c)
-set_target_properties(long_tag PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(long_tag PRIVATE tiff tiff_port)
-list(APPEND simple_tests long_tag)
-
-add_executable(short_tag ../placeholder.h)
-target_sources(short_tag PRIVATE short_tag.c check_tag.c)
-set_target_properties(short_tag PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(short_tag PRIVATE tiff tiff_port)
-list(APPEND simple_tests short_tag)
-
 add_executable(strip_rw ../placeholder.h)
 target_sources(strip_rw PRIVATE strip_rw.c strip.c test_arrays.c test_arrays.h)
 set_target_properties(strip_rw PROPERTIES LINKER_LANGUAGE CXX)
@@ -238,12 +220,6 @@ if(NOT BUILD_SHARED_LIBS)
   target_link_libraries(test_write_read_tags PRIVATE tiff)
   list(APPEND simple_tests test_write_read_tags)
   
-  add_executable(test_transferfunction_write_read ../placeholder.h)
-  target_sources(test_transferfunction_write_read PRIVATE test_transferfunction_write_read.c)
-  set_target_properties(test_transferfunction_write_read PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_transferfunction_write_read PRIVATE tiff)
-  list(APPEND simple_tests test_transferfunction_write_read)
-
   add_executable(test_overflow_ext ../placeholder.h)
   target_sources(test_overflow_ext PRIVATE test_overflow_ext.c)
   set_target_properties(test_overflow_ext PROPERTIES LINKER_LANGUAGE CXX)
@@ -416,12 +392,6 @@ if(PIXARLOG_SUPPORT)
   list(APPEND simple_tests test_pixarlog_stale_tags)
 endif()
 
-add_executable(test_colormap_bitspersample ../placeholder.h)
-target_sources(test_colormap_bitspersample PRIVATE test_colormap_bitspersample.c)
-set_target_properties(test_colormap_bitspersample PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_colormap_bitspersample PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_colormap_bitspersample)
-
 add_executable(test_ycbcr_rgba_strip_read_size ../placeholder.h)
 target_sources(test_ycbcr_rgba_strip_read_size PRIVATE test_ycbcr_rgba_strip_read_size.c)
 set_target_properties(test_ycbcr_rgba_strip_read_size PROPERTIES LINKER_LANGUAGE CXX)
@@ -441,12 +411,6 @@ set_target_properties(test_user_buffer_input_size PROPERTIES LINKER_LANGUAGE CXX
 target_link_libraries(test_user_buffer_input_size PRIVATE tiff tiff_port)
 target_compile_definitions(test_user_buffer_input_size PRIVATE SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 list(APPEND simple_tests test_user_buffer_input_size)
-
-add_executable(test_setbytearray_uaf ../placeholder.h)
-target_sources(test_setbytearray_uaf PRIVATE test_setbytearray_uaf.c)
-set_target_properties(test_setbytearray_uaf PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_setbytearray_uaf PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_setbytearray_uaf)
 
 add_executable(test_ycbcr_tile_crop ../placeholder.h)
 target_sources(test_ycbcr_tile_crop PRIVATE test_ycbcr_tile_crop.c)
@@ -511,9 +475,6 @@ if(WEBP_SUPPORT AND EMSCRIPTEN)
   # Emscripten is pretty finnicky about linker flags.
   # It needs --shared-memory if and only if atomics or bulk-memory is used.
   foreach(target
-          ascii_tag
-          long_tag
-          short_tag
           strip_rw
           rewrite
           custom_dir

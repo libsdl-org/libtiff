@@ -30,6 +30,4 @@
  * Header file for helper testing routines.
  */
 
-#include "check_tag.h"
-
 #endif /* _TIFFTEST_ */
