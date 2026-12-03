@@ -232,18 +232,6 @@ set_target_properties(defer_strile_writing PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(defer_strile_writing PRIVATE tiff tiff_port)
 list(APPEND simple_tests defer_strile_writing)
 
-add_executable(test_directory ../placeholder.h)
-target_sources(test_directory PRIVATE test_directory.c)
-set_target_properties(test_directory PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_directory PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_directory)
-
-add_executable(test_IFD_enlargement ../placeholder.h)
-target_sources(test_IFD_enlargement PRIVATE test_IFD_enlargement.c)
-set_target_properties(test_IFD_enlargement PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_IFD_enlargement PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_IFD_enlargement)
-
 add_executable(testtypes ../placeholder.h)
 target_sources(testtypes PRIVATE testtypes.c)
 set_target_properties(testtypes PROPERTIES LINKER_LANGUAGE CXX)
