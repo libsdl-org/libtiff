@@ -4,3 +4,8 @@ IndentWidth: 4
 ColumnLimit: 80
 BreakBeforeBraces: Allman
 IndentCaseLabels: true
+# Always brace the bodies of if, else, for, while and do, so that a body
+# cannot be mistaken for, or extended into, a multi-statement block.
+InsertBraces: true
+InsertNewlineAtEOF: true
+LineEnding: LF
