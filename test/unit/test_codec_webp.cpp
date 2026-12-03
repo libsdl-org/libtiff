@@ -42,7 +42,9 @@ class Webp : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_WEBP))
+        {
             GTEST_SKIP() << "WebP codec not configured";
+        }
     }
 };
 
@@ -75,7 +77,9 @@ std::vector<uint8_t> patternPixels(uint32_t width, uint32_t length,
     std::vector<uint8_t> pixels(static_cast<size_t>(width) * length *
                                 samplesPerPixel);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i * 7 + (i >> 3) * 13 + 29);
+    }
     return pixels;
 }
 
@@ -89,7 +93,9 @@ std::vector<uint8_t> encodeLossless(const std::vector<uint8_t> &pixels,
     TIFF *tif = mem.open("wl");
     EXPECT_NE(tif, nullptr);
     if (tif == nullptr)
+    {
         return {};
+    }
     setFields(tif, width, length, length, samplesPerPixel);
     EXPECT_EQ(TIFFSetField(tif, TIFFTAG_WEBP_LOSSLESS, 1), 1);
     EXPECT_EQ(TIFFWriteEncodedStrip(tif, 0,
@@ -101,7 +107,9 @@ std::vector<uint8_t> encodeLossless(const std::vector<uint8_t> &pixels,
     TIFF *r = mem.open("r");
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     const tmsize_t rawSize = TIFFRawStripSize(r, 0);
     EXPECT_GT(rawSize, 0);
     std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
@@ -133,8 +141,10 @@ void buildWebpFile(MemoryTiff &mem, const std::vector<uint8_t> &strip,
                       {static_cast<uint32_t>(strip.size())}),
     };
     if (samplesPerPixel == 4)
+    {
         entries.push_back(
             raw.entryShort(TIFFTAG_EXTRASAMPLES, {EXTRASAMPLE_UNASSALPHA}));
+    }
     raw.addIfd(std::move(entries));
     mem.data() = raw.bytes();
 }
@@ -322,7 +332,9 @@ class WebpFormat : public ::testing::TestWithParam<Format>
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_WEBP))
+        {
             GTEST_SKIP() << "WebP codec not configured";
+        }
     }
 };
 
@@ -350,10 +362,12 @@ TEST_P(WebpFormat, LosslessMultiStripRoundTripIsExact)
     setFields(w, kWidth, kLength, kRowsPerStrip);
     ASSERT_EQ(TIFFSetField(w, TIFFTAG_WEBP_LOSSLESS, 1), 1);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(
                       w, const_cast<uint8_t *>(&pixels[y * kWidth * 3]), y, 0),
                   1)
             << y;
+    }
     TIFFClose(w);
 
     ErrorCapture capture;
@@ -381,6 +395,7 @@ TEST_F(Webp, LosslessRgbaPreservesAlphaExactly)
     constexpr uint32_t kLength = 8;
     std::vector<uint8_t> pixels(kWidth * kLength * 4);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         for (uint32_t x = 0; x < kWidth; x++)
         {
             uint8_t *px = &pixels[(y * kWidth + x) * 4];
@@ -391,6 +406,7 @@ TEST_F(Webp, LosslessRgbaPreservesAlphaExactly)
              * non-zero RGB underneath. */
             px[3] = static_cast<uint8_t>(x == 0 ? 0 : x * 17);
         }
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open("w");
@@ -473,6 +489,7 @@ TEST_F(Webp, LossyRoundTripIsCloseAndLossyAlphaIsExact)
     constexpr int kTolerance = 48;
     std::vector<uint8_t> pixels(kWidth * kLength * 4);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         for (uint32_t x = 0; x < kWidth; x++)
         {
             uint8_t *px = &pixels[(y * kWidth + x) * 4];
@@ -481,6 +498,7 @@ TEST_F(Webp, LossyRoundTripIsCloseAndLossyAlphaIsExact)
             px[2] = static_cast<uint8_t>(128 + x - y);
             px[3] = static_cast<uint8_t>(192 + y * 4);
         }
+    }
 
     MemoryTiff mem;
     ErrorCapture capture;
@@ -505,9 +523,13 @@ TEST_F(Webp, LossyRoundTripIsCloseAndLossyAlphaIsExact)
         const int diff =
             std::abs(static_cast<int>(pixels[i]) - static_cast<int>(out[i]));
         if (i % 4 == 3)
+        {
             maxAlphaDiff = std::max(maxAlphaDiff, diff);
+        }
         else
+        {
             maxColourDiff = std::max(maxColourDiff, diff);
+        }
     }
     EXPECT_LE(maxColourDiff, kTolerance);
     EXPECT_GT(maxColourDiff, 0); /* it really is lossy */
@@ -523,7 +545,9 @@ TEST_F(Webp, GarbageStreamFailsAndZeroFills)
     constexpr uint32_t kLength = 4;
     std::vector<uint8_t> garbage(64);
     for (size_t i = 0; i < garbage.size(); i++)
+    {
         garbage[i] = static_cast<uint8_t>(0xA5 ^ (i * 31));
+    }
 
     MemoryTiff mem;
     buildWebpFile(mem, garbage, kWidth, kLength, 3);
@@ -535,7 +559,9 @@ TEST_F(Webp, GarbageStreamFailsAndZeroFills)
                                    static_cast<tmsize_t>(out.size())),
               static_cast<tmsize_t>(-1));
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0); /* undecoded output is zeroed, not stale */
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(
         isDiag(capture.errors()[0], "TWebPDecode", {"WebPGetInfo", "failed"}));
@@ -561,7 +587,9 @@ TEST_F(Webp, BlobDimensionMismatchIsRejected)
                                    static_cast<tmsize_t>(out.size())),
               static_cast<tmsize_t>(-1));
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0);
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "TWebPDecode",
                        {"blob dimension is 8x8", "Expected 12x8"}));
@@ -575,7 +603,9 @@ TEST_F(Webp, BlobWithAlphaInRgbFileIsRejected)
     constexpr uint32_t kDim = 8;
     std::vector<uint8_t> pixels(kDim * kDim * 4);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i % 4 == 3 ? (i / 4) * 5 : i * 11);
+    }
     const std::vector<uint8_t> blob = encodeLossless(pixels, kDim, kDim, 4);
     ASSERT_FALSE(blob.empty());
 
@@ -589,7 +619,9 @@ TEST_F(Webp, BlobWithAlphaInRgbFileIsRejected)
                                    static_cast<tmsize_t>(out.size())),
               static_cast<tmsize_t>(-1));
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0);
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "TWebPDecode",
                        {"band count is 4", "Expected 3"}));
@@ -644,7 +676,9 @@ TEST_F(Webp, TruncatedStreamFailsAndZeroFills)
                                    static_cast<tmsize_t>(out.size())),
               static_cast<tmsize_t>(-1));
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0);
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "TWebPDecode",
                        {"Unable to decode WebP data"}));
@@ -694,7 +728,9 @@ TEST_F(Webp, FractionalScanlineReadFailsButIsRecoverable)
     EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), fractional),
               static_cast<tmsize_t>(-1));
     for (tmsize_t i = 0; i < fractional; i++)
+    {
         EXPECT_EQ(out[static_cast<size_t>(i)], 0);
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "TWebPDecode",
                        {"Fractional scanlines cannot be read"}));

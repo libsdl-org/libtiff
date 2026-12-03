@@ -69,7 +69,9 @@ static int write_test_file(uint16_t compression)
     if (tif == NULL || !set_fields(tif, compression))
     {
         if (tif != NULL)
+        {
             TIFFClose(tif);
+        }
         return 0;
     }
 
@@ -121,7 +123,9 @@ static int decode_and_check(void)
     int pixels_ok = 1;
 
     if (tif == NULL)
+    {
         goto cleanup;
+    }
 
     TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rows_per_strip);
     if (rows_per_strip != ROWS_PER_STRIP)
@@ -139,11 +143,15 @@ static int decode_and_check(void)
     strip_raster =
         (uint32_t *)calloc((size_t)WIDTH * rows_per_strip, sizeof(uint32_t));
     if (whole == NULL || by_strip == NULL || strip_raster == NULL)
+    {
         goto cleanup;
+    }
 
     if (!TIFFReadRGBAImageOriented(tif, WIDTH, HEIGHT, whole,
                                    ORIENTATION_TOPLEFT, 1))
+    {
         goto cleanup;
+    }
 
     expected = EXPECTED_PIXEL;
     for (i = 0; i < (size_t)WIDTH * HEIGHT; ++i)
@@ -170,7 +178,9 @@ static int decode_and_check(void)
         memset(strip_raster, 0,
                (size_t)WIDTH * rows_per_strip * sizeof(uint32_t));
         if (!TIFFReadRGBAStripExt(tif, row, strip_raster, 1))
+        {
             goto cleanup;
+        }
         for (y = 0; y < rows; ++y)
         {
             memcpy(by_strip + (size_t)(row + rows - 1U - y) * WIDTH,
@@ -213,7 +223,9 @@ cleanup:
     free(by_strip);
     free(whole);
     if (tif != NULL)
+    {
         TIFFClose(tif);
+    }
     return ok;
 }
 
@@ -243,9 +255,13 @@ int main(void)
             result = 1;
         }
         else if (!decode_and_check())
+        {
             result = 1;
+        }
         if (getenv("LIBTIFF_KEEP_TEST_FILE") == NULL)
+        {
             remove(TEST_FILE);
+        }
     }
 
     return result;

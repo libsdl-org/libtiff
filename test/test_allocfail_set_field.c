@@ -49,7 +49,9 @@ static int write_file(void)
     int ok;
 
     if (!tif)
+    {
         return 0;
+    }
     memset(description, 'x', sizeof(description) - 1);
     ok = TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 4) &&
          TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1) &&
@@ -84,14 +86,18 @@ static int check(tmsize_t limit)
     int loaded = 0, ret = 0;
 
     if (!opts)
+    {
         return -1;
+    }
     TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, limit);
     TIFFOpenOptionsSetErrorHandlerExtR(opts, quiet_handler, NULL);
     TIFFOpenOptionsSetWarningHandlerExtR(opts, quiet_handler, NULL);
     tif = TIFFOpenExt(filename, "r", opts);
     TIFFOpenOptionsFree(opts);
     if (!tif)
+    {
         return 0;
+    }
 
     if (TIFFGetField(tif, TIFFTAG_IMAGEDESCRIPTION, &desc))
     {
@@ -104,7 +110,9 @@ static int check(tmsize_t limit)
         loaded++;
     }
     if (TIFFGetField(tif, TIFFTAG_INKSET, &inkset))
+    {
         loaded++;
+    }
     TIFFClose(tif);
     return ret < 0 ? ret : loaded == 2;
 }
@@ -119,17 +127,23 @@ static int set_inkset(size_t len)
     int ret = 0;
 
     if (!opts)
+    {
         return -1;
+    }
     TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, 2 * sizeof(description));
     TIFFOpenOptionsSetErrorHandlerExtR(opts, quiet_handler, NULL);
     TIFFOpenOptionsSetWarningHandlerExtR(opts, quiet_handler, NULL);
     tif = TIFFOpenExt(filename, "w", opts);
     TIFFOpenOptionsFree(opts);
     if (!tif)
+    {
         return -1;
+    }
     description[len] = '\0';
     if (!TIFFSetField(tif, TIFFTAG_IMAGEDESCRIPTION, description))
+    {
         ret = 1;
+    }
     /* TIFFGetField() dereferences the stored value. */
     else if (!TIFFSetField(tif, TIFFTAG_INKSET, INKSET_CMYK) &&
              TIFFGetField(tif, TIFFTAG_INKSET, &inkset))
@@ -176,24 +190,34 @@ int main(void)
         }
         rc = check(limit);
         if (rc < 0)
+        {
             goto cleanup;
+        }
         if (rc == 1)
+        {
             break;
+        }
     }
     sink = tmpfile();
     for (len = 0; len < sizeof(description) - 1; len++)
     {
         int rc = set_inkset(len);
         if (rc < 0)
+        {
             goto cleanup;
+        }
         if (rc == 1)
+        {
             break;
+        }
     }
     ret = 0;
 
 cleanup:
     if (sink)
+    {
         fclose(sink);
+    }
     remove(filename);
     return ret;
 }

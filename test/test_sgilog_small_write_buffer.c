@@ -105,7 +105,9 @@ static int write_read(const char *name, uint16_t compression,
     }
     TIFFClose(tif);
     if (ret == 0)
+    {
         return 0;
+    }
 
     tif = TIFFOpen(FILENAME, "r");
     if (tif == NULL)
@@ -182,7 +184,9 @@ static int test_one(const char *name, uint16_t compression,
         }
     }
     if (status < 0)
+    {
         ret = 1;
+    }
     else if (status == 0 && must_succeed)
     {
         fprintf(stderr, "%s: write failed with a %d-byte raw buffer\n", name,

@@ -112,9 +112,13 @@ char *argv[];
                     break;
                 case '\0':
                     if (inf == NULL)
+                    {
                         dummyinput = True;
+                    }
                     else
+                    {
                         usage();
+                    }
                     break;
                 default:
                     fprintf(stderr, "%s: illegal option -%c.\n", pname,
@@ -127,13 +131,19 @@ char *argv[];
             inf = argv[0];
         }
         else if (outf == NULL)
+        {
             outf = argv[0];
+        }
         else
+        {
             usage();
+        }
     }
 
     if (outf == NULL)
+    {
         error("%s: can't write output file to a stream.\n", NULL);
+    }
 
     if (dummyinput || inf == NULL)
     {
@@ -141,25 +151,37 @@ char *argv[];
         fp = stdin;
     }
     else if ((fp = fopen(inf, "r")) == NULL)
+    {
         error("%s: %s couldn't be opened.\n", inf);
+    }
 
     if (Verbose)
+    {
         fprintf(stderr, "Reading rasterfile from %s...", inf);
+    }
 
     pix = pr_load(fp, &Colormap);
     if (pix == NULL)
+    {
         error("%s: %s is not a raster file.\n", inf);
+    }
 
     if (Verbose)
+    {
         fprintf(stderr, "done.\n");
+    }
 
     if (Verbose)
+    {
         fprintf(stderr, "Writing %s...", outf);
+    }
 
     tif = TIFFOpen(outf, "w");
 
     if (tif == NULL)
+    {
         error("%s: error opening TIFF file %s", outf);
+    }
 
     width = pix->pr_width;
     height = pix->pr_height;
@@ -223,20 +245,26 @@ char *argv[];
         }
     }
     if (Verbose)
+    {
         fprintf(stderr, "%dx%dx%d image, ", width, height, depth);
+    }
 
     for (row = 0; row < height; row++)
+    {
         if (TIFFWriteScanline(tif, (u_char *)mprd_addr(mpr_d(pix), 0, row), row,
                               0) < 0)
         {
             fprintf("failed a scanline write (%d)\n", row);
             break;
         }
+    }
     TIFFFlushData(tif);
     TIFFClose(tif);
 
     if (Verbose)
+    {
         fprintf(stderr, "done.\n");
+    }
 
     pr_destroy(pix);
 

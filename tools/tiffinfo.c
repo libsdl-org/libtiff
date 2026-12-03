@@ -65,7 +65,9 @@ static tmsize_t maxMalloc = DEFAULT_MAX_MALLOC;
 static void PrivateErrorHandler(const char *module, const char *fmt, va_list ap)
 {
     if (old_error_handler)
+    {
         (*old_error_handler)(module, fmt, ap);
+    }
     status = EXIT_FAILURE;
 }
 
@@ -85,6 +87,7 @@ int main(int argc, char *argv[])
     long v;
 
     while ((c = getopt(argc, argv, "f:o:M:cdDSjilmrsvwz0123456789hW")) != -1)
+    {
         switch (c)
         {
             case '0':
@@ -110,23 +113,33 @@ int main(int argc, char *argv[])
                 break;
             case 'f': /* fill order */
                 if (streq(optarg, "lsb2msb"))
+                {
                     order = FILLORDER_LSB2MSB;
+                }
                 else if (streq(optarg, "msb2lsb"))
+                {
                     order = FILLORDER_MSB2LSB;
+                }
                 else
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'i':
                 stoponerr = 0;
                 break;
             case 'M':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'o':
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
+                {
                     usage(EXIT_FAILURE);
+                }
                 diroff = (unsigned long)v;
                 break;
             case 'j':
@@ -159,8 +172,11 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     if (optind >= argc)
+    {
         usage(EXIT_FAILURE);
+    }
 
     old_error_handler = TIFFSetErrorHandler(PrivateErrorHandler);
 
@@ -168,7 +184,9 @@ int main(int argc, char *argv[])
     for (; optind < argc; optind++)
     {
         if (multiplefiles)
+        {
             printf("File %s:\n", argv[optind]);
+        }
         TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
         if (opts == NULL)
         {
@@ -184,12 +202,16 @@ int main(int argc, char *argv[])
             if (dirnum != -1)
             {
                 if (TIFFSetDirectory(tif, (tdir_t)dirnum))
+                {
                     tiffinfo(tif, order, flags, 1);
+                }
             }
             else if (diroff != 0)
             {
                 if (TIFFSetSubDirectory(tif, diroff))
+                {
                     tiffinfo(tif, order, flags, 1);
+                }
             }
             else
             {
@@ -233,7 +255,9 @@ int main(int argc, char *argv[])
                                 tif, nCount, sizeof(uint64_t),
                                 "SubIFD offsets");
                             if (subIFDoffsets_size == 0)
+                            {
                                 break;
+                            }
                             subIFDoffsets = (uint64_t *)_TIFFCheckMalloc(
                                 tif, nCount, sizeof(uint64_t),
                                 "SubIFD offsets");
@@ -328,7 +352,9 @@ static void ShowStrip(tstrip_t strip, unsigned char *pp, uint32_t nrow,
         {
             printf(" %02x", *pp++);
             if (((cc + 1) % 24) == 0)
+            {
                 putchar('\n');
+            }
         }
         putchar('\n');
     }
@@ -363,14 +389,20 @@ static void TIFFReadContigStripData(TIFF *tif)
             tmsize_t readsize =
                 _TIFFMultiplySSize(tif, scanline, nrow, "strip read size");
             if (readsize == 0)
+            {
                 break;
+            }
             if (TIFFReadEncodedStrip(tif, strip, buf, readsize) < 0)
             {
                 if (stoponerr)
+                {
                     break;
+                }
             }
             else if (showdata)
+            {
                 ShowStrip(strip, buf, nrow, scanline);
+            }
         }
         _TIFFfree(buf);
     }
@@ -415,14 +447,20 @@ static void TIFFReadSeparateStripData(TIFF *tif)
                 tmsize_t readsize =
                     _TIFFMultiplySSize(tif, scanline, nrow, "strip read size");
                 if (readsize == 0)
+                {
                     break;
+                }
                 if (TIFFReadEncodedStrip(tif, strip, buf, readsize) < 0)
                 {
                     if (stoponerr)
+                    {
                         break;
+                    }
                 }
                 else if (showdata)
+                {
                     ShowStrip(strip, buf, nrow, scanline);
+                }
             }
         }
         _TIFFfree(buf);
@@ -441,7 +479,9 @@ static void ShowTile(uint32_t row, uint32_t col, tsample_t sample,
 
     printf("Tile (%" PRIu32 ",%" PRIu32 "", row, col);
     if (sample != (tsample_t)-1)
+    {
         printf(",%" PRIu16, sample);
+    }
     printf("):\n");
     while (nrow-- > 0)
     {
@@ -449,7 +489,9 @@ static void ShowTile(uint32_t row, uint32_t col, tsample_t sample,
         {
             printf(" %02x", *pp++);
             if (((cc + 1) % 24) == 0)
+            {
                 putchar('\n');
+            }
         }
         putchar('\n');
     }
@@ -492,10 +534,14 @@ static void TIFFReadContigTileData(TIFF *tif)
                 if (TIFFReadTile(tif, buf, col, row, 0, 0) < 0)
                 {
                     if (stoponerr)
+                    {
                         break;
+                    }
                 }
                 else if (showdata)
+                {
                     ShowTile(row, col, (tsample_t)-1, buf, th, rowsize);
+                }
             }
         }
         _TIFFfree(buf);
@@ -548,10 +594,14 @@ static void TIFFReadSeparateTileData(TIFF *tif)
                     if (TIFFReadTile(tif, buf, col, row, 0, s) < 0)
                     {
                         if (stoponerr)
+                        {
                             break;
+                        }
                     }
                     else if (showdata)
+                    {
                         ShowTile(row, col, s, buf, th, rowsize);
+                    }
                 }
             }
         }
@@ -572,16 +622,24 @@ static void TIFFReadData(TIFF *tif)
     if (TIFFIsTiled(tif))
     {
         if (config == PLANARCONFIG_CONTIG)
+        {
             TIFFReadContigTileData(tif);
+        }
         else
+        {
             TIFFReadSeparateTileData(tif);
+        }
     }
     else
     {
         if (config == PLANARCONFIG_CONTIG)
+        {
             TIFFReadContigStripData(tif);
+        }
         else
+        {
             TIFFReadSeparateStripData(tif);
+        }
     }
 }
 
@@ -593,7 +651,9 @@ static void ShowRawBytes(unsigned char *pp, uint32_t n)
     {
         printf(" %02x", *pp++);
         if (((i + 1) % 24) == 0)
+        {
             printf("\n ");
+        }
     }
     putchar('\n');
 }
@@ -606,7 +666,9 @@ static void ShowRawWords(uint16_t *pp, uint32_t n)
     {
         printf(" %04" PRIx16, *pp++);
         if (((i + 1) % 15) == 0)
+        {
             printf("\n ");
+        }
     }
     putchar('\n');
 }
@@ -629,7 +691,9 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
             tmsize_t bytecount =
                 _TIFFCastUInt64ToSSize(tif, stripbc[s], "raw strip byte count");
             if (bytecount == 0 && stripbc[s] != 0)
+            {
                 break;
+            }
             if (bytecount > bufsize || buf == NULL)
             {
                 tdata_t newbuf;
@@ -657,7 +721,9 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
             {
                 fprintf(stderr, "Error reading strip %" PRIu32 "\n", s);
                 if (stoponerr)
+                {
                     break;
+                }
             }
             else if (showdata)
             {
@@ -667,13 +733,17 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
                     printf("%s %" PRIu32 ": (bit reversed)\n ", what, s);
                 }
                 else
+                {
                     printf("%s %" PRIu32 ":\n ", what, s);
+                }
                 if (showwords)
                 {
                     uint32_t wordcount = _TIFFCastUInt64ToUInt32(
                         tif, (uint64_t)bytecount >> 1, "raw word count");
                     if (wordcount == 0 && bytecount > 1)
+                    {
                         break;
+                    }
                     ShowRawWords((uint16_t *)buf, wordcount);
                 }
                 else
@@ -681,13 +751,17 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
                     uint32_t display_count = _TIFFCastUInt64ToUInt32(
                         tif, (uint64_t)bytecount, "raw byte count");
                     if (display_count == 0 && bytecount != 0)
+                    {
                         break;
+                    }
                     ShowRawBytes((unsigned char *)buf, display_count);
                 }
             }
         }
         if (buf != NULL)
+        {
             _TIFFfree(buf);
+        }
     }
 }
 
@@ -709,7 +783,9 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
             tmsize_t bytecount =
                 _TIFFCastUInt64ToSSize(tif, tilebc[t], "raw tile byte count");
             if (bytecount == 0 && tilebc[t] != 0)
+            {
                 break;
+            }
             if (bytecount > bufsize || buf == NULL)
             {
                 tdata_t newbuf;
@@ -736,7 +812,9 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
             {
                 fprintf(stderr, "Error reading tile %" PRIu32 "\n", t);
                 if (stoponerr)
+                {
                     break;
+                }
             }
             else if (showdata)
             {
@@ -754,7 +832,9 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
                     uint32_t wordcount = _TIFFCastUInt64ToUInt32(
                         tif, (uint64_t)bytecount >> 1, "raw word count");
                     if (wordcount == 0 && bytecount > 1)
+                    {
                         break;
+                    }
                     ShowRawWords((uint16_t *)buf, wordcount);
                 }
                 else
@@ -762,13 +842,17 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
                     uint32_t display_count = _TIFFCastUInt64ToUInt32(
                         tif, (uint64_t)bytecount, "raw byte count");
                     if (display_count == 0 && bytecount != 0)
+                    {
                         break;
+                    }
                     ShowRawBytes((unsigned char *)buf, display_count);
                 }
             }
         }
         if (buf != NULL)
+        {
             _TIFFfree(buf);
+        }
     }
 }
 
@@ -788,7 +872,9 @@ static void tiffinfo(TIFF *tif, uint16_t order, long flags, int is_image)
 {
     TIFFPrintDirectory(tif, stdout, flags);
     if (!readdata || !is_image)
+    {
         return;
+    }
     if (rawdata)
     {
         if (order)
@@ -798,12 +884,16 @@ static void tiffinfo(TIFF *tif, uint16_t order, long flags, int is_image)
             TIFFReadRawData(tif, o != order);
         }
         else
+        {
             TIFFReadRawData(tif, 0);
+        }
     }
     else
     {
         if (order)
+        {
             TIFFSetField(tif, TIFFTAG_FILLORDER, order);
+        }
         TIFFReadData(tif);
     }
 }

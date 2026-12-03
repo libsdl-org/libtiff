@@ -110,6 +110,7 @@ int main(int argc, char *argv[])
 
     while ((c = getopt(argc, argv, "R:X:o:r:1234ABLMPUW5678abcflmprsuvwzh")) !=
            -1)
+    {
         switch (c)
         {
                 /* input-related options */
@@ -233,20 +234,29 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     npages = argc - optind;
     if (npages < 1)
+    {
         usage(EXIT_FAILURE);
+    }
 
     rowbuf = (char *)_TIFFmalloc(TIFFhowmany8(xsize));
     refbuf = (char *)_TIFFmalloc(TIFFhowmany8(xsize));
     if (rowbuf == NULL || refbuf == NULL)
     {
         if (out != NULL)
+        {
             TIFFClose(out);
+        }
         if (rowbuf)
+        {
             _TIFFfree(rowbuf);
+        }
         if (refbuf)
+        {
             _TIFFfree(refbuf);
+        }
         fprintf(stderr, "%s: Not enough memory\n", argv[0]);
         return (EXIT_FAILURE);
     }
@@ -258,9 +268,13 @@ int main(int argc, char *argv[])
         {
             fprintf(stderr, "%s: Can not create fax.tif\n", argv[0]);
             if (rowbuf)
+            {
                 _TIFFfree(rowbuf);
+            }
             if (refbuf)
+            {
                 _TIFFfree(refbuf);
+            }
             return (EXIT_FAILURE);
         }
     }
@@ -276,9 +290,13 @@ int main(int argc, char *argv[])
         fprintf(stderr, "%s: Can not create fake input file\n", argv[0]);
         TIFFClose(out);
         if (rowbuf)
+        {
             _TIFFfree(rowbuf);
+        }
         if (refbuf)
+        {
             _TIFFfree(refbuf);
+        }
         return (EXIT_FAILURE);
     }
     TIFFSetMode(faxTIFF, O_RDONLY);
@@ -294,9 +312,13 @@ int main(int argc, char *argv[])
     /* NB: this must be done after directory info is setup */
     TIFFSetField(faxTIFF, TIFFTAG_COMPRESSION, compression_in);
     if (compression_in == COMPRESSION_CCITTFAX3)
+    {
         TIFFSetField(faxTIFF, TIFFTAG_GROUP3OPTIONS, group3options_in);
+    }
     else if (compression_in == COMPRESSION_CCITTFAX4)
+    {
         TIFFSetField(faxTIFF, TIFFTAG_GROUP4OPTIONS, group4options_in);
+    }
     for (pn = 0; optind < argc; pn++, optind++)
     {
         in = fopen(argv[optind], "rb");
@@ -351,16 +373,22 @@ int main(int argc, char *argv[])
             TIFFSetField(out, TIFFTAG_YRESOLUTION, (double)resY);
         }
         else
+        {
             TIFFSetField(out, TIFFTAG_YRESOLUTION, 196.);
+        }
         TIFFSetField(out, TIFFTAG_RESOLUTIONUNIT, RESUNIT_INCH);
         TIFFSetField(out, TIFFTAG_PAGENUMBER, pn, npages);
 
         if (!verbose)
+        {
             whandler = TIFFSetWarningHandler(NULL);
+        }
         rows = copyFaxFile(faxTIFF, out);
         fclose(in);
         if (!verbose)
+        {
             (void)TIFFSetWarningHandler(whandler);
+        }
 
         TIFFSetField(out, TIFFTAG_IMAGELENGTH, rows);
 
@@ -462,7 +490,9 @@ int copyFaxFile(TIFF *tifin, TIFF *tifout)
         else
         {
             if (badrun > badfaxrun)
+            {
                 badfaxrun = badrun;
+            }
             badrun = 0;
             _TIFFmemcpy(refbuf, rowbuf, linesize);
         }
@@ -488,7 +518,9 @@ int copyFaxFile(TIFF *tifin, TIFF *tifout)
         }
     }
     if (badrun > badfaxrun)
+    {
         badfaxrun = badrun;
+    }
     _TIFFfree(tifin->tif_rawdata);
     tifin->tif_rawdatasize = 0;
     tifin->tif_rawdata = NULL;

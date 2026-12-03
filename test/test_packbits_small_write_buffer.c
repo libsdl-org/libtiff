@@ -61,15 +61,21 @@ static void fill_image(uint8_t *img)
 {
     uint32_t x, y;
     for (y = 0; y < HEIGHT; y++)
+    {
         for (x = 0; x < WIDTH; x++)
+        {
             img[y * WIDTH + x] = (uint8_t)(x * 37u + y * 11u + (x * x) / 5u);
+        }
+    }
 }
 
 static TIFF *create_image(uint8_t *buf, size_t size)
 {
     TIFF *tif = TIFFOpen(FILENAME, "w");
     if (tif == NULL)
+    {
         return NULL;
+    }
     if (TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, WIDTH) != 1 ||
         TIFFSetField(tif, TIFFTAG_IMAGELENGTH, HEIGHT) != 1 ||
         TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1) != 1 ||
@@ -104,7 +110,9 @@ static int test_size(size_t size, int strip_mode)
     fill_image(img);
     buf = (uint8_t *)malloc(size + GUARD);
     if (buf == NULL)
+    {
         return 1;
+    }
     memset(buf + size, GUARD_BYTE, GUARD);
 
     tif = create_image(buf, size);
@@ -121,7 +129,9 @@ static int test_size(size_t size, int strip_mode)
     else
     {
         for (y = 0; y < HEIGHT && wrote_ok; y++)
+        {
             wrote_ok = TIFFWriteScanline(tif, img + y * WIDTH, y, 0) == 1;
+        }
     }
     TIFFClose(tif);
 
@@ -153,7 +163,9 @@ static int test_size(size_t size, int strip_mode)
 
     tif = TIFFOpen(FILENAME, "r");
     if (tif == NULL)
+    {
         return 1;
+    }
     if (strip_mode)
     {
         if (TIFFReadEncodedStrip(tif, 0, readback,

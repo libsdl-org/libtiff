@@ -74,8 +74,12 @@ std::vector<std::string> errorsSince(ErrorCapture &cap, const Mark &m)
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -83,7 +87,9 @@ bool anyContains(const std::vector<std::string> &v, const char *substr)
 ::testing::AssertionResult emsgContains(const char *emsg, const char *phrase)
 {
     if (std::string(emsg).find(phrase) != std::string::npos)
+    {
         return ::testing::AssertionSuccess();
+    }
     return ::testing::AssertionFailure()
            << "emsg \"" << emsg << "\" does not contain \"" << phrase << "\"";
 }
@@ -108,7 +114,9 @@ struct Rgba
     const unsigned b = TIFFGetB(v);
     const unsigned a = TIFFGetA(v);
     if (r == e.r && g == e.g && b == e.b && a == e.a)
+    {
         return ::testing::AssertionSuccess();
+    }
     return ::testing::AssertionFailure()
            << "got (" << r << ", " << g << ", " << b << ", " << a
            << "), expected (" << unsigned{e.r} << ", " << unsigned{e.g} << ", "
@@ -137,9 +145,15 @@ std::vector<uint8_t> imageBytes(uint32_t width, uint32_t length, uint16_t spp)
 {
     std::vector<uint8_t> buf;
     for (uint32_t row = 0; row < length; row++)
+    {
         for (uint32_t col = 0; col < width; col++)
+        {
             for (uint16_t s = 0; s < spp; s++)
+            {
                 buf.push_back(sample(row, col, s));
+            }
+        }
+    }
     return buf;
 }
 
@@ -250,11 +264,14 @@ void writeTiled(MemoryTiff &mt, const Layout &l)
     const uint32_t down = (l.length + l.tileLength - 1) / l.tileLength;
     ASSERT_EQ(TIFFNumberOfTiles(tif.get()), across * down);
     for (uint32_t ty = 0; ty < down; ty++)
+    {
         for (uint32_t tx = 0; tx < across; tx++)
         {
             std::vector<uint8_t> buf;
             for (uint32_t r = 0; r < l.tileLength; r++)
+            {
                 for (uint32_t c = 0; c < l.tileWidth; c++)
+                {
                     for (uint16_t s = 0; s < l.spp; s++)
                     {
                         const uint32_t row = ty * l.tileLength + r;
@@ -263,11 +280,14 @@ void writeTiled(MemoryTiff &mt, const Layout &l)
                                           ? sample(row, col, s)
                                           : kTilePadding);
                     }
+                }
+            }
             const uint32_t t = ty * across + tx;
             const tmsize_t size = static_cast<tmsize_t>(buf.size());
             ASSERT_EQ(TIFFWriteEncodedTile(tif.get(), t, buf.data(), size),
                       size);
         }
+    }
     tif.reset();
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -291,10 +311,14 @@ void expectBottomUp(const std::vector<uint32_t> &raster, uint32_t width,
 {
     ASSERT_EQ(raster.size(), size_t{width} * length);
     for (uint32_t row = 0; row < length; row++)
+    {
         for (uint32_t col = 0; col < width; col++)
+        {
             EXPECT_TRUE(isPixel(raster[(length - 1 - row) * width + col],
                                 expected(spp, row, col)))
                 << "image row " << row << " col " << col;
+        }
+    }
 }
 
 /*
@@ -373,7 +397,9 @@ std::vector<uint8_t> rawFileBytes(const RawSpec &s,
     e.push_back(raw.entryShort(TIFFTAG_COMPRESSION,
                                {static_cast<uint16_t>(COMPRESSION_NONE)}));
     if (s.photometric)
+    {
         e.push_back(raw.entryShort(TIFFTAG_PHOTOMETRIC, {*s.photometric}));
+    }
     e.push_back(
         raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(strip)}));
     e.push_back(raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {s.spp}));
@@ -384,7 +410,9 @@ std::vector<uint8_t> rawFileBytes(const RawSpec &s,
     e.push_back(raw.entryShort(TIFFTAG_PLANARCONFIG,
                                {static_cast<uint16_t>(PLANARCONFIG_CONTIG)}));
     for (auto &x : extra)
+    {
         e.push_back(std::move(x));
+    }
     raw.addIfd(std::move(e));
     return raw.bytes();
 }
@@ -780,6 +808,7 @@ TEST(GetImageDegenerate, ExtraSamplesVariants)
         std::vector<uint32_t> raster(w * h, kPoison);
         EXPECT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1), 1);
         for (uint32_t row = 0; row < h; row++)
+        {
             for (uint32_t col = 0; col < w; col++)
             {
                 const uint8_t g = sample(row, col, 0);
@@ -787,6 +816,7 @@ TEST(GetImageDegenerate, ExtraSamplesVariants)
                     isPixel(raster[(h - 1 - row) * w + col], {g, g, g, 255}))
                     << "row " << row << " col " << col;
             }
+        }
         EXPECT_TRUE(cap.errors().empty());
         EXPECT_TRUE(cap.warnings().empty());
     }
@@ -805,6 +835,7 @@ TEST(GetImageDegenerate, ExtraSamplesVariants)
         std::vector<uint32_t> raster(w * h, kPoison);
         EXPECT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1), 1);
         for (uint32_t row = 0; row < h; row++)
+        {
             for (uint32_t col = 0; col < w; col++)
             {
                 const uint8_t g = sample(row, col, 0);
@@ -813,6 +844,7 @@ TEST(GetImageDegenerate, ExtraSamplesVariants)
                     isPixel(raster[(h - 1 - row) * w + col], {g, g, g, a}))
                     << "row " << row << " col " << col;
             }
+        }
         EXPECT_TRUE(cap.errors().empty());
         EXPECT_TRUE(cap.warnings().empty());
     }
@@ -852,12 +884,14 @@ TEST(GetImageDegenerate, PaletteMissingColormapEightBitBecomesGreyscale)
     std::vector<uint32_t> raster(4, kPoison);
     EXPECT_EQ(TIFFReadRGBAImage(tif.get(), 2, 2, raster.data(), 1), 1);
     for (uint32_t row = 0; row < 2; row++)
+    {
         for (uint32_t col = 0; col < 2; col++)
         {
             const uint8_t v = indices[row * 2 + col];
             EXPECT_TRUE(isPixel(raster[(1 - row) * 2 + col], {v, v, v, 255}))
                 << "row " << row << " col " << col;
         }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -933,12 +967,14 @@ TEST(GetImageDegenerate, YCbCrSubsamplingTagsOnRgbAreIgnored)
         const std::vector<uint8_t> bytes = imageBytes(w, h, 3);
         const size_t scanline = size_t{w} * 3;
         for (uint32_t s = 0; s < 2; s++)
+        {
             ASSERT_EQ(
                 TIFFWriteEncodedStrip(tif.get(), s,
                                       const_cast<uint8_t *>(bytes.data()) +
                                           s * 3 * scanline,
                                       static_cast<tmsize_t>(3 * scanline)),
                 static_cast<tmsize_t>(3 * scanline));
+        }
         tif.reset();
         EXPECT_TRUE(cap.errors().empty());
         EXPECT_TRUE(cap.warnings().empty());
@@ -1115,7 +1151,9 @@ TEST(GetImageAllocLimits, MaxCumulatedMemAllocGovernsGetImagePath)
 TEST(GetImageStopOnError, CorruptPackBitsMiddleStrip)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "PackBits not configured";
+    }
     constexpr uint32_t w = 4;
     constexpr uint32_t h = 9;
     constexpr uint32_t rps = 3;
@@ -1136,6 +1174,7 @@ TEST(GetImageStopOnError, CorruptPackBitsMiddleStrip)
         ASSERT_EQ(errors.size(), 1u);
         EXPECT_TRUE(isDiag(errors[0], "PackBitsDecode", {"Not enough data"}));
         for (uint32_t row = 0; row < h; row++)
+        {
             for (uint32_t col = 0; col < w; col++)
             {
                 /* Rows 3-5 (the bad strip) are black. */
@@ -1144,6 +1183,7 @@ TEST(GetImageStopOnError, CorruptPackBitsMiddleStrip)
                 EXPECT_TRUE(isPixel(raster[(h - 1 - row) * w + col], e))
                     << "image row " << row << " col " << col;
             }
+        }
     }
     {
         const Mark m = mark(cap);
@@ -1153,16 +1193,22 @@ TEST(GetImageStopOnError, CorruptPackBitsMiddleStrip)
         ASSERT_EQ(errors.size(), 1u);
         EXPECT_TRUE(isDiag(errors[0], "PackBitsDecode", {"Not enough data"}));
         for (uint32_t row = 0; row < h; row++)
+        {
             for (uint32_t col = 0; col < w; col++)
             {
                 const uint32_t v = raster[(h - 1 - row) * w + col];
                 if (row < 3) /* the strip before the failure */
+                {
                     EXPECT_TRUE(isPixel(v, expected(3, row, col)))
                         << "image row " << row << " col " << col;
+                }
                 else
+                {
                     EXPECT_EQ(v, kPoison)
                         << "image row " << row << " col " << col;
+                }
             }
+        }
     }
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -1174,7 +1220,9 @@ TEST(GetImageStopOnError, CorruptPackBitsMiddleStrip)
 TEST(GetImageStopOnError, CorruptPackBitsMiddleStripOriented)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "PackBits not configured";
+    }
     constexpr uint32_t w = 4;
     constexpr uint32_t h = 9;
     MemoryTiff mt;
@@ -1191,6 +1239,7 @@ TEST(GetImageStopOnError, CorruptPackBitsMiddleStripOriented)
               1);
     EXPECT_EQ(errorsSince(cap, m).size(), 1u);
     for (uint32_t row = 0; row < h; row++)
+    {
         for (uint32_t col = 0; col < w; col++)
         {
             const Rgba e = (row >= 3 && row <= 5) ? Rgba{0, 0, 0, 255}
@@ -1198,6 +1247,7 @@ TEST(GetImageStopOnError, CorruptPackBitsMiddleStripOriented)
             EXPECT_TRUE(isPixel(raster[row * w + col], e))
                 << "image row " << row << " col " << col;
         }
+    }
     EXPECT_TRUE(cap.warnings().empty());
 }
 
@@ -1211,7 +1261,9 @@ TEST(GetImageStopOnError, CorruptPackBitsMiddleStripOriented)
 TEST(GetImageStopOnError, CorruptPackBitsTile)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "PackBits not configured";
+    }
     constexpr uint32_t w = 64;
     constexpr uint32_t h = 64;
     constexpr uint32_t tw = 32;
@@ -1233,6 +1285,7 @@ TEST(GetImageStopOnError, CorruptPackBitsTile)
         ASSERT_EQ(errors.size(), 1u);
         EXPECT_TRUE(isDiag(errors[0], "PackBitsDecode", {"Not enough data"}));
         for (uint32_t row = 0; row < h; row++)
+        {
             for (uint32_t col = 0; col < w; col++)
             {
                 /* The top-right quadrant (the bad tile) is black. */
@@ -1241,6 +1294,7 @@ TEST(GetImageStopOnError, CorruptPackBitsTile)
                 EXPECT_TRUE(isPixel(raster[(h - 1 - row) * w + col], e))
                     << "image row " << row << " col " << col;
             }
+        }
     }
     {
         const Mark m = mark(cap);
@@ -1248,16 +1302,22 @@ TEST(GetImageStopOnError, CorruptPackBitsTile)
         EXPECT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1), 0);
         EXPECT_EQ(errorsSince(cap, m).size(), 1u);
         for (uint32_t row = 0; row < h; row++)
+        {
             for (uint32_t col = 0; col < w; col++)
             {
                 const uint32_t v = raster[(h - 1 - row) * w + col];
                 if (row < th && col < tw) /* the tile before the failure */
+                {
                     EXPECT_TRUE(isPixel(v, expected(3, row, col)))
                         << "image row " << row << " col " << col;
+                }
                 else
+                {
                     EXPECT_EQ(v, kPoison)
                         << "image row " << row << " col " << col;
+                }
             }
+        }
     }
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -1310,10 +1370,14 @@ TEST(GetImageFaults, ReadAndSeekFaultSweepOnWholeImageRead)
             EXPECT_EQ(ok, 1) << "k " << k;
         }
         if (ok == 1)
+        {
             ASSERT_NO_FATAL_FAILURE(expectBottomUp(raster, w, h, 3))
                 << "k " << k;
+        }
         else
+        {
             EXPECT_EQ(ok, 0) << "k " << k;
+        }
     }
     for (uint64_t k = 0; k <= seeks; k++)
     {
@@ -1329,10 +1393,14 @@ TEST(GetImageFaults, ReadAndSeekFaultSweepOnWholeImageRead)
             EXPECT_EQ(ok, 1) << "k " << k;
         }
         if (ok == 1)
+        {
             ASSERT_NO_FATAL_FAILURE(expectBottomUp(raster, w, h, 3))
                 << "k " << k;
+        }
         else
+        {
             EXPECT_EQ(ok, 0) << "k " << k;
+        }
     }
     mt.resetFaults();
 }
@@ -1379,10 +1447,14 @@ TEST(GetImageFaults, ReadFaultSweepOnBeginGetEnd)
                 EXPECT_EQ(ok, 1) << "k " << k;
             }
             if (ok == 1)
+            {
                 ASSERT_NO_FATAL_FAILURE(expectBottomUp(raster, w, h, 3))
                     << "k " << k;
+            }
             else
+            {
                 EXPECT_EQ(ok, 0) << "k " << k;
+            }
             TIFFRGBAImageEnd(&img);
         }
         mt.resetFaults();

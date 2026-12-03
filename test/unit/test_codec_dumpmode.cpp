@@ -43,7 +43,9 @@ class DumpMode : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_NONE))
+        {
             GTEST_SKIP() << "DumpMode codec not configured";
+        }
     }
 };
 
@@ -81,8 +83,12 @@ void writeFourByFour(MemoryTiff &mem)
     setFields(w, 4, 4, 4);
     std::vector<uint8_t> pixels(16);
     for (uint32_t y = 0; y < 4; y++)
+    {
         for (uint32_t x = 0; x < 4; x++)
+        {
             pixels[y * 4 + x] = pixelAt(y, x);
+        }
+    }
     ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(), 16), 16);
     TIFFClose(w);
 }
@@ -101,10 +107,14 @@ void buildShortFirstStripFile(MemoryTiff &mem, uint32_t strip0Bytes)
     ASSERT_LE(strip0Bytes, 8u);
     std::vector<uint8_t> strip0;
     for (uint32_t i = 0; i < strip0Bytes; i++)
+    {
         strip0.push_back(pixelAt(i / 4, i % 4));
+    }
     std::vector<uint8_t> strip1;
     for (uint32_t i = 0; i < 8; i++)
+    {
         strip1.push_back(pixelAt(2 + i / 4, i % 4));
+    }
 
     RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
     const uint64_t data0 = raw.addData(strip0.data(), strip0.size());
@@ -154,7 +164,9 @@ TEST_F(DumpMode, RawStripBytesAreThePixelBytes)
      * DumpModeEncode shows up even while the data still round-trips. */
     std::vector<uint8_t> pixels(12);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i * 7 + 3);
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open("w");
@@ -190,11 +202,15 @@ TEST_F(DumpMode, ScanlineForwardSkipWithinStripWorks)
     /* Row 2 first: DumpModeSeek skips rows 0-1 unread. */
     ASSERT_EQ(TIFFReadScanline(r, row, 2, 0), 1);
     for (uint32_t x = 0; x < 4; x++)
+    {
         EXPECT_EQ(row[x], pixelAt(2, x)) << x;
+    }
     /* And sequential reading continues from there. */
     ASSERT_EQ(TIFFReadScanline(r, row, 3, 0), 1);
     for (uint32_t x = 0; x < 4; x++)
+    {
         EXPECT_EQ(row[x], pixelAt(3, x)) << x;
+    }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
     TIFFClose(r);
@@ -213,11 +229,15 @@ TEST_F(DumpMode, ScanlineBackwardReadRestartsStrip)
     uint8_t row[4] = {0};
     ASSERT_EQ(TIFFReadScanline(r, row, 3, 0), 1);
     for (uint32_t x = 0; x < 4; x++)
+    {
         EXPECT_EQ(row[x], pixelAt(3, x)) << x;
+    }
     /* Backward within the same strip. */
     ASSERT_EQ(TIFFReadScanline(r, row, 1, 0), 1);
     for (uint32_t x = 0; x < 4; x++)
+    {
         EXPECT_EQ(row[x], pixelAt(1, x)) << x;
+    }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
     TIFFClose(r);
@@ -242,7 +262,9 @@ TEST_F(DumpMode, SeekBeyondRawDataFails)
     /* The intact second strip is unaffected. */
     ASSERT_EQ(TIFFReadScanline(r, row, 2, 0), 1);
     for (uint32_t x = 0; x < 4; x++)
+    {
         EXPECT_EQ(row[x], pixelAt(2, x)) << x;
+    }
     TIFFClose(r);
 }
 
@@ -260,14 +282,18 @@ TEST_F(DumpMode, ReadBeyondRawDataFailsAndZeroFills)
     std::memset(row, 0xAA, sizeof(row));
     EXPECT_EQ(TIFFReadScanline(r, row, 0, 0), -1);
     for (uint8_t byte : row)
+    {
         EXPECT_EQ(byte, 0);
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "DumpModeDecode",
                        {"Not enough data for scanline"}));
     /* The intact second strip is unaffected. */
     ASSERT_EQ(TIFFReadScanline(r, row, 2, 0), 1);
     for (uint32_t x = 0; x < 4; x++)
+    {
         EXPECT_EQ(row[x], pixelAt(2, x)) << x;
+    }
     TIFFClose(r);
 }
 
@@ -282,7 +308,9 @@ TEST_F(DumpMode, SmallWriteBufferFlushesInChunks)
     constexpr uint32_t kLength = 2;
     std::vector<uint8_t> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i + 1);
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open("w");
@@ -293,7 +321,9 @@ TEST_F(DumpMode, SmallWriteBufferFlushesInChunks)
 
     const uint64_t writesBefore = mem.writeCalls();
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(w, &pixels[y * kWidth], y, 0), 1) << y;
+    }
     EXPECT_EQ(mem.writeCalls() - writesBefore, 4u);
     TIFFClose(w);
 

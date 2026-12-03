@@ -101,10 +101,10 @@ static TIFF *TIFFOpenMemory(const char *name, const uint8_t *data, size_t size,
 
     TIFFOpenOptionsSetMaxSingleMemAlloc(options, TIFF_FUZZ_MAX_ALLOC);
     TIFFOpenOptionsSetMaxCumulatedMemAlloc(options, TIFF_FUZZ_MAX_ALLOC);
-    TIFF *tif = TIFFClientOpenExt(
-        name, "r", static_cast<thandle_t>(reader), TIFFMemoryRead,
-        TIFFMemoryWrite, TIFFMemorySeek, TIFFMemoryClose, TIFFMemorySize,
-        nullptr, nullptr, options);
+    TIFF *tif = TIFFClientOpenExt(name, "r", static_cast<thandle_t>(reader),
+                                  TIFFMemoryRead, TIFFMemoryWrite,
+                                  TIFFMemorySeek, TIFFMemoryClose,
+                                  TIFFMemorySize, nullptr, nullptr, options);
     TIFFOpenOptionsFree(options);
     return tif;
 }

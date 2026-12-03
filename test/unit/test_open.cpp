@@ -69,7 +69,9 @@ std::vector<uint8_t> readRow(TIFF *tif)
 {
     std::vector<uint8_t> row(kWidth);
     if (TIFFReadScanline(tif, row.data(), 0, 0) != 1)
+    {
         row.clear();
+    }
     return row;
 }
 
@@ -89,7 +91,9 @@ struct CountingStream
     {
         auto *s = static_cast<CountingStream *>(h);
         if (size <= 0 || s->pos >= s->data.size())
+        {
             return 0;
+        }
         uint64_t avail = s->data.size() - s->pos;
         uint64_t n = static_cast<uint64_t>(size) < avail
                          ? static_cast<uint64_t>(size)
@@ -103,10 +107,14 @@ struct CountingStream
     {
         auto *s = static_cast<CountingStream *>(h);
         if (size <= 0)
+        {
             return 0;
+        }
         uint64_t end = s->pos + static_cast<uint64_t>(size);
         if (end > s->data.size())
+        {
             s->data.resize(static_cast<size_t>(end), 0);
+        }
         std::memcpy(s->data.data() + s->pos, buf, static_cast<size_t>(size));
         s->pos = end;
         return size;
@@ -161,7 +169,9 @@ struct CountingStream
     {
         pos = 0;
         if (mode[0] == 'w')
+        {
             data.clear();
+        }
         return TIFFClientOpen("counting.tif", mode, this, readProc, writeProc,
                               seekProc, closeProc, sizeProc,
                               withMapProcs ? mapProc : nullptr,
@@ -274,7 +284,9 @@ TEST(ClientOpenExt, FailingOpenReportsThroughOptionsHandler)
     TIFF *tif = mem.open("r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(cap.errorsContain("Not a TIFF"));
 }
 
@@ -290,7 +302,9 @@ TEST(ClientOpenExt, FailedOpenDoesNotCallCloseProc)
                           nullptr, nullptr, cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     /* Records current behaviour: on failure the stream stays open and is
      * the caller's to close. */
     EXPECT_EQ(s.closeCalls, 0);
@@ -308,7 +322,9 @@ TEST(ClientOpenExt, BadModeFailsWithError)
                           nullptr, nullptr, cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(cap.errorsContain("Bad mode"));
     EXPECT_EQ(s.closeCalls, 0);
 }
@@ -324,7 +340,9 @@ TEST(ClientOpen, ReadOfHeaderOnlyFileFails)
     TIFF *tif = mem.open("r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_FALSE(cap.errors().empty());
 }
 
@@ -348,7 +366,9 @@ TEST(ClientOpen, TruncatedHeaderFails)
     TIFF *tif = mem.open("r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(cap.errorsContain("Cannot read TIFF header"));
 }
 
@@ -685,21 +705,29 @@ class TempFile
     {
         const char *dir = std::getenv("TMPDIR");
         if (dir == nullptr || *dir == '\0')
+        {
             dir = "/tmp";
+        }
         std::string tmpl = std::string(dir) + "/libtiff-unit-open-XXXXXX";
         std::vector<char> buf(tmpl.begin(), tmpl.end());
         buf.push_back('\0');
         fd_ = mkstemp(buf.data());
         if (fd_ >= 0)
+        {
             path_ = buf.data();
+        }
     }
 
     ~TempFile()
     {
         if (fd_ >= 0)
+        {
             close(fd_);
+        }
         if (!path_.empty())
+        {
             unlink(path_.c_str());
+        }
     }
 
     TempFile(const TempFile &) = delete;
@@ -721,7 +749,9 @@ class TempFile
     void closeFd()
     {
         if (fd_ >= 0)
+        {
             close(fd_);
+        }
         fd_ = -1;
     }
 
@@ -851,7 +881,9 @@ TEST(Open, ReadNonexistentPathFailsWithError)
     TIFF *tif = TIFFOpen(missing.c_str(), "r");
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     ASSERT_FALSE(GlobalDiagnostics::errors().empty());
     EXPECT_TRUE(GlobalDiagnostics::errorsContain(missing.c_str()));
 }
@@ -866,7 +898,9 @@ TEST(Open, BadModeFailsWithError)
     TIFF *tif = TIFFOpen(tmp.path(), "x");
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(GlobalDiagnostics::errorsContain("Bad mode"));
     /* The existing file is untouched. */
     EXPECT_TRUE(tmp.contents().empty());
@@ -959,7 +993,9 @@ TEST(Open, NonTiffFileFailsWithDiagnostic)
     TIFF *tif = TIFFOpen(tmp.path(), "r");
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(GlobalDiagnostics::errorsContain("Not a TIFF"));
 }
 
@@ -977,7 +1013,9 @@ TEST(Open, HeaderOnlyFileFailsToOpenForRead)
     TIFF *tif = TIFFOpenExt(tmp.path(), "r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_FALSE(cap.errors().empty());
 }
 
@@ -993,7 +1031,9 @@ TEST(OpenExt, ErrorHandlerReceivesOpenFailure)
     TIFF *tif = TIFFOpenExt(missing.c_str(), "r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(cap.errorsContain(missing.c_str()));
     /* The options handler claims the message: the global one sees none. */
     EXPECT_TRUE(GlobalDiagnostics::errors().empty());
@@ -1011,7 +1051,9 @@ TEST(OpenExt, ErrorHandlerReceivesHeaderFailure)
     TIFF *tif = TIFFOpenExt(tmp.path(), "r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(cap.errorsContain("Cannot read TIFF header"));
     EXPECT_TRUE(GlobalDiagnostics::errors().empty());
 }
@@ -1025,7 +1067,9 @@ TEST(FdOpen, AdoptsDescriptorAndClosesIt)
 
     TIFF *tif = TIFFFdOpen(fd, tmp.path(), "w");
     if (tif == nullptr)
+    {
         close(fd);
+    }
     ASSERT_NE(tif, nullptr);
     EXPECT_EQ(TIFFFileno(tif), fd);
     EXPECT_STREQ(TIFFFileName(tif), tmp.path());
@@ -1051,7 +1095,9 @@ TEST(FdOpen, FilenoRoundTrips)
 
     TIFF *tif = TIFFFdOpen(fd, tmp.path(), "w");
     if (tif == nullptr)
+    {
         close(fd);
+    }
     ASSERT_NE(tif, nullptr);
     TiffPtr guard = adopt(tif);
 
@@ -1076,7 +1122,9 @@ TEST(FdOpenExt, ErrorHandlerReceivesHeaderFailure)
     TIFF *tif = TIFFFdOpenExt(fd, tmp.path(), "r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     /* Records current behaviour: on failure the descriptor is not closed
      * and remains the caller's. */
     EXPECT_NE(fcntl(fd, F_GETFD), -1);

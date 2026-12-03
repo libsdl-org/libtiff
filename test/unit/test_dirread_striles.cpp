@@ -44,8 +44,12 @@ bool hasDiag(const std::vector<std::string> &msgs, const std::string &module,
              std::initializer_list<std::string> phrases)
 {
     for (const auto &m : msgs)
+    {
         if (isDiag(m, module, phrases))
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -54,7 +58,9 @@ std::string joined(const std::vector<std::string> &v)
 {
     std::string out;
     for (const auto &s : v)
+    {
         out += s + "\n";
+    }
     return out;
 }
 
@@ -73,8 +79,12 @@ std::vector<uint8_t> patternPixels(uint32_t width, uint32_t length)
 {
     std::vector<uint8_t> pixels(static_cast<size_t>(width) * length);
     for (uint32_t y = 0; y < length; y++)
+    {
         for (uint32_t x = 0; x < width; x++)
+        {
             pixels[static_cast<size_t>(y) * width + x] = patternPixel(x, y);
+        }
+    }
     return pixels;
 }
 
@@ -93,7 +103,9 @@ std::vector<uint8_t> writeGreyFile(MemoryTiff &mem, uint32_t width,
     TIFF *tif = mem.open("w", cap.options());
     EXPECT_NE(tif, nullptr);
     if (tif == nullptr)
+    {
         return {};
+    }
     EXPECT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
     EXPECT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length), 1);
     EXPECT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
@@ -131,7 +143,9 @@ void expectImageReadsBack(TIFF *tif, uint32_t width, uint32_t length,
     uint32_t rps = 0;
     ASSERT_EQ(TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rps), 1);
     if (rps == 0 || rps > length)
+    {
         rps = length;
+    }
     const uint32_t nstrips = TIFFNumberOfStrips(tif);
     ASSERT_EQ(nstrips, howMany(length, rps));
     std::vector<uint8_t> out(pixels.size(), 0xEE);
@@ -155,12 +169,14 @@ std::vector<uint8_t> packLong(RawTiff::ByteOrder order,
     std::vector<uint8_t> out;
     out.reserve(values.size() * 4);
     for (uint32_t v : values)
+    {
         for (int b = 0; b < 4; b++)
         {
             const int shift =
                 order == RawTiff::ByteOrder::little ? 8 * b : 8 * (3 - b);
             out.push_back(static_cast<uint8_t>(v >> shift));
         }
+    }
     return out;
 }
 
@@ -170,12 +186,14 @@ std::vector<uint8_t> packLong8(RawTiff::ByteOrder order,
     std::vector<uint8_t> out;
     out.reserve(values.size() * 8);
     for (uint64_t v : values)
+    {
         for (int b = 0; b < 8; b++)
         {
             const int shift =
                 order == RawTiff::ByteOrder::little ? 8 * b : 8 * (7 - b);
             out.push_back(static_cast<uint8_t>(v >> shift));
         }
+    }
     return out;
 }
 
@@ -248,7 +266,9 @@ TEST(ByteCountEstimation, MissingByteCountsMultiStripFailsOpen)
     TIFF *tif = mem.open("r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(hasDiag(cap.errors(), "MissingRequired", {"StripByteCounts"}))
         << joined(cap.errors());
 }
@@ -260,7 +280,9 @@ TEST(ByteCountEstimation, MissingByteCountsPackBitsEstimated)
      * exactly the data block.  The decode succeeds because PackBits
      * stops once the strip's output is full. */
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "PackBits codec not configured";
+    }
 
     constexpr uint32_t kWidth = 8;
     constexpr uint32_t kLength = 2;
@@ -298,7 +320,9 @@ TEST(ByteCountEstimation, MissingByteCountsPackBitsEstimated)
     ASSERT_EQ(TIFFReadEncodedStrip(tif, 0, out, sizeof(out)),
               static_cast<tmsize_t>(sizeof(out)));
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0xAA);
+    }
     EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
     TIFFClose(tif);
 }
@@ -464,7 +488,9 @@ TEST(StripChopping, CompressedStripIsNotChopped)
     /* Chopping requires uncompressed data: a PackBits strip of the same
      * size stays a single strip even with chopping requested. */
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "PackBits codec not configured";
+    }
 
     MemoryTiff mem;
     const std::vector<uint8_t> pixels = writeGreyFile(
@@ -541,7 +567,9 @@ Chopped expectedRechop(uint64_t firstOffset, uint64_t span, uint32_t length,
     for (uint32_t i = 0; i < howMany(length, rowsPerStrip); i++)
     {
         if (stripBytes > remaining)
+        {
             stripBytes = remaining;
+        }
         c.counts.push_back(stripBytes);
         c.offsets.push_back(stripBytes != 0 ? offset : 0);
         offset += stripBytes;
@@ -584,7 +612,9 @@ TEST(BigTiffChopping, HugeContiguousStripsAreRechopped)
     ASSERT_NO_FATAL_FAILURE(expectStrileLayout(tif, expected));
     /* Every virtual strip is now manageable by 32-bit-size code. */
     for (uint64_t count : expected.counts)
+    {
         EXPECT_LE(count, uint64_t{0x7FFFFFFF});
+    }
     EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
     EXPECT_TRUE(cap.warnings().empty()) << joined(cap.warnings());
     TIFFClose(tif);
@@ -791,7 +821,9 @@ uint64_t buildManyStripFile(MemoryTiff &mem, RawTiff::ByteOrder order,
     RawTiff raw(order, variant);
     std::vector<uint8_t> data(size_t{kManyWidth} * kManyStrips);
     for (size_t i = 0; i < data.size(); i++)
+    {
         data[i] = static_cast<uint8_t>(i * 3 + 1);
+    }
     const uint64_t base = raw.addData(data.data(), data.size());
 
     RawTiff::Entry offsetsEntry;
@@ -953,13 +985,21 @@ TEST(StrileLoading, DeferredLoadReadFaultsSurfaceErrors)
          * When only one of the two arrays loaded, the loaded one's real
          * value is returned alongside pbErr = 1. */
         if (offErr == 0)
+        {
             EXPECT_EQ(off, refOffsets[0]);
+        }
         else
+        {
             EXPECT_TRUE(off == 0 || off == refOffsets[0]) << off;
+        }
         if (cntErr == 0)
+        {
             EXPECT_EQ(cnt, refCounts[0]);
+        }
         else
+        {
             EXPECT_TRUE(cnt == 0 || cnt == refCounts[0]) << cnt;
+        }
         if (offErr != 0 || cntErr != 0)
         {
             EXPECT_FALSE(cap.errors().empty());

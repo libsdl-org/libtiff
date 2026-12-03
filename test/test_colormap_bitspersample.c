@@ -108,7 +108,9 @@ static int test_colormap_is_cancelled(void)
         return 1;
     }
     if (write_basic_tags(tif, SMALL_BPS, PHOTOMETRIC_PALETTE))
+    {
         goto failure;
+    }
     if (!TIFFSetField(tif, TIFFTAG_COLORMAP, small_map, small_map, small_map))
     {
         fprintf(stderr, "Can't set a ColorMap for BitsPerSample=%d.\n",
@@ -161,7 +163,9 @@ static int test_transferfunction_is_cancelled(void)
         return 1;
     }
     if (write_basic_tags(tif, SMALL_BPS, PHOTOMETRIC_MINISBLACK))
+    {
         goto failure;
+    }
     if (!TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, curve))
     {
         fprintf(stderr, "Can't set a TransferFunction for BitsPerSample=%d.\n",
@@ -210,7 +214,9 @@ static int test_incomplete_colormap_is_refused(void)
         return 1;
     }
     if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_PALETTE))
+    {
         goto failure;
+    }
     /* Suppress the expected error message about the missing plane. */
     errHandler = TIFFSetErrorHandler(NULL);
     ret = TIFFSetField(tif, TIFFTAG_COLORMAP, final_map[0], final_map[1],
@@ -254,7 +260,9 @@ static int test_colormap_survives_narrowing(void)
         return 1;
     }
     if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_PALETTE))
+    {
         goto failure;
+    }
     if (!TIFFSetField(tif, TIFFTAG_COLORMAP, final_map[0], final_map[1],
                       final_map[2]))
     {
@@ -316,7 +324,9 @@ static int test_colormap_restored_by_widening(void)
         return 1;
     }
     if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_PALETTE))
+    {
         goto failure;
+    }
     if (!TIFFSetField(tif, TIFFTAG_COLORMAP, final_map[0], final_map[1],
                       final_map[2]))
     {
@@ -416,26 +426,42 @@ static int read_first_ifd_tag_count(const char *path, uint16_t tag,
 
     fp = fopen(path, "rb");
     if (fp == NULL)
+    {
         return 1;
+    }
     if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+    {
         goto done;
+    }
     if (hdr[0] == 'I' && hdr[1] == 'I')
+    {
         big_endian = 0;
+    }
     else if (hdr[0] == 'M' && hdr[1] == 'M')
+    {
         big_endian = 1;
+    }
     else
+    {
         goto done;
+    }
     if (get16(big_endian, hdr + 2) != 42) /* classic TIFF only */
+    {
         goto done;
+    }
     offset = get32(big_endian, hdr + 4);
     if (fseek(fp, (long)offset, SEEK_SET) != 0 ||
         fread(buf, 1, sizeof(buf), fp) != sizeof(buf))
+    {
         goto done;
+    }
     nentries = get16(big_endian, buf);
     for (n = 0; n < nentries; n++)
     {
         if (fread(entry, 1, sizeof(entry), fp) != sizeof(entry))
+        {
             goto done;
+        }
         if (get16(big_endian, entry) == tag)
         {
             *countp = get32(big_endian, entry + 4);
@@ -469,7 +495,9 @@ static int test_narrowed_colormap_on_disk(void)
         return 1;
     }
     if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_PALETTE))
+    {
         goto failure;
+    }
     if (!TIFFSetField(tif, TIFFTAG_COLORMAP, final_map[0], final_map[1],
                       final_map[2]))
     {
@@ -570,7 +598,9 @@ static int test_incomplete_transferfunction_is_refused(void)
         return 1;
     }
     if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_RGB))
+    {
         goto failure;
+    }
     if (!TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3))
     {
         fprintf(stderr, "Can't set SamplesPerPixel.\n");
@@ -628,7 +658,9 @@ static int test_colormap_roundtrip(void)
         return 1;
     }
     if (write_basic_tags(tif, FINAL_BPS, PHOTOMETRIC_PALETTE))
+    {
         goto failure;
+    }
     if (!TIFFSetField(tif, TIFFTAG_COLORMAP, final_map[0], final_map[1],
                       final_map[2]))
     {
@@ -715,7 +747,9 @@ int main(void)
     failed |= test_colormap_roundtrip();
 
     if (failed)
+    {
         return 1;
+    }
 
     fprintf(stderr, "-------- Test finished OK ----------\n");
     return 0;

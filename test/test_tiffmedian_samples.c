@@ -70,7 +70,9 @@ static int write_input(const char *path, unsigned int bps, unsigned int spp)
     uint16_t extra = EXTRASAMPLE_UNASSALPHA;
 
     if (tif == NULL)
+    {
         return 0;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, SIZE);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, SIZE);
     TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
@@ -79,7 +81,9 @@ static int write_input(const char *path, unsigned int bps, unsigned int spp)
     TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, SIZE);
     if (spp > 3)
+    {
         TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, &extra);
+    }
     row = (unsigned char *)calloc((size_t)SIZE * spp, bytes);
     if (row == NULL)
     {
@@ -97,7 +101,9 @@ static int write_input(const char *path, unsigned int bps, unsigned int spp)
                 unsigned char *p = row + ((size_t)x * spp + s) * bytes;
                 p[0] = v;
                 if (bytes == 2)
+                {
                     p[1] = v;
+                }
             }
         }
         if (TIFFWriteScanline(tif, row, y, 0) < 0)
@@ -192,12 +198,16 @@ static int run_tiffmedian(const char *opt, const char *in, const char *out)
              out);
     status = system(cmd);
     if (status == -1)
+    {
         return -1;
+    }
 #ifdef _WIN32
     return status;
 #else
     if (!WIFEXITED(status))
+    {
         return -1;
+    }
     return WEXITSTATUS(status);
 #endif
 }
@@ -220,9 +230,13 @@ static void expect_converted(const char *label, unsigned int spp,
         test_failed++;
     }
     else if (!check_output(out, label, opt[0] == '-' ? 1 : SIZE))
+    {
         test_failed++;
+    }
     else
+    {
         printf("PASS: %s\n", label);
+    }
     remove(in);
     remove(out);
 }
@@ -240,7 +254,9 @@ int main(void)
     /* 16-bit input must be refused, not silently mis-converted */
     remove(out);
     if (!write_input(in, 16, 3))
+    {
         test_failed++;
+    }
     else
     {
         int status = run_tiffmedian("", in, out);
@@ -253,7 +269,9 @@ int main(void)
             test_failed++;
         }
         else
+        {
             printf("PASS: 16-bit RGB refused\n");
+        }
     }
     remove(in);
     remove(out);

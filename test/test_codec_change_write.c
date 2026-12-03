@@ -111,9 +111,13 @@ static int file_has_tag(uint32_t tag)
     FILE *f = fopen(filename, "rb");
 
     if (f == NULL)
+    {
         return -1;
+    }
     if (fread(buf, 1, 8, f) != 8)
+    {
         found = -1;
+    }
     big = buf[0] == 'M';
     if (found == 0 && fseek(f, (long)get32(buf + 4, big), SEEK_SET) == 0 &&
         fread(buf, 1, 2, f) == 2)
@@ -127,11 +131,15 @@ static int file_has_tag(uint32_t tag)
                 break;
             }
             if (get16(buf, big) == tag)
+            {
                 found = 1;
+            }
         }
     }
     else
+    {
         found = -1;
+    }
     fclose(f);
     return found;
 }
@@ -179,13 +187,19 @@ int main(void)
      * JPEGTables tag looks set once a predictor is set. */
     ret = write_file(COMPRESSION_JPEG, 0, COMPRESSION_LZW, 1);
     if (ret == 0)
+    {
         ret = check_file(COMPRESSION_LZW, PREDICTOR_HORIZONTAL,
                          TIFFTAG_JPEGTABLES);
+    }
     /* The other way round: a stale Predictor tag with JPEG. */
     if (ret == 0)
+    {
         ret = write_file(COMPRESSION_LZW, 1, COMPRESSION_JPEG, 0);
+    }
     if (ret == 0)
+    {
         ret = check_file(COMPRESSION_JPEG, 0, TIFFTAG_PREDICTOR);
+    }
     unlink(filename);
     return ret;
 }

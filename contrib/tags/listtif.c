@@ -13,11 +13,15 @@ void main(int argc, char *argv[])
     TIFF *tif = NULL; /* TIFF-level descriptor */
 
     if (argc > 1)
+    {
         fname = argv[1];
+    }
 
     tif = XTIFFOpen(fname, "r");
     if (!tif)
+    {
         goto failure;
+    }
 
     /* We want the double array listed */
     flags = TIFFPRINT_MYMULTIDOUBLES;
@@ -29,6 +33,8 @@ void main(int argc, char *argv[])
 failure:
     printf("failure in listtif\n");
     if (tif)
+    {
         XTIFFClose(tif);
+    }
     exit(-1);
 }

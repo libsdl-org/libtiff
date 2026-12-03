@@ -53,7 +53,9 @@ static int write_file(void)
     int ok;
 
     if (!tif)
+    {
         return 0;
+    }
     ok = TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, WIDTH) &&
          TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2) &&
          TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8) &&
@@ -80,20 +82,30 @@ static int truncate_second_strip(void)
     int swapped, ok = 0;
 
     if (!tif)
+    {
         return 0;
+    }
     diroff = TIFFCurrentDirOffset(tif);
     swapped = TIFFIsByteSwapped(tif);
     TIFFClose(tif);
     if (swapped)
+    {
         TIFFSwabLong(&value);
+    }
 
     fp = fopen(filename, "r+b");
     if (!fp)
+    {
         return 0;
+    }
     if (fseek(fp, (long)diroff, SEEK_SET) != 0 || fread(&count, 2, 1, fp) != 1)
+    {
         goto done;
+    }
     if (swapped)
+    {
         TIFFSwabShort(&count);
+    }
     for (i = 0; i < count; i++)
     {
         uint16_t entry[2];
@@ -101,18 +113,24 @@ static int truncate_second_strip(void)
 
         if (fread(entry, 2, 2, fp) != 2 || fseek(fp, 4, SEEK_CUR) != 0 ||
             fread(&offset, 4, 1, fp) != 1)
+        {
             goto done;
+        }
         if (swapped)
         {
             TIFFSwabArrayOfShort(entry, 2);
             TIFFSwabLong(&offset);
         }
         if (entry[0] != TIFFTAG_STRIPBYTECOUNTS)
+        {
             continue;
+        }
         if (entry[1] == TIFF_LONG &&
             fseek(fp, (long)offset + 4, SEEK_SET) == 0 &&
             fwrite(&value, 4, 1, fp) == 1)
+        {
             ok = 1;
+        }
         break;
     }
 done:
@@ -147,12 +165,18 @@ static int test(int truncated)
 
     tif = TIFFOpen(filename, "r+");
     if (!tif)
+    {
         return 0;
+    }
     ok = TIFFWriteScanline(tif, new_row0, 0, 0) == 1;
     if (ok && truncated)
+    {
         ok = TIFFReadScanline(tif, buf, 1, 0) == -1;
+    }
     else if (ok)
+    {
         ok = check_row(tif, 1, row1);
+    }
     TIFFClose(tif);
     if (!ok)
     {
@@ -162,7 +186,9 @@ static int test(int truncated)
 
     tif = TIFFOpen(filename, "r");
     if (!tif)
+    {
         return 0;
+    }
     ok = check_row(tif, 0, new_row0);
     TIFFClose(tif);
     return ok;
@@ -189,9 +215,13 @@ int main(void)
     }
 
     if (!test(1))
+    {
         return 1;
+    }
     if (!test(0))
+    {
         return 1;
+    }
     remove(filename);
     return 0;
 }

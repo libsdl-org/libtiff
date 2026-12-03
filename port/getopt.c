@@ -79,20 +79,28 @@ int getopt(int argc, char *const argv[], const char *optstring)
                if the program (eg su) is looking for it. */
             place = EMSG;
             if (strchr(optstring, '-') == NULL)
+            {
                 return -1;
+            }
             optopt = '-';
         }
     }
     else
+    {
         optopt = *place++;
+    }
 
     /* See if option letter is one the caller wanted... */
     if (optopt == ':' || (oli = strchr(optstring, optopt)) == NULL)
     {
         if (*place == 0)
+        {
             ++optind;
+        }
         if (opterr && *optstring != ':')
+        {
             (void)fprintf(stderr, "unknown option -- %c\n", optopt);
+        }
         return (BADCH);
     }
 
@@ -102,25 +110,35 @@ int getopt(int argc, char *const argv[], const char *optstring)
         /* don't need argument */
         optarg = NULL;
         if (*place == 0)
+        {
             ++optind;
+        }
     }
     else
     {
         /* Option-argument is either the rest of this argument or the
            entire next argument. */
         if (*place)
+        {
             optarg = (char *)place;
+        }
         else if (argc > ++optind)
+        {
             optarg = argv[optind];
+        }
         else
         {
             /* option-argument absent */
             place = EMSG;
             if (*optstring == ':')
+            {
                 return (BADARG);
+            }
             if (opterr)
+            {
                 (void)fprintf(stderr, "option requires an argument -- %c\n",
                               optopt);
+            }
             return (BADCH);
         }
         place = EMSG;

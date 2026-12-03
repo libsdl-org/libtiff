@@ -253,7 +253,9 @@ static int is_requested_directory(TIFF *tif, int requested_dir_number,
 
     /* Check for reading errors */
     if (ptr != NULL)
+    {
         auxStr = strchr(ptr, ' ');
+    }
 
     if (ptr == NULL || auxStr == NULL || strncmp(auxStr, " th.", 4))
     {
@@ -847,7 +849,9 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
             /* SUBFILETYPE tag is not mandatory for SubIFD writing, but a
              * good idea to indicate thumbnails */
             if (!TIFFSetField(tif, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE))
+            {
                 goto failure;
+            }
         }
 
         expected_original_dirnumber = blnWriteSubIFD ? 0 : iIFD - 1;
@@ -869,7 +873,9 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
              */
             if (!TIFFSetField(tif, TIFFTAG_SUBIFD, number_of_sub_IFDs,
                               sub_IFDs_offsets))
+            {
                 goto failure;
+            }
         }
 
         if (!TIFFWriteDirectory(tif))
@@ -881,7 +887,9 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
         CHECKCURDIRNUM_M(tif, (tdir_t)expected_original_dirnumber, __LINE__);
 
         if (iSubIFD >= number_of_sub_IFDs)
+        {
             blnWriteSubIFD = 0;
+        }
     }
     TIFFClose(tif);
 
@@ -923,7 +931,9 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
             {
                 /* Read first SubIFD directory */
                 if (!TIFFSetSubDirectory(tif, sub_IFDs_offsets[i]))
+                {
                     goto failure;
+                }
                 if (!is_requested_directory(tif, 200 + i, filename))
                 {
                     goto failure;
@@ -950,7 +960,9 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
                 while (TIFFReadDirectory(tif))
                 {
                     if (!is_requested_directory(tif, 201 + i + n++, filename))
+                    {
                         goto failure;
+                    }
                     /* Fails in 4.6.0 when SubIFD chaining is enabled. */
                     CHECKCURDIRNUM_M(tif, subdirnum, __LINE__);
                     subdirnum++;
@@ -962,7 +974,9 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
             for (i = number_of_sub_IFDs - 1; i >= 0; i--)
             {
                 if (!TIFFSetSubDirectory(tif, sub_IFDs_offsets[i]))
+                {
                     goto failure;
+                }
                 if (!is_requested_directory(tif, 200 + i, filename))
                 {
                     goto failure;
@@ -974,7 +988,9 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
                 while (TIFFReadDirectory(tif))
                 {
                     if (!is_requested_directory(tif, 201 + i + n++, filename))
+                    {
                         goto failure;
+                    }
                     /* Fails in 4.6.0 when SubIFD chaining is enabled. */
                     CHECKCURDIRNUM_M(tif, subdirnum, __LINE__);
                     subdirnum++;
@@ -982,22 +998,30 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
             }
             /* Go back to main-IFD chain and re-read that main-IFD directory */
             if (!TIFFSetDirectory(tif, (tdir_t)currentDirNumber))
+            {
                 goto failure;
+            }
         }
         /* Read next main-IFD directory (subfile) */
         blnRead = TIFFReadDirectory(tif);
         currentDirNumber = TIFFCurrentDirectory(tif);
         if (blnRead)
+        {
             CHECKCURDIRNUM_M(tif, (tdir_t)expected_original_dirnumber,
                              __LINE__);
+        }
         if (blnRead && !is_requested_directory(
                            tif, expected_original_dirnumber++, filename))
+        {
             goto failure;
+        }
     } while (blnRead);
 
     /*--- Now test arbitrary directory loading with SubIFDs ---*/
     if (!TIFFSetSubDirectory(tif, sub_IFDs_offsets[1]))
+    {
         goto failure;
+    }
     if (!is_requested_directory(tif, 201, filename))
     {
         goto failure;
@@ -1020,7 +1044,9 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
     number_of_sub_IFDs = 1;
     if (!TIFFSetField(tif, TIFFTAG_SUBIFD, number_of_sub_IFDs,
                       sub_IFDs_offsets))
+    {
         goto failure;
+    }
     TIFFWriteDirectory_M(tif, filename, __LINE__);
     /* Fails in 4.6.0 */
     CHECKCURDIRNUM_M(tif, expected_curdir, __LINE__);
@@ -1034,7 +1060,9 @@ static int test_SubIFD_directrory_handling(unsigned int openMode)
     /* SUBFILETYPE tag is not mandatory for SubIFD writing, but a
      * good idea to indicate thumbnails */
     if (!TIFFSetField(tif, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE))
+    {
         goto failure;
+    }
 
     /* Checkpoint SubIFD test */
     TIFFCheckpointDirectory_M(tif, expected_curdir, filename, __LINE__);
@@ -1120,7 +1148,9 @@ static int test_SetSubDirectory_failure(unsigned int openMode)
     /* prepare to write next directory as SubIFD */
     if (!TIFFSetField(tif, TIFFTAG_SUBIFD, number_of_sub_IFDs,
                       sub_IFDs_offsets))
+    {
         goto failure;
+    }
     if (!TIFFWriteDirectory(tif))
     {
         fprintf(stderr, "Can't write directory to %s\n", filename);
@@ -1139,7 +1169,9 @@ static int test_SetSubDirectory_failure(unsigned int openMode)
     /* SUBFILETYPE tag is not mandatory for SubIFD writing, but a
      * good idea to indicate thumbnails */
     if (!TIFFSetField(tif, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE))
+    {
         goto failure;
+    }
 
     if (!TIFFWriteDirectory(tif))
     {
@@ -1199,7 +1231,9 @@ static int test_SetSubDirectory_failure(unsigned int openMode)
         }
         /* Go back to main-IFD chain and re-read that main-IFD directory */
         if (!TIFFSetDirectory(tif, 0))
+        {
             goto failure;
+        }
         CHECKCURDIRNUM_M(tif, 0, __LINE__);
     }
 
@@ -2015,11 +2049,15 @@ static int test_current_dirnum_incrementing(int testcase, unsigned int openMode)
         uint16_t cnt = 0;
         uint64_t rr = TIFFReadFile_M(tif, &cnt, 2);
         if (TIFFIsByteSwapped(tif))
+        {
             TIFFSwabShort(&cnt);
+        }
         ss = TIFFSeekFile_M(tif, offsetBase[2] + (uint64_t)cnt * 12 + 2, 0);
         uint32_t wt = (uint32_t)ss;
         if (TIFFIsByteSwapped(tif))
+        {
             TIFFSwabLong(&wt);
+        }
         rr = TIFFWriteFile_M(tif, &wt, 4);
         (void)rr;
 
@@ -2063,7 +2101,9 @@ static int test_current_dirnum_incrementing(int testcase, unsigned int openMode)
         wt = (uint32_t)(offsetBase[1] + 8);
         // wt = (uint32_t)(ss + 400);
         if (TIFFIsByteSwapped(tif))
+        {
             TIFFSwabLong(&wt);
+        }
         rr = TIFFWriteFile_M(tif, &wt, 4);
 
         fprintf(stderr, "----- Expect error messages about 'Error fetching "

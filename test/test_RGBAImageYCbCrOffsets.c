@@ -42,7 +42,9 @@ static int write_image(const char *name, int tiled, uint16_t hsub,
 
     tif = TIFFOpen(name, "w");
     if (tif == NULL)
+    {
         return 0;
+    }
 
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, WIDTH);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, HEIGHT);
@@ -69,14 +71,20 @@ static int write_image(const char *name, int tiled, uint16_t hsub,
         return 0;
     }
     for (i = 0; i < size; i++)
+    {
         buf[i] = (unsigned char)(i * 7 + 3);
+    }
 
     if (tiled)
+    {
         ok =
             TIFFWriteEncodedTile(tif, 0, buf, (tmsize_t)size) == (tmsize_t)size;
+    }
     else
+    {
         ok = TIFFWriteEncodedStrip(tif, 0, buf, (tmsize_t)size) ==
              (tmsize_t)size;
+    }
 
     free(buf);
     TIFFClose(tif);
@@ -95,7 +103,9 @@ static int check_image(const char *name, uint16_t hsub)
 
     tif = TIFFOpen(name, "r");
     if (tif == NULL)
+    {
         return 0;
+    }
 
     if (!TIFFRGBAImageBegin(&img, tif, 1, emsg))
     {

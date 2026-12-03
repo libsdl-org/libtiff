@@ -103,9 +103,13 @@ static const TIFFField *GetField(TIFF *tiff, const char *tagname)
     const TIFFField *fip;
 
     if (atoi(tagname) > 0)
+    {
         fip = TIFFFieldWithTag(tiff, (ttag_t)atoi(tagname));
+    }
     else
+    {
         fip = TIFFFieldWithName(tiff, tagname);
+    }
 
     if (!fip)
     {
@@ -139,11 +143,15 @@ int main(int argc, char *argv[])
     int arg_index;
 
     if (argc < 2)
+    {
         usage(EXIT_FAILURE);
+    }
 
     tiff = TIFFOpen(argv[argc - 1], "r+");
     if (tiff == NULL)
+    {
         return EXIT_FAILURE;
+    }
 
     for (arg_index = 1; arg_index < argc - 1; arg_index++)
     {
@@ -179,7 +187,9 @@ int main(int argc, char *argv[])
             tagname = argv[arg_index];
             fip = GetField(tiff, tagname);
             if (!fip)
+            {
                 return EXIT_FAILURE;
+            }
 
             if (TIFFUnsetField(tiff, TIFFFieldTag(fip)) != 1)
             {
@@ -197,7 +207,9 @@ int main(int argc, char *argv[])
             fip = GetField(tiff, tagname);
 
             if (!fip)
+            {
                 return 3;
+            }
 
             arg_index++;
             if (TIFFFieldDataType(fip) == TIFF_ASCII)
@@ -209,15 +221,19 @@ int main(int argc, char *argv[])
                     if (len > UINT16_MAX ||
                         TIFFSetField(tiff, TIFFFieldTag(fip), (uint16_t)len,
                                      argv[arg_index]) != 1)
+                    {
                         fprintf(stderr, "Failed to set %s=%s\n",
                                 TIFFFieldName(fip), argv[arg_index]);
+                    }
                 }
                 else
                 {
                     if (TIFFSetField(tiff, TIFFFieldTag(fip),
                                      argv[arg_index]) != 1)
+                    {
                         fprintf(stderr, "Failed to set %s=%s\n",
                                 TIFFFieldName(fip), argv[arg_index]);
+                    }
                 }
             }
             else if (TIFFFieldWriteCount(fip) > 0 ||
@@ -227,9 +243,13 @@ int main(int argc, char *argv[])
                 short wc;
 
                 if (TIFFFieldWriteCount(fip) == TIFF_VARIABLE)
+                {
                     wc = (short)atoi(argv[arg_index++]);
+                }
                 else
+                {
                     wc = (short)TIFFFieldWriteCount(fip);
+                }
 
                 if (argc - arg_index < wc)
                 {
@@ -309,57 +329,77 @@ int main(int argc, char *argv[])
                     {
                         case TIFF_BYTE:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((uint8_t *)array)[i] =
                                     (uint8_t)atoi(argv[arg_index + i]);
+                            }
                             break;
                         case TIFF_SHORT:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((uint16_t *)array)[i] =
                                     (uint16_t)atoi(argv[arg_index + i]);
+                            }
                             break;
                         case TIFF_SBYTE:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((int8_t *)array)[i] =
                                     (int8_t)atoi(argv[arg_index + i]);
+                            }
                             break;
                         case TIFF_SSHORT:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((int16_t *)array)[i] =
                                     (int16_t)atoi(argv[arg_index + i]);
+                            }
                             break;
                         case TIFF_LONG:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((uint32_t *)array)[i] =
                                     (uint32_t)atol(argv[arg_index + i]);
+                            }
                             break;
                         case TIFF_SLONG:
                         case TIFF_IFD:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((int32_t *)array)[i] =
                                     (int32_t)atol(argv[arg_index + i]);
+                            }
                             break;
                         case TIFF_LONG8:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((uint64_t *)array)[i] = (uint64_t)strtoll(
                                     argv[arg_index + i], (char **)NULL, 10);
+                            }
                             break;
                         case TIFF_SLONG8:
                         case TIFF_IFD8:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((int64_t *)array)[i] = strtoll(
                                     argv[arg_index + i], (char **)NULL, 10);
+                            }
                             break;
                         case TIFF_DOUBLE:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((double *)array)[i] =
                                     atof(argv[arg_index + i]);
+                            }
                             break;
                         case TIFF_RATIONAL:
                         case TIFF_SRATIONAL:
                         case TIFF_FLOAT:
                             for (i = 0; i < wc; i++)
+                            {
                                 ((float *)array)[i] =
                                     (float)atof(argv[arg_index + i]);
+                            }
                             break;
                         case TIFF_NOTYPE:
                         case TIFF_ASCII:
@@ -440,7 +480,9 @@ int main(int argc, char *argv[])
                 }
 
                 if (ret != 1)
+                {
                     fprintf(stderr, "Failed to set %s\n", TIFFFieldName(fip));
+                }
                 arg_index += wc;
             }
         }
@@ -457,7 +499,9 @@ int main(int argc, char *argv[])
             fip = GetField(tiff, argv[arg_index]);
 
             if (!fip)
+            {
                 return EXIT_FAILURE;
+            }
 
             if (TIFFFieldDataType(fip) != TIFF_ASCII)
             {
@@ -530,7 +574,9 @@ int main(int argc, char *argv[])
         {
             arg_index++;
             if (!TIFFToolsParseMemoryLimitMiB(argv[arg_index], &maxMalloc))
+            {
                 usage(EXIT_FAILURE);
+            }
         }
         else if (strcmp(argv[arg_index], "-h") == 0 ||
                  strcmp(argv[arg_index], "--help") == 0)

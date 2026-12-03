@@ -86,7 +86,9 @@ static int make_file(const char *path, int tiled, const char *mode)
     int ok;
 
     if (!tif)
+    {
         return 0;
+    }
     set_common(tif);
     if (tiled)
     {
@@ -113,7 +115,9 @@ static int guard_intact(const unsigned char *buf, size_t size)
     for (i = 0; i < GUARD; i++)
     {
         if (buf[size + i] != GUARD_BYTE)
+        {
             return 0;
+        }
     }
     return 1;
 }
@@ -126,7 +130,9 @@ static int is_pattern(const unsigned char *buf, size_t n)
     for (i = 0; i < n; i++)
     {
         if (buf[i] != PATTERN)
+        {
             return 0;
+        }
     }
     return 1;
 }
@@ -136,7 +142,9 @@ static unsigned char *guarded_buffer(size_t size)
     unsigned char *buf = (unsigned char *)malloc(size + GUARD);
 
     if (buf)
+    {
         memset(buf + size, GUARD_BYTE, GUARD);
+    }
     return buf;
 }
 
@@ -176,7 +184,9 @@ static int check_encoded(int tiled)
         }
     }
     if (tif)
+    {
         TIFFClose(tif);
+    }
     free(small);
     free(full);
     return fails;
@@ -218,7 +228,9 @@ static int check_raw(int tiled)
         }
     }
     if (tif)
+    {
         TIFFClose(tif);
+    }
     free(small);
     free(full);
     return fails;
@@ -273,7 +285,9 @@ static int check_user_buffer(void)
         }
     }
     if (tif)
+    {
         TIFFClose(tif);
+    }
     free(in);
     free(small);
     free(full);
@@ -314,7 +328,9 @@ static int check_write_control(void)
     int fails = 0;
 
     if (!tif)
+    {
         return 1;
+    }
     set_common(tif);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, (uint32_t)LENGTH);
     memcpy(pristine, image, DATA_SIZE);

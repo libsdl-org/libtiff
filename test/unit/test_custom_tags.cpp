@@ -92,7 +92,9 @@ void mergingExtender(TIFF *tif)
 {
     ++g_mergingCalls;
     if (g_mergingParent)
+    {
         (*g_mergingParent)(tif);
+    }
     g_mergingResult = TIFFMergeFieldInfo(tif, kExtFields, 1);
 }
 
@@ -103,7 +105,9 @@ void countingExtender(TIFF *tif)
 {
     ++g_countingCalls;
     if (g_countingParent)
+    {
         (*g_countingParent)(tif);
+    }
 }
 
 /*
@@ -118,14 +122,18 @@ class ExtenderGuard
         : prev_(TIFFSetTagExtender(ext)), slot_(parentSlot)
     {
         if (slot_)
+        {
             *slot_ = prev_;
+        }
     }
 
     ~ExtenderGuard()
     {
         TIFFSetTagExtender(prev_);
         if (slot_)
+        {
             *slot_ = nullptr;
+        }
     }
 
     ExtenderGuard(const ExtenderGuard &) = delete;
@@ -695,7 +703,9 @@ int wrappedVSet(TIFF *tif, uint32_t tag, va_list ap)
 {
     g_vsetTags.push_back(tag);
     if (tag == g_rejectTag)
+    {
         return 0;
+    }
     return (*g_origVSet)(tif, tag, ap);
 }
 

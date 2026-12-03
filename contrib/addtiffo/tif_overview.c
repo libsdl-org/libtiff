@@ -71,7 +71,9 @@
 static int TIFFOverviewToSSize(uint64_t value, tmsize_t *out)
 {
     if (value > (uint64_t)TIFF_TMSIZE_T_MAX)
+    {
         return 0;
+    }
     *out = (tmsize_t)value;
     return 1;
 }
@@ -79,9 +81,13 @@ static int TIFFOverviewToSSize(uint64_t value, tmsize_t *out)
 static int TIFFOverviewMulSSize(tmsize_t a, tmsize_t b, tmsize_t *out)
 {
     if (a < 0 || b < 0)
+    {
         return 0;
+    }
     if (b != 0 && a > TIFF_TMSIZE_T_MAX / b)
+    {
         return 0;
+    }
     *out = a * b;
     return 1;
 }
@@ -89,7 +95,9 @@ static int TIFFOverviewMulSSize(tmsize_t a, tmsize_t b, tmsize_t *out)
 static int TIFFOverviewMul64(uint64_t a, uint64_t b, uint64_t *out)
 {
     if (b != 0 && a > UINT64_MAX / b)
+    {
         return 0;
+    }
     *out = a * b;
     return 1;
 }
@@ -97,7 +105,9 @@ static int TIFFOverviewMul64(uint64_t a, uint64_t b, uint64_t *out)
 static int TIFFOverviewAdd64(uint64_t a, uint64_t b, uint64_t *out)
 {
     if (a > UINT64_MAX - b)
+    {
         return 0;
+    }
     *out = a + b;
     return 1;
 }
@@ -105,7 +115,9 @@ static int TIFFOverviewAdd64(uint64_t a, uint64_t b, uint64_t *out)
 static int TIFFOverviewToSize(uint64_t value, size_t *out)
 {
     if (value > (uint64_t)((size_t)-1))
+    {
         return 0;
+    }
     *out = (size_t)value;
     return 1;
 }
@@ -118,15 +130,23 @@ static int TIFFOverviewPackedOffset(uint32_t y, uint32_t x, uint32_t hSub,
     uint64_t term;
 
     if (!TIFFOverviewMul64((uint64_t)(y / vSub), sampleRowSize, &offset))
+    {
         return 0;
+    }
     if (!TIFFOverviewMul64((uint64_t)(y % vSub), hSub, &term) ||
         !TIFFOverviewAdd64(offset, term, &offset))
+    {
         return 0;
+    }
     if (!TIFFOverviewMul64((uint64_t)(x / hSub), sampleBlockSize, &term) ||
         !TIFFOverviewAdd64(offset, term, &offset))
+    {
         return 0;
+    }
     if (!TIFFOverviewAdd64(offset, x % hSub, &offset))
+    {
         return 0;
+    }
     return TIFFOverviewToSize(offset, out);
 }
 
@@ -139,12 +159,18 @@ static int TIFFOverviewSampleOffset(uint32_t y, uint32_t x,
     uint64_t term;
 
     if (!TIFFOverviewMul64(y, sampleRowSize, &offset))
+    {
         return 0;
+    }
     if (!TIFFOverviewMul64(x, sampleBlockSize, &term) ||
         !TIFFOverviewAdd64(offset, term, &offset))
+    {
         return 0;
+    }
     if (!TIFFOverviewAdd64(offset, sampleOffset, &offset))
+    {
         return 0;
+    }
     return TIFFOverviewToSize(offset, out);
 }
 
@@ -156,14 +182,20 @@ static int TIFFOverviewTileOffset(uint32_t srcOff, uint32_t ovrBlockOff,
     uint64_t baseOff;
 
     if (ovrMult == 0)
+    {
         return 0;
+    }
 
     if (!TIFFOverviewMul64(ovrMult, ovrBlockSize, &blockSpan) ||
         !TIFFOverviewMul64(ovrBlockOff, blockSpan, &baseOff))
+    {
         return 0;
+    }
 
     if (baseOff > srcOff)
+    {
         return 0;
+    }
 
     *tileOff = (uint32_t)(((uint64_t)srcOff - baseOff) / ovrMult);
     return 1;
@@ -172,7 +204,9 @@ static int TIFFOverviewTileOffset(uint32_t srcOff, uint32_t ovrBlockOff,
 static int TIFFOverviewAdvanceUInt32(uint32_t *value, uint32_t step)
 {
     if (step == 0 || *value > UINT32_MAX - step)
+    {
         return 0;
+    }
     *value += step;
     return 1;
 }
@@ -181,13 +215,17 @@ static int TIFFOverviewHowMany64(uint64_t value, uint64_t divisor,
                                  uint64_t *out)
 {
     if (divisor == 0)
+    {
         return 0;
+    }
 
     *out = value / divisor;
     if ((value % divisor) != 0)
     {
         if (*out == UINT64_MAX)
+        {
             return 0;
+        }
         (*out)++;
     }
 
@@ -229,9 +267,13 @@ uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
     TIFFSetField(hTIFF, TIFFTAG_IMAGEWIDTH, nXSize);
     TIFFSetField(hTIFF, TIFFTAG_IMAGELENGTH, nYSize);
     if (nSamples == 1)
+    {
         TIFFSetField(hTIFF, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    }
     else
+    {
         TIFFSetField(hTIFF, TIFFTAG_PLANARCONFIG, nPlanarConfig);
+    }
 
     TIFFSetField(hTIFF, TIFFTAG_BITSPERSAMPLE, nBitsPerPixel);
     TIFFSetField(hTIFF, TIFFTAG_SAMPLESPERPIXEL, nSamples);
@@ -245,7 +287,9 @@ uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
         TIFFSetField(hTIFF, TIFFTAG_TILELENGTH, nBlockYSize);
     }
     else
+    {
         TIFFSetField(hTIFF, TIFFTAG_ROWSPERSTRIP, nBlockYSize);
+    }
 
     TIFFSetField(hTIFF, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE);
 
@@ -271,10 +315,14 @@ uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
     /*      Write directory, and return byte offset.                        */
     /* -------------------------------------------------------------------- */
     if (TIFFWriteCheck(hTIFF, bTiled, "TIFFBuildOverviews") == 0)
+    {
         return 0;
+    }
 
     if (!TIFFWriteDirectory(hTIFF))
+    {
         return 0;
+    }
     iNumDir = TIFFNumberOfDirectories(hTIFF);
     if (iNumDir > TIFF_DIR_MAX)
     {
@@ -420,7 +468,9 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
 
     assert(nBitsPerPixel >= 8);
     if (nOMult <= 0 || nPixelBytes <= 0 || nPixelGroupBytes <= 0)
+    {
         return;
+    }
 
     {
         uint64_t nXIterations64;
@@ -431,7 +481,9 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
             !TIFFOverviewHowMany64(nBlockYSize, (uint32_t)nOMult,
                                    &nYIterations64) ||
             nXIterations64 > UINT32_MAX || nYIterations64 > UINT32_MAX)
+        {
             return;
+        }
 
         nXIterations = (uint32_t)nXIterations64;
         nYIterations = (uint32_t)nYIterations64;
@@ -439,7 +491,9 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
 
     nLineOffset64 = (uint64_t)(uint32_t)nPixelGroupBytes * nBlockXSize;
     if (nLineOffset64 > INT_MAX)
+    {
         return;
+    }
     nLineOffset = (int)nLineOffset64;
     /* The destination overview block stores pixels with a stride of
      * nPixelGroupBytes: for PLANARCONFIG_SEPARATE each sample has its own
@@ -451,7 +505,9 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
 
     /* sizeof(double) * nOMult * nOMult */
     if ((size_t)nOMult > ((size_t)-1) / (size_t)nOMult)
+    {
         return;
+    }
     padfSamples_count = (size_t)nOMult * (size_t)nOMult;
     if (padfSamples_count > ((size_t)-1) / sizeof(double))
     {
@@ -480,19 +536,25 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
         uint32_t srcY;
 
         if (srcY64 >= nBlockYSize)
+        {
             break;
+        }
         srcY = (uint32_t)srcY64;
 
         dstY64 = (uint64_t)j + nTYOff;
         if (dstY64 >= nOBlockYSize || nTXOff >= nOBlockXSize)
+        {
             break;
+        }
 
         if (!TIFFOverviewMul64(dstY64, nOBlockXSize, &dstOffset64) ||
             !TIFFOverviewAdd64(dstOffset64, nTXOff, &dstOffset64) ||
             !TIFFOverviewMul64(dstOffset64, (uint64_t)nDstPixelStep,
                                &dstOffset64) ||
             !TIFFOverviewToSize(dstOffset64, &dstOffset))
+        {
             break;
+        }
         pabyDst = pabyOTile + dstOffset;
 
         /* --------------------------------------------------------------------
@@ -512,17 +574,25 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                 uint64_t srcOffset;
 
                 if ((uint64_t)i + nTXOff >= nOBlockXSize)
+                {
                     break;
+                }
                 if (srcX64 >= nBlockXSize)
+                {
                     break;
+                }
                 srcX = (uint32_t)srcX64;
                 pixelOffset = (uint64_t)srcY * nBlockXSize + srcX;
                 if ((uint32_t)nPixelGroupBytes != 0 &&
                     pixelOffset > UINT64_MAX / (uint32_t)nPixelGroupBytes)
+                {
                     break;
+                }
                 srcOffset = pixelOffset * (uint32_t)nPixelGroupBytes;
                 if (srcOffset > (uint64_t)((size_t)-1))
+                {
                     break;
+                }
                 pabySrc = pabySrcTile + (size_t)srcOffset;
 
                 /*
@@ -531,7 +601,9 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                  */
 
                 for (k = 0; k < nPixelBytes; k++)
+                {
                     pabyDst[k] = pabySrc[k];
+                }
 
                 pabyDst += nDstPixelStep;
             }
@@ -556,9 +628,13 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                 uint64_t iSample, nSampleCount;
 
                 if ((uint64_t)i + nTXOff >= nOBlockXSize)
+                {
                     break;
+                }
                 if (srcX64 >= nBlockXSize)
+                {
                     break;
+                }
                 srcX = (uint32_t)srcX64;
 
                 nXSize = MIN((uint32_t)nOMult, nBlockXSize - srcX);
@@ -567,10 +643,14 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                 pixelOffset = (uint64_t)srcY * nBlockXSize + srcX;
                 if ((uint32_t)nPixelGroupBytes != 0 &&
                     pixelOffset > UINT64_MAX / (uint32_t)nPixelGroupBytes)
+                {
                     break;
+                }
                 srcOffset = pixelOffset * (uint32_t)nPixelGroupBytes;
                 if (srcOffset > (uint64_t)((size_t)-1))
+                {
                     break;
+                }
                 pabySrc = pabySrcTile + (size_t)srcOffset;
 
                 TIFF_GetSourceSamples(padfSamples, pabySrc, nPixelBytes,
@@ -624,14 +704,18 @@ static void TIFF_DownSample_Subsampled(
     uint64_t nTmp;
 
     if (nOMult <= 0 || nHorSubsampling <= 0 || nVerSubsampling <= 0)
+    {
         return;
+    }
     nOMultU = (uint32_t)nOMult;
     nHorSubsamplingU = (uint32_t)nHorSubsampling;
     nVerSubsamplingU = (uint32_t)nVerSubsampling;
 
     if (!TIFFOverviewMul64(nHorSubsamplingU, nVerSubsamplingU, &nTmp) ||
         !TIFFOverviewAdd64(nTmp, 2, &nTmp) || nTmp > INT_MAX)
+    {
         return;
+    }
     nSampleBlockSize = (int)nTmp;
     nSampleBlockSizeU = (uint32_t)nSampleBlockSize;
 
@@ -643,7 +727,9 @@ static void TIFF_DownSample_Subsampled(
             !TIFFOverviewMul64(nSourceSamplesPerRow, nSampleBlockSizeU,
                                &nTmp) ||
             nTmp > INT_MAX)
+        {
             return;
+        }
     }
     nSourceSampleRowSize = (int)nTmp;
     nSourceSampleRowSizeU = (uint32_t)nSourceSampleRowSize;
@@ -655,7 +741,9 @@ static void TIFF_DownSample_Subsampled(
                                    &nDestSamplesPerRow) ||
             !TIFFOverviewMul64(nDestSamplesPerRow, nSampleBlockSizeU, &nTmp) ||
             nTmp > INT_MAX)
+        {
             return;
+        }
     }
     nDestSampleRowSize = (int)nTmp;
     nDestSampleRowSizeU = (uint32_t)nDestSampleRowSize;
@@ -669,7 +757,9 @@ static void TIFF_DownSample_Subsampled(
                  nDestY++)
             {
                 if (nDestY >= nOBlockYSize)
+                {
                     break;
+                }
 
                 for (nSourceX = 0, nDestX = nTXOff; nSourceX < nBlockXSize;
                      nDestX++)
@@ -678,7 +768,9 @@ static void TIFF_DownSample_Subsampled(
                     size_t nSrcOffset;
 
                     if (nDestX >= nOBlockXSize)
+                    {
                         break;
+                    }
 
                     if (!TIFFOverviewPackedOffset(
                             nDestY, nDestX, nHorSubsamplingU, nVerSubsamplingU,
@@ -688,16 +780,22 @@ static void TIFF_DownSample_Subsampled(
                             nSourceY, nSourceX, nHorSubsamplingU,
                             nVerSubsamplingU, nSourceSampleRowSizeU,
                             nSampleBlockSizeU, &nSrcOffset))
+                    {
                         return;
+                    }
 
                     pabyOTile[nDstOffset] = pabySrcTile[nSrcOffset];
 
                     if (!TIFFOverviewAdvanceUInt32(&nSourceX, nOMultU))
+                    {
                         break;
+                    }
                 }
 
                 if (!TIFFOverviewAdvanceUInt32(&nSourceY, nOMultU))
+                {
                     break;
+                }
             }
         }
         else
@@ -710,7 +808,9 @@ static void TIFF_DownSample_Subsampled(
                                    &nSampleOffset64) ||
                 nSampleOffset64 >= nSampleBlockSizeU ||
                 nSampleOffset64 > INT_MAX)
+            {
                 return;
+            }
             nSampleOffsetInSampleBlock = (int)nSampleOffset64;
             for (nSourceY = 0, nDestY = (nTYOff / nVerSubsamplingU);
                  nSourceY < (nBlockYSize / nVerSubsamplingU); nDestY++)
@@ -718,9 +818,13 @@ static void TIFF_DownSample_Subsampled(
                 uint64_t nDestYPixel;
 
                 if (!TIFFOverviewMul64(nDestY, nVerSubsamplingU, &nDestYPixel))
+                {
                     return;
+                }
                 if (nDestYPixel >= nOBlockYSize)
+                {
                     break;
+                }
 
                 for (nSourceX = 0, nDestX = (nTXOff / nHorSubsamplingU);
                      nSourceX < (nBlockXSize / nHorSubsamplingU); nDestX++)
@@ -731,9 +835,13 @@ static void TIFF_DownSample_Subsampled(
 
                     if (!TIFFOverviewMul64(nDestX, nHorSubsamplingU,
                                            &nDestXPixel))
+                    {
                         return;
+                    }
                     if (nDestXPixel >= nOBlockXSize)
+                    {
                         break;
+                    }
 
                     if (!TIFFOverviewSampleOffset(
                             nDestY, nDestX, nDestSampleRowSizeU,
@@ -744,16 +852,22 @@ static void TIFF_DownSample_Subsampled(
                             nSourceY, nSourceX, nSourceSampleRowSizeU,
                             nSampleBlockSizeU,
                             (uint32_t)nSampleOffsetInSampleBlock, &nSrcOffset))
+                    {
                         return;
+                    }
 
                     pabyOTile[nDstOffset] = pabySrcTile[nSrcOffset];
 
                     if (!TIFFOverviewAdvanceUInt32(&nSourceX, nOMultU))
+                    {
                         break;
+                    }
                 }
 
                 if (!TIFFOverviewAdvanceUInt32(&nSourceY, nOMultU))
+                {
                     break;
+                }
             }
         }
     }
@@ -766,7 +880,9 @@ static void TIFF_DownSample_Subsampled(
                  nDestY++)
             {
                 if (nDestY >= nOBlockYSize)
+                {
                     break;
+                }
 
                 for (nSourceX = 0, nDestX = nTXOff; nSourceX < nBlockXSize;
                      nDestX++)
@@ -775,18 +891,28 @@ static void TIFF_DownSample_Subsampled(
                     size_t nDstOffset;
 
                     if (nDestX >= nOBlockXSize)
+                    {
                         break;
+                    }
 
                     nSectionEnd64 = (uint64_t)nSourceX + nOMultU;
                     if (nSectionEnd64 > nBlockXSize)
+                    {
                         nSourceXSecEnd = nBlockXSize;
+                    }
                     else
+                    {
                         nSourceXSecEnd = (uint32_t)nSectionEnd64;
+                    }
                     nSectionEnd64 = (uint64_t)nSourceY + nOMultU;
                     if (nSectionEnd64 > nBlockYSize)
+                    {
                         nSourceYSecEnd = nBlockYSize;
+                    }
                     else
+                    {
                         nSourceYSecEnd = (uint32_t)nSectionEnd64;
+                    }
                     nCummulator = 0;
                     for (nSourceYSec = nSourceY; nSourceYSec < nSourceYSecEnd;
                          nSourceYSec++)
@@ -801,7 +927,9 @@ static void TIFF_DownSample_Subsampled(
                                     nSampleBlockSizeU, &nSrcOffset) ||
                                 nCummulator >
                                     UINT64_MAX - pabySrcTile[nSrcOffset])
+                            {
                                 return;
+                            }
                             nCummulator += pabySrcTile[nSrcOffset];
                         }
                     }
@@ -813,18 +941,24 @@ static void TIFF_DownSample_Subsampled(
                             nDestY, nDestX, nHorSubsamplingU, nVerSubsamplingU,
                             nDestSampleRowSizeU, nSampleBlockSizeU,
                             &nDstOffset))
+                    {
                         return;
+                    }
                     pabyOTile[nDstOffset] =
                         (unsigned char)((nCummulator +
                                          (nCummulatorCount >> 1)) /
                                         nCummulatorCount);
 
                     if (!TIFFOverviewAdvanceUInt32(&nSourceX, nOMultU))
+                    {
                         break;
+                    }
                 }
 
                 if (!TIFFOverviewAdvanceUInt32(&nSourceY, nOMultU))
+                {
                     break;
+                }
             }
         }
         else
@@ -837,16 +971,22 @@ static void TIFF_DownSample_Subsampled(
                                    &nSampleOffset64) ||
                 nSampleOffset64 >= nSampleBlockSizeU ||
                 nSampleOffset64 > INT_MAX)
+            {
                 return;
+            }
             nSampleOffsetInSampleBlock = (int)nSampleOffset64;
             for (nSourceY = 0, nDestY = (nTYOff / nVerSubsamplingU);
                  nSourceY < (nBlockYSize / nVerSubsamplingU); nDestY++)
             {
                 uint64_t nDestYPixel;
                 if (!TIFFOverviewMul64(nDestY, nVerSubsamplingU, &nDestYPixel))
+                {
                     return;
+                }
                 if (nDestYPixel >= nOBlockYSize)
+                {
                     break;
+                }
 
                 for (nSourceX = 0, nDestX = (nTXOff / nHorSubsamplingU);
                      nSourceX < (nBlockXSize / nHorSubsamplingU); nDestX++)
@@ -859,20 +999,32 @@ static void TIFF_DownSample_Subsampled(
 
                     if (!TIFFOverviewMul64(nDestX, nHorSubsamplingU,
                                            &nDestXPixel))
+                    {
                         return;
+                    }
                     if (nDestXPixel >= nOBlockXSize)
+                    {
                         break;
+                    }
 
                     nSectionEnd64 = (uint64_t)nSourceX + nOMultU;
                     if (nSectionEnd64 > nSourceXLimit)
+                    {
                         nSourceXSecEnd = nSourceXLimit;
+                    }
                     else
+                    {
                         nSourceXSecEnd = (uint32_t)nSectionEnd64;
+                    }
                     nSectionEnd64 = (uint64_t)nSourceY + nOMultU;
                     if (nSectionEnd64 > nSourceYLimit)
+                    {
                         nSourceYSecEnd = nSourceYLimit;
+                    }
                     else
+                    {
                         nSourceYSecEnd = (uint32_t)nSectionEnd64;
+                    }
                     nCummulator = 0;
                     for (nSourceYSec = nSourceY; nSourceYSec < nSourceYSecEnd;
                          nSourceYSec++)
@@ -888,7 +1040,9 @@ static void TIFF_DownSample_Subsampled(
                                     &nSrcOffset) ||
                                 nCummulator >
                                     UINT64_MAX - pabySrcTile[nSrcOffset])
+                            {
                                 return;
+                            }
                             nCummulator += pabySrcTile[nSrcOffset];
                         }
                     }
@@ -900,18 +1054,24 @@ static void TIFF_DownSample_Subsampled(
                             nDestY, nDestX, nDestSampleRowSizeU,
                             nSampleBlockSizeU,
                             (uint32_t)nSampleOffsetInSampleBlock, &nDstOffset))
+                    {
                         return;
+                    }
                     pabyOTile[nDstOffset] =
                         (unsigned char)((nCummulator +
                                          (nCummulatorCount >> 1)) /
                                         nCummulatorCount);
 
                     if (!TIFFOverviewAdvanceUInt32(&nSourceX, nOMultU))
+                    {
                         break;
+                    }
                 }
 
                 if (!TIFFOverviewAdvanceUInt32(&nSourceY, nOMultU))
+                {
                     break;
+                }
             }
         }
     }
@@ -949,7 +1109,9 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
             {
                 tmsize_t nTileSize = TIFFTileSize(hTIFF);
                 if (nTileSize <= 0)
+                {
                     return;
+                }
                 TIFFReadEncodedTile(hTIFF,
                                     TIFFComputeTile(hTIFF, nSXOff, nSYOff, 0,
                                                     (tsample_t)iSample),
@@ -959,7 +1121,9 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
             {
                 tmsize_t nStripSize = TIFFStripSize(hTIFF);
                 if (nStripSize <= 0)
+                {
                     return;
+                }
 
                 TIFFReadEncodedStrip(
                     hTIFF, TIFFComputeStrip(hTIFF, nSYOff, (tsample_t)iSample),
@@ -984,14 +1148,18 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
              */
             nOMult = (uint32_t)panOvList[iOverview];
             if (nOMult == 0 || nOBlockXSize == 0 || nOBlockYSize == 0)
+            {
                 return;
+            }
             nOXOff = (nSXOff / nOMult) / nOBlockXSize;
             nOYOff = (nSYOff / nOMult) / nOBlockYSize;
             if (!TIFFOverviewTileOffset(nSXOff, nOXOff, nOMult, nOBlockXSize,
                                         &nTXOff) ||
                 !TIFFOverviewTileOffset(nSYOff, nOYOff, nOMult, nOBlockYSize,
                                         &nTYOff))
+            {
                 return;
+            }
 
             if (bSubsampled)
             {
@@ -1049,7 +1217,9 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
                                            (uint64_t)iSample,
                                            &nSampleByteOffset64) ||
                         nSampleByteOffset64 > INT_MAX)
+                    {
                         return;
+                    }
                     nSkewBits = (int)nSkewBits64;
                     nSampleByteOffset = (int)nSampleByteOffset64;
                 }
@@ -1181,7 +1351,9 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
         nBlockXSize = nXSize;
         /* TIFFStripSize() covers at most ImageLength rows. */
         if (nBlockYSize > nYSize)
+        {
             nBlockYSize = nYSize;
+        }
         bTiled = FALSE;
     }
     else
@@ -1263,7 +1435,9 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
     }
     if (!TIFFOverviewMulSSize((tmsize_t)nOverviews, (tmsize_t)sizeof(void *),
                               &nOverviewListSize))
+    {
         goto cleanup;
+    }
     papoRawBIs = (TIFFOvrCache **)_TIFFmalloc(nOverviewListSize);
     if (papoRawBIs == NULL)
     {
@@ -1277,7 +1451,9 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
         toff_t nDirOffset;
 
         if (panOvList[i] <= 0)
+        {
             goto cleanup;
+        }
 
         {
             uint64_t nOXSize64;
@@ -1287,7 +1463,9 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
             if (!TIFFOverviewHowMany64(nXSize, nOverviewFactor, &nOXSize64) ||
                 !TIFFOverviewHowMany64(nYSize, nOverviewFactor, &nOYSize64) ||
                 nOXSize64 > UINT32_MAX || nOYSize64 > UINT32_MAX)
+            {
                 goto cleanup;
+            }
 
             nOXSize = (uint32_t)nOXSize64;
             nOYSize = (uint32_t)nOYSize64;
@@ -1302,7 +1480,9 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
             {
                 uint32_t nAdjust = 16 - (nOBlockXSize % 16);
                 if (nOBlockXSize > UINT32_MAX - nAdjust)
+                {
                     goto cleanup;
+                }
                 nOBlockXSize = nOBlockXSize + 16 - (nOBlockXSize % 16);
             }
 
@@ -1310,12 +1490,16 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
             {
                 uint32_t nAdjust = 16 - (nOBlockYSize % 16);
                 if (nOBlockYSize > UINT32_MAX - nAdjust)
+                {
                     goto cleanup;
+                }
                 nOBlockYSize = nOBlockYSize + 16 - (nOBlockYSize % 16);
             }
         }
         if (nOBlockXSize > INT_MAX || nOBlockYSize > INT_MAX)
+        {
             goto cleanup;
+        }
 
         nDirOffset = TIFF_WriteOverview(
             hTIFF, nOXSize, nOYSize, nBitsPerPixel, nPlanarConfig, nSamples,
@@ -1325,7 +1509,9 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
 
         papoRawBIs[i] = TIFFCreateOvrCache(hTIFF, nDirOffset);
         if (papoRawBIs[i] == NULL)
+        {
             goto cleanup;
+        }
     }
 
     /* -------------------------------------------------------------------- */
@@ -1335,18 +1521,24 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
     {
         tmsize_t nTileSize = TIFFTileSize(hTIFF);
         if (nTileSize <= 0)
+        {
             goto cleanup;
+        }
         pabySrcTile = (unsigned char *)_TIFFmalloc(nTileSize);
     }
     else
     {
         tmsize_t nStripSize = TIFFStripSize(hTIFF);
         if (nStripSize <= 0)
+        {
             goto cleanup;
+        }
         pabySrcTile = (unsigned char *)_TIFFmalloc(nStripSize);
     }
     if (pabySrcTile == NULL)
+    {
         goto cleanup;
+    }
 
     /* -------------------------------------------------------------------- */
     /*      Loop over the source raster, applying data to the               */
@@ -1366,10 +1558,14 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
                 papoRawBIs, nSXOff, nSYOff, pabySrcTile, nBlockXSize,
                 nBlockYSize, nSampleFormat, pszResampleMethod);
             if (nXSize - nSXOff <= nBlockXSize)
+            {
                 break;
+            }
         }
         if (nYSize - nSYOff <= nBlockYSize)
+        {
             break;
+        }
     }
 
 cleanup:
@@ -1384,12 +1580,18 @@ cleanup:
     for (i = 0; i < nOverviews; i++)
     {
         if (papoRawBIs != NULL && papoRawBIs[i] != NULL)
+        {
             TIFFDestroyOvrCache(papoRawBIs[i]);
+        }
     }
 
     if (papoRawBIs != NULL)
+    {
         _TIFFfree(papoRawBIs);
+    }
 
     if (bWarningHandlerChanged)
+    {
         TIFFSetWarningHandler(pfnWarning);
+    }
 }

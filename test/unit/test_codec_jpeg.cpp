@@ -60,7 +60,9 @@ class Jpeg : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+        {
             GTEST_SKIP() << "JPEG codec not configured";
+        }
     }
 };
 
@@ -84,8 +86,12 @@ std::vector<uint8_t> greyRamp(uint32_t width, uint32_t length)
 {
     std::vector<uint8_t> pixels(width * length);
     for (uint32_t y = 0; y < length; y++)
+    {
         for (uint32_t x = 0; x < width; x++)
+        {
             pixels[y * width + x] = static_cast<uint8_t>(x * 4 + y * 2);
+        }
+    }
     return pixels;
 }
 
@@ -94,6 +100,7 @@ std::vector<uint8_t> rgbRamp(uint32_t width, uint32_t length)
 {
     std::vector<uint8_t> pixels(width * length * 3);
     for (uint32_t y = 0; y < length; y++)
+    {
         for (uint32_t x = 0; x < width; x++)
         {
             uint8_t *px = &pixels[(y * width + x) * 3];
@@ -101,6 +108,7 @@ std::vector<uint8_t> rgbRamp(uint32_t width, uint32_t length)
             px[1] = static_cast<uint8_t>(60 + y * 3);
             px[2] = 110;
         }
+    }
     return pixels;
 }
 
@@ -113,7 +121,9 @@ int maxAbsDiff(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b)
     {
         const int d = std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i]));
         if (d > worst)
+        {
             worst = d;
+        }
     }
     return worst;
 }
@@ -153,10 +163,14 @@ std::vector<uint8_t> readGreyScanlines(MemoryTiff &mem, uint32_t width,
     TIFF *tif = mem.open("r", capture.options());
     EXPECT_NE(tif, nullptr);
     if (tif == nullptr)
+    {
         return {};
+    }
     std::vector<uint8_t> out(width * length);
     for (uint32_t y = 0; y < length; y++)
+    {
         EXPECT_EQ(TIFFReadScanline(tif, &out[y * width], y, 0), 1) << y;
+    }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
     TIFFClose(tif);
@@ -169,7 +183,9 @@ std::vector<uint8_t> rawStrip0(MemoryTiff &mem)
     TIFF *tif = mem.open("r");
     EXPECT_NE(tif, nullptr);
     if (tif == nullptr)
+    {
         return {};
+    }
     const tmsize_t rawSize = TIFFRawStripSize(tif, 0);
     EXPECT_GT(rawSize, 0);
     std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
@@ -203,9 +219,11 @@ void buildJpegFile(MemoryTiff &mem, const std::vector<uint8_t> &strip,
         raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {byteCount}),
     };
     if (jpegTables != nullptr)
+    {
         entries.push_back(RawTiff::entryRaw(TIFFTAG_JPEGTABLES,
                                             7 /* UNDEFINED */,
                                             jpegTables->size(), *jpegTables));
+    }
     raw.addIfd(entries);
     mem.data() = raw.bytes();
 }
@@ -283,7 +301,9 @@ TEST_F(Jpeg, QualityAffectsCompressedSize)
     constexpr uint32_t kDim = 32;
     std::vector<uint8_t> pixels(kDim * kDim);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>((i * 19 + (i / kDim) * 31) % 251);
+    }
 
     MemoryTiff low;
     writeGreyJpeg(low, "wl", kDim, kDim, kDim, pixels, 10);
@@ -339,7 +359,9 @@ TEST_F(Jpeg, GreyMultiStripRoundTripWithinTolerance)
     EXPECT_EQ(TIFFNumberOfStrips(tif), 3u);
     std::vector<uint8_t> out(kWidth * kLength);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFReadScanline(tif, &out[y * kWidth], y, 0), 1) << y;
+    }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
     TIFFClose(tif);
@@ -360,7 +382,9 @@ class JpegFormat : public ::testing::TestWithParam<Format>
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+        {
             GTEST_SKIP() << "JPEG codec not configured";
+        }
     }
 };
 
@@ -442,7 +466,9 @@ TEST_F(Jpeg, RgbRoundTripThroughYcbcrConversion)
     ASSERT_EQ(TIFFScanlineSize(r), static_cast<tmsize_t>(kDim * 3));
     std::vector<uint8_t> out(kDim * kDim * 3);
     for (uint32_t y = 0; y < kDim; y++)
+    {
         ASSERT_EQ(TIFFReadScanline(r, &out[y * kDim * 3], y, 0), 1) << y;
+    }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
     TIFFClose(r);
@@ -534,6 +560,7 @@ TEST_F(Jpeg, SubsampledRoundTripThroughRGBAImage)
 
     int worst = 0;
     for (uint32_t y = 0; y < kLength; y++)
+    {
         for (uint32_t x = 0; x < kWidth; x++)
         {
             const uint32_t px = raster[(kLength - 1 - y) * kWidth + x];
@@ -544,6 +571,7 @@ TEST_F(Jpeg, SubsampledRoundTripThroughRGBAImage)
             worst = std::max({worst, dr, dg, db});
             EXPECT_EQ(TIFFGetA(px), 255u);
         }
+    }
     EXPECT_LE(worst, kSubsampledTolerance);
 }
 

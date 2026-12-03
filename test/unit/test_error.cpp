@@ -162,7 +162,9 @@ std::vector<Source> sources()
 {
     std::vector<Source> v;
     for (const auto &e : events())
+    {
         v.push_back(e.source);
+    }
     return v;
 }
 
@@ -237,7 +239,9 @@ TiffPtr openWithHandlers(MemoryTiff &mem, int *result)
 {
     OptionsPtr opts = allocOptions();
     if (!opts)
+    {
         return adopt(nullptr);
+    }
     if (result)
     {
         TIFFOpenOptionsSetErrorHandlerExtR(opts.get(), onPerHandle, result);
@@ -464,7 +468,9 @@ TEST(Error, DoesNotReachWarningHandlers)
     GlobalHandlers guard;
     TIFFError("Mod", "msg");
     for (const auto &e : events())
+    {
         EXPECT_TRUE(e.source == Source::Error || e.source == Source::ErrorExt);
+    }
 }
 
 /* Documented: with NULL handlers the message is silently dropped. */
@@ -519,8 +525,10 @@ TEST(Warning, DoesNotReachErrorHandlers)
     GlobalHandlers guard;
     TIFFWarning("Mod", "msg");
     for (const auto &e : events())
+    {
         EXPECT_TRUE(e.source == Source::Warning ||
                     e.source == Source::WarningExt);
+    }
 }
 
 TEST(Warning, NoHandlersIsSilent)

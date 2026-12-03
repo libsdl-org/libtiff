@@ -119,7 +119,9 @@ static void pack_bytes(unsigned char *buf, unsigned int smpls, uint16_t bps)
         }
     }
     if (0 != bits)
+    {
         buf[out] = (unsigned char)((t << (8 - bits)) & 0xFF);
+    }
 }
 
 static void pack_words(unsigned char *buf, unsigned int smpls, uint16_t bps)
@@ -170,7 +172,9 @@ static void BadPPM(const char *file)
 static tmsize_t multiply_ms(tmsize_t m1, tmsize_t m2)
 {
     if (m1 == 0 || m2 > TIFF_TMSIZE_T_MAX / m1)
+    {
         return 0;
+    }
     return m1 * m2;
 }
 
@@ -206,11 +210,14 @@ int main(int argc, char *argv[])
         usage(EXIT_FAILURE);
     }
     while ((c = getopt(argc, argv, "c:r:R:h")) != -1)
+    {
         switch (c)
         {
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = (uint32_t)atoi(optarg);
@@ -228,6 +235,7 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
 
     if (optind + 2 < argc)
     {
@@ -259,7 +267,9 @@ int main(int argc, char *argv[])
     }
 
     if (fgetc(in) != 'P')
+    {
         BadPPM(infile);
+    }
     switch (fgetc(in))
     {
         case '4': /* it's a PBM file */
@@ -278,7 +288,9 @@ int main(int argc, char *argv[])
             photometric = PHOTOMETRIC_RGB;
             if (compression == COMPRESSION_JPEG &&
                 jpegcolormode == JPEGCOLORMODE_RGB)
+            {
                 photometric = PHOTOMETRIC_YCBCR;
+            }
             break;
         default:
             BadPPM(infile);
@@ -288,11 +300,15 @@ int main(int argc, char *argv[])
     while (1)
     {
         if (feof(in))
+        {
             BadPPM(infile);
+        }
         c = fgetc(in);
         /* Skip whitespaces (blanks, TABs, CRs, LFs) */
         if (strchr(" \t\r\n", c))
+        {
             continue;
+        }
 
         /* Check for comment line */
         if (c == '#')
@@ -310,18 +326,26 @@ int main(int argc, char *argv[])
     if (pbm)
     {
         if (fscanf(in, " %u %u", &w, &h) != 2)
+        {
             BadPPM(infile);
+        }
         if (fgetc(in) != '\n')
+        {
             BadPPM(infile);
+        }
         bpp = 1;
         pack_func = pack_none;
     }
     else
     {
         if (fscanf(in, " %u %u %u", &w, &h, &prec) != 3)
+        {
             BadPPM(infile);
+        }
         if (fgetc(in) != '\n' || 0 == prec || 65535 < prec)
+        {
             BadPPM(infile);
+        }
 
         if (0 != (prec & (prec + 1)))
         {
@@ -330,15 +354,25 @@ int main(int argc, char *argv[])
         }
         bpp = 0;
         if ((prec + 1) & 0xAAAAAAAA)
+        {
             bpp |= 1;
+        }
         if ((prec + 1) & 0xCCCCCCCC)
+        {
             bpp |= 2;
+        }
         if ((prec + 1) & 0xF0F0F0F0)
+        {
             bpp |= 4;
+        }
         if ((prec + 1) & 0xFF00FF00)
+        {
             bpp |= 8;
+        }
         if ((prec + 1) & 0xFFFF0000)
+        {
             bpp |= 16;
+        }
 
         switch (bpp)
         {
@@ -350,22 +384,32 @@ int main(int argc, char *argv[])
                 const unsigned short i = 0x0100;
 
                 if (0 == *(unsigned char *)&i)
+                {
                     pack_func = pack_swab;
+                }
                 else
+                {
                     pack_func = pack_none;
+                }
             }
             break;
             default:
                 if (8 >= bpp)
+                {
                     pack_func = pack_bytes;
+                }
                 else
+                {
                     pack_func = pack_words;
+                }
                 break;
         }
     }
     out = TIFFOpen(argv[optind], "w");
     if (out == NULL)
+    {
         return (EXIT_FAILURE);
+    }
     TIFFSetField(out, TIFFTAG_IMAGEWIDTH, (uint32_t)w);
     TIFFSetField(out, TIFFTAG_IMAGELENGTH, (uint32_t)h);
     TIFFSetField(out, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
@@ -384,7 +428,9 @@ int main(int argc, char *argv[])
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
             if (predictor != 0)
+            {
                 TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+            }
             break;
         case COMPRESSION_CCITTFAX3:
             TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, g3opts);
@@ -404,9 +450,13 @@ int main(int argc, char *argv[])
     if (pbm)
     {
         if (sample_count > TIFF_TMSIZE_T_MAX - (8 - 1))
+        {
             linebytes = 0;
+        }
         else
+        {
             linebytes = (sample_count + (8 - 1)) / 8;
+        }
     }
     else if (bpp <= 8)
     {
@@ -439,9 +489,13 @@ int main(int argc, char *argv[])
         exit(EXIT_FAILURE);
     }
     if (scanline_size < linebytes)
+    {
         buf = (unsigned char *)_TIFFmalloc(linebytes);
+    }
     else
+    {
         buf = (unsigned char *)_TIFFmalloc(scanline_size);
+    }
     if (buf == NULL)
     {
         fprintf(stderr, "%s: Not enough memory\n", infile);
@@ -463,13 +517,19 @@ int main(int argc, char *argv[])
         }
         pack_func(buf, pack_samples, bpp);
         if (TIFFWriteScanline(out, buf, row, 0) < 0)
+        {
             break;
+        }
     }
     if (in != stdin)
+    {
         fclose(in);
+    }
     TIFFClose(out);
     if (buf)
+    {
         _TIFFfree(buf);
+    }
     return (EXIT_SUCCESS);
 }
 
@@ -482,13 +542,21 @@ static void processG3Options(char *cp)
         {
             cp++;
             if (strneq(cp, "1d", 2))
+            {
                 g3opts &= ~(uint32_t)GROUP3OPT_2DENCODING;
+            }
             else if (strneq(cp, "2d", 2))
+            {
                 g3opts |= GROUP3OPT_2DENCODING;
+            }
             else if (strneq(cp, "fill", 4))
+            {
                 g3opts |= GROUP3OPT_FILLBITS;
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
         } while ((cp = strchr(cp, ':')));
     }
 }
@@ -496,9 +564,13 @@ static void processG3Options(char *cp)
 static int processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (streq(opt, "packbits"))
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strneq(opt, "jpeg", 4))
     {
         char *cp = strchr(opt, ':');
@@ -507,11 +579,17 @@ static int processCompressOptions(char *opt)
         while (cp)
         {
             if (isdigit((unsigned char)cp[1]))
+            {
                 quality = atoi(cp + 1);
+            }
             else if (cp[1] == 'r')
+            {
                 jpegcolormode = JPEGCOLORMODE_RAW;
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
 
             cp = strchr(cp + 1, ':');
         }
@@ -529,18 +607,24 @@ static int processCompressOptions(char *opt)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 

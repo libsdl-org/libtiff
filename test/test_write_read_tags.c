@@ -198,7 +198,9 @@ int main(void)
     ret1 = check_tag_definitions();
 
     if (ret1 > 0)
+    {
         return (ret1);
+    }
 
     /* Write a simple image with all tags and check if correctly written
      * by reading all tags. */
@@ -206,7 +208,9 @@ int main(void)
     ret1 = write_test_tiff(tif, filename);
 
     if (ret1 > 0)
+    {
         return (ret1);
+    }
 
     /*--- Test with BIG-TIFF ---*/
     ret = unlink(filenameBigTiff);
@@ -224,9 +228,13 @@ int main(void)
     ret2 = write_test_tiff(tif, filenameBigTiff);
 
     if (ret2 > 0)
+    {
         return (ret2 + 10);
+    }
     else
+    {
         return (ret2);
+    }
 } /* main() */
 
 /* ==== check_tag_definitions() =======================================
@@ -706,13 +714,17 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
     {
         if (tagIsInList(tFieldArray->fields[t].field_tag,
                         plistTagsNotFollowPasscountRules, nTagsInList))
+        {
             continue;
+        }
 
         if (tFieldArray->fields[t].field_writecount !=
             tFieldArray->fields[t].field_readcount)
         {
             if (nFails == 0)
+            {
                 fprintf(stderr, "\n");
+            }
             fprintf(stderr,
                     "WriteCount %d for tag \t%-25s not equal ReadCount %d.\n",
                     tFieldArray->fields[t].field_writecount,
@@ -722,7 +734,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
         }
     } /* for - readcount == writecount */
     if (nFails == 0)
+    {
         fprintf(stderr, "--> OK\n");
+    }
     retFails += nFails;
 
     /*-- Test correct setting of passcount flag. --*/
@@ -735,7 +749,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
     {
         if (tagIsInList(tFieldArray->fields[t].field_tag,
                         plistTagsNotFollowPasscountRules, nTagsInList))
+        {
             continue;
+        }
 
         if (tFieldArray->fields[t].field_writecount < 0)
         {
@@ -745,7 +761,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
                 if (tFieldArray->fields[t].field_readcount != TIFF_SPP)
                 {
                     if (nFails == 0)
+                    {
                         fprintf(stderr, "\n");
+                    }
                     fprintf(stderr,
                             "Passcount flag for variable rd/wrtcount tag "
                             "\t%-25s not "
@@ -756,7 +774,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
                 else
                 {
                     if (nFails == 0)
+                    {
                         fprintf(stderr, "\n");
+                    }
                     fprintf(
                         stderr,
                         "Passcount flag for TIFF_SPP readcount tag \t%-25s not "
@@ -774,7 +794,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
                      tFieldArray->fields[t].field_passcount != 0)
             {
                 if (nFails == 0)
+                {
                     fprintf(stderr, "\n");
+                }
                 fprintf(
                     stderr,
                     "Passcount flag for ASCII tag \t%-25s not correctly set. "
@@ -789,7 +811,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
                      tFieldArray->fields[t].field_passcount == 0)
             {
                 if (nFails == 0)
+                {
                     fprintf(stderr, "\n");
+                }
                 fprintf(stderr,
                         "Passcount flag for ASCII 'TIFF_VARIABLE2' tag \t%-25s "
                         "not correctly set. "
@@ -804,7 +828,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
             if (tFieldArray->fields[t].field_passcount != 0)
             {
                 if (nFails == 0)
+                {
                     fprintf(stderr, "\n");
+                }
                 fprintf(stderr,
                         "Passcount flag for tag \t%-25s not correctly set. "
                         "Should be "
@@ -815,7 +841,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
             if (tFieldArray->fields[t].field_writecount == 0)
             {
                 if (nFails == 0)
+                {
                     fprintf(stderr, "\n");
+                }
                 fprintf(stderr,
                         "WriteCount for tag \t%-25s shall be not zero.\n",
                         tFieldArray->fields[t].field_name);
@@ -824,7 +852,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
         }
     } /* for() - passcount flag */
     if (nFails == 0)
+    {
         fprintf(stderr, "--> OK\n");
+    }
     retFails += nFails;
 
     /*-- Test correct read-/writecount and TIFF_SETGET type. --*/
@@ -835,7 +865,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
     {
         if (tagIsInList(tFieldArray->fields[t].field_tag,
                         plistTagsNotFollowPasscountRules, nTagsInList))
+        {
             continue;
+        }
 
         /* TIFF_SETGET_UNDEFINED tags FIELD_IGNORE tags are not written to file.
          * Thus definition is obsolete. */
@@ -851,7 +883,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
                   TIFF_SETGET_C32_IFD8))
         {
             if (nFails == 0)
+            {
                 fprintf(stderr, "\n");
+            }
             fprintf(stderr,
                     "WriteCount %d for tag \t%-25s does not fit to "
                     "'set_get_field_type' %u. "
@@ -878,7 +912,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
             {
 
                 if (nFails == 0)
+                {
                     fprintf(stderr, "\n");
+                }
                 fprintf(stderr,
                         "WriteCount %d for tag \t%-25s does not fit to "
                         "'set_get_field_type' %u. "
@@ -903,7 +939,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
             {
 
                 if (nFails == 0)
+                {
                     fprintf(stderr, "\n");
+                }
                 fprintf(stderr,
                         "WriteCount %d for tag \t%-25s does not fit to "
                         "'set_get_field_type' %u. "
@@ -921,7 +959,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
                        TIFF_SETGET_INT))
         {
             if (nFails == 0)
+            {
                 fprintf(stderr, "\n");
+            }
             fprintf(stderr,
                     "WriteCount %d for tag \t%-25s does not fit to "
                     "'set_get_field_type' %u. "
@@ -933,7 +973,9 @@ int testPasscountFlag(const char *szMsg, const TIFFFieldArray *tFieldArray,
         }
     } /* for - read-/writecount and TIFF_SETGET type */
     if (nFails == 0)
+    {
         fprintf(stderr, "--> OK\n");
+    }
     retFails += nFails;
 
     fprintf(stderr, "\n");
@@ -962,7 +1004,9 @@ int write_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
 
         uint32_t tTag = tFieldArray->fields[t].field_tag;
         if (tagIsInList(tTag, plistTagsNotToWrite, nTagsInList))
+        {
             continue;
+        }
 
         TIFFDataType tType =
             tFieldArray->fields[t].field_type; /* e.g. TIFF_RATIONAL */
@@ -984,9 +1028,13 @@ int write_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
                  * Shorter strings than in auxTextArraxW need a
                  * NULL-termination. Therefore copy the string. */
                 if (tWriteCount > 0)
+                {
                     auxUint32 = (uint32_t)(tWriteCount - 1);
+                }
                 else
+                {
                     auxUint32 = (uint32_t)strlen(auxTextArrayW[i]) - 1;
+                }
                 auxUint32 = (size_t)auxUint32 >= sizeof(auxCharArray)
                                 ? (uint32_t)(sizeof(auxCharArray) - 1)
                                 : auxUint32;
@@ -1019,18 +1067,30 @@ int write_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
                  * parameter. Only value range should be in line. */
                 if ((tSetFieldType == TIFF_SETGET_UINT8) &&
                     (auxInt32ArrayW[i] > 255))
+                {
                     auxInt32ArrayW[i] = 255;
+                }
                 else if ((tSetFieldType == TIFF_SETGET_UINT16) &&
                          (auxInt32ArrayW[i] > 65535))
+                {
                     auxInt32ArrayW[i] = 65535;
+                }
                 if (tTag == TIFFTAG_FILLORDER)
+                {
                     auxInt32ArrayW[i] = 1;
+                }
                 if (tTag == TIFFTAG_ORIENTATION)
+                {
                     auxInt32ArrayW[i] = 7;
+                }
                 if (tTag == TIFFTAG_RESOLUTIONUNIT)
+                {
                     auxInt32ArrayW[i] = 3;
+                }
                 if (tTag == TIFFTAG_SAMPLEFORMAT)
+                {
                     auxInt32ArrayW[i] = SAMPLEFORMAT_UINT;
+                }
                 if (!TIFFSetField(tif, tTag, auxInt32ArrayW[i]))
                 {
                     fprintf(stderr, "Can't write %s\n",
@@ -1040,7 +1100,9 @@ int write_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
                 break;
             case TIFF_SETGET_UINT16_PAIR:
                 if (auxInt32ArrayW[i] > 65535)
+                {
                     auxInt32ArrayW[i] = 65535;
+                }
                 if (!TIFFSetField(tif, tTag, 7, auxInt32ArrayW[i]))
                 {
                     fprintf(stderr, "Can't write %s\n",
@@ -1278,12 +1340,16 @@ failure:
 int tagIsInList(uint32_t tTag, uint32_t *list, uint32_t nTagsInList)
 {
     if (list == NULL)
+    {
         return 0;
+    }
 
     for (uint32_t i = 0; i < nTagsInList; i++)
     {
         if (tTag == list[i])
+        {
             return 1;
+        }
     }
     return 0;
 } /*--- tagIsInList() ---*/
@@ -1340,7 +1406,9 @@ int read_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
                 .set_get_field_type; /* e.g. TIFF_SETGET_C0_FLOAT */
         const char *tFieldName = tFieldArray->fields[t].field_name;
         if (tagIsInList(tTag, plistTagsNotToWrite, nTagsNotToWrite))
+        {
             continue;
+        }
 
         /*-- dependent on set_get_field_type read value --*/
         switch (tSetFieldType)
@@ -1361,9 +1429,13 @@ int read_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
                 strncpy(auxCharArray, pAscii, sizeof(auxCharArray) - 1u);
                 auxCharArray[sizeof(auxCharArray) - 1u] = '\0';
                 if (tWriteCount > 0)
+                {
                     auxInt32 = tWriteCount - 1;
+                }
                 else
+                {
                     auxInt32 = (int32_t)strlen(auxCharArray);
+                }
                 int retCode2 =
                     strncmp(auxCharArray, auxTextArrayW[i], (size_t)auxInt32);
                 if (retCode2 != 0)
@@ -1560,9 +1632,13 @@ int read_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
                 }
                 /* compare read values with written ones */
                 if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                {
                     dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                }
                 else
+                {
                     dblDiffLimit = 1e-3;
+                }
                 dblDiff = (double)auxFloat - auxDoubleArrayW[i];
                 if (fabs(dblDiff) > fabs(dblDiffLimit))
                 {
@@ -1596,9 +1672,13 @@ int read_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
                 }
                 /* compare read values with written ones */
                 if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                {
                     dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                }
                 else
+                {
                     dblDiffLimit = 1e-6;
+                }
                 dblDiff = auxDouble - auxDoubleArrayW[i];
                 if (fabs(dblDiff) > fabs(dblDiffLimit))
                 {
@@ -1722,9 +1802,13 @@ int read_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
                                ((size_t)auxInt32 * sizeof(auxFloatArray[0])));
                         /* compare read values with written ones */
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         for (j = 0; j < auxInt32; j++)
                         {
                             dblDiff = (double)auxFloatArray[j] -
@@ -1749,9 +1833,13 @@ int read_all_tags(TIFF *tif, const TIFFFieldArray *tFieldArray,
                                ((size_t)auxInt32 * sizeof(auxDoubleArray[0])));
                         /* compare read values with written ones */
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = RATIONAL_EPS * auxDoubleArrayW[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         for (j = 0; j < auxInt32; j++)
                         {
                             dblDiff = auxDoubleArray[j] -

@@ -50,11 +50,15 @@ static tmsize_t read_proc(thandle_t handle, void *buffer, tmsize_t size)
 {
     MemoryFile *file = (MemoryFile *)handle;
     if (size <= 0 || file->offset >= file->size)
+    {
         return 0;
+    }
 
     toff_t available = file->size - file->offset;
     if ((toff_t)size > available)
+    {
         size = (tmsize_t)available;
+    }
     memcpy(buffer, file->bytes + file->offset, (size_t)size);
     file->offset += (toff_t)size;
     return size;
@@ -65,12 +69,16 @@ static tmsize_t write_proc(thandle_t handle, void *buffer, tmsize_t size)
     MemoryFile *file = (MemoryFile *)handle;
     if (size < 0 || file->offset > BUFFER_SIZE ||
         (toff_t)size > BUFFER_SIZE - file->offset)
+    {
         return 0;
+    }
 
     memcpy(file->bytes + file->offset, buffer, (size_t)size);
     file->offset += (toff_t)size;
     if (file->offset > file->size)
+    {
         file->size = file->offset;
+    }
     return size;
 }
 
@@ -87,16 +95,26 @@ static toff_t seek_proc(thandle_t handle, toff_t offset, int whence)
     }
 
     if (whence == SEEK_SET)
+    {
         base = 0;
+    }
     else if (whence == SEEK_CUR)
+    {
         base = file->offset;
+    }
     else if (whence == SEEK_END)
+    {
         base = file->size;
+    }
     else
+    {
         return (toff_t)-1;
+    }
 
     if (offset > BUFFER_SIZE || base > BUFFER_SIZE - offset)
+    {
         return (toff_t)-1;
+    }
     file->offset = base + offset;
     return file->offset;
 }
@@ -146,10 +164,14 @@ static int test_mode(const char *mode)
                                read_proc, write_proc, seek_proc, close_proc,
                                size_proc, map_proc, unmap_proc);
     if (tif == NULL)
+    {
         return 1;
+    }
 
     if (!set_fields(tif) || !TIFFWriteDirectory(tif) || !set_fields(tif))
+    {
         return 1;
+    }
 
     const toff_t size_before_failure = file.size;
     file.fail_next_seek_to_end = 1;
@@ -181,18 +203,24 @@ static int test_custom_directory(const char *mode)
                                read_proc, write_proc, seek_proc, close_proc,
                                size_proc, map_proc, unmap_proc);
     if (tif == NULL)
+    {
         return 1;
+    }
 
     /* Write the pixel so that the main directory has its strip and can be
      * read back by TIFFSetDirectory() below. */
     uint8_t pixel = 0;
     if (!set_fields(tif) || TIFFWriteScanline(tif, &pixel, 0, 0) != 1 ||
         !TIFFWriteDirectory(tif))
+    {
         return 1;
+    }
 
     if (TIFFCreateEXIFDirectory(tif) != 0 ||
         !TIFFSetField(tif, EXIFTAG_EXPOSURETIME, 0.5))
+    {
         return 1;
+    }
 
     const toff_t size_before_failure = file.size;
     uint64_t diroff = 0;

@@ -1072,18 +1072,30 @@ int main(void)
     /*-- Signed tags and LONG8, IFD8 tags test --*/
     parent = TIFFSetTagExtender(&extender);
     if (writeTestTiff("temp.tif", 0) != OK_RETURN)
+    {
         return (-1);
+    }
     if (readTestTiff("temp.tif", 0, 0) != OK_RETURN)
+    {
         return (-1);
+    }
     if (readTestTiff("temp.tif", 0, 1) != OK_RETURN)
+    {
         return (-1);
+    }
 
     if (writeTestTiff("tempBig.tif", 1) != OK_RETURN)
+    {
         return (-1);
+    }
     if (readTestTiff("tempBig.tif", 1, 0) != OK_RETURN)
+    {
         return (-1);
+    }
     if (readTestTiff("tempBig.tif", 1, 1) != OK_RETURN)
+    {
         return (-1);
+    }
 #ifndef DEBUG_TESTING
     unlink("tempBig.tif");
 #endif
@@ -1093,7 +1105,9 @@ int main(void)
     /*-- Adapt tiff_field_info array for ignoring unknown tags to LibTIFF, which
      * have been written to file. --*/
     if (readTestTiff_ignore_some_tags("temp.tif") != OK_RETURN)
+    {
         return (-1);
+    }
 #ifndef DEBUG_TESTING
     unlink("temp.tif");
 #endif

@@ -53,7 +53,9 @@ int write_strips(TIFF *tif, const tdata_t array, const tsize_t size)
          */
         tsize_t bufsize = size - offset;
         if (bufsize > stripsize)
+        {
             bufsize = stripsize;
+        }
 
         if (TIFFWriteEncodedStrip(tif, strip, (char *)array + offset,
                                   bufsize) != bufsize)
@@ -95,7 +97,9 @@ int read_strips(TIFF *tif, const tdata_t array, const tsize_t size)
          */
         tsize_t bufsize = size - offset;
         if (bufsize > stripsize)
+        {
             bufsize = stripsize;
+        }
 
         if (TIFFReadEncodedStrip(tif, strip, buf, -1) != bufsize)
         {
@@ -126,7 +130,9 @@ int create_image_striped(const char *name, uint32_t width, uint32_t length,
     /* Test whether we can write tags. */
     tif = TIFFOpen(name, "w");
     if (!tif)
+    {
         goto openfailure;
+    }
 
     if (!TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width))
     {
@@ -202,7 +208,9 @@ int read_image_striped(const char *name, uint32_t width, uint32_t length,
     /* Test whether we can read written values. */
     tif = TIFFOpen(name, "r");
     if (!tif)
+    {
         goto openfailure;
+    }
 
     if (TIFFIsTiled(tif))
     {

@@ -90,6 +90,7 @@ char *argv[];
     while (--argc)
     {
         if ((++argv)[0][0] == '-')
+        {
             switch (argv[0][1])
             {
                 case 'v':
@@ -103,39 +104,60 @@ char *argv[];
                             argv[0][1]);
                     exit(1);
             }
+        }
         else if (inf == NULL)
+        {
             inf = argv[0];
+        }
         else if (outf == NULL)
+        {
             outf = argv[0];
+        }
         else
+        {
             usage();
+        }
     }
 
     if (inf == NULL)
+    {
         error("%s: can't read input file from a stream.\n", NULL);
+    }
 
     if (Verbose)
+    {
         fprintf(stderr, "Reading %s...", inf);
+    }
 
     tif = TIFFOpen(inf, "r");
 
     if (tif == NULL)
+    {
         error("%s: error opening TIFF file %s", inf);
+    }
 
     if (Verbose)
+    {
         TIFFPrintDirectory(tif, stderr, True, False, False);
+    }
     TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &bitspersample);
     if (bitspersample > 8)
+    {
         error("%s: can't handle more than 8-bits per sample\n", NULL);
+    }
 
     TIFFGetField(tif, TIFFTAG_SAMPLESPERPIXEL, &samplesperpixel);
     switch (samplesperpixel)
     {
         case 1:
             if (bitspersample == 1)
+            {
                 depth = 1;
+            }
             else
+            {
                 depth = 8;
+            }
             break;
         case 3:
         case 4:
@@ -149,14 +171,20 @@ char *argv[];
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &height);
 
     if (Verbose)
+    {
         fprintf(stderr, "%dx%dx%d image, ", width, height, depth);
+    }
     if (Verbose)
+    {
         fprintf(stderr, "%d bits/sample, %d samples/pixel, ", bitspersample,
                 samplesperpixel);
+    }
 
     pix = mem_create(width, height, depth);
     if (pix == (Pixrect *)NULL)
+    {
         error("%s: can't allocate memory for output pixrect...\n", NULL);
+    }
 
     numcolors = (1 << bitspersample);
 
@@ -164,7 +192,9 @@ char *argv[];
     if (numcolors == 2)
     {
         if (Verbose)
+        {
             fprintf(stderr, "monochrome ");
+        }
         Colormap.type = RMT_NONE;
         Colormap.length = 0;
         Colormap.map[0] = Colormap.map[1] = Colormap.map[2] = NULL;
@@ -175,38 +205,54 @@ char *argv[];
         {
             case PHOTOMETRIC_MINISBLACK:
                 if (Verbose)
+                {
                     fprintf(stderr, "%d graylevels (min=black), ", numcolors);
+                }
                 Map = (u_char *)malloc(numcolors * sizeof(u_char));
                 if (Map == NULL)
+                {
                     error("%s: can't allocate memory for colormap...\n", NULL);
+                }
                 for (i = 0; i < numcolors; i++)
+                {
                     Map[i] = (255 * i) / numcolors;
+                }
                 Colormap.type = RMT_EQUAL_RGB;
                 Colormap.length = numcolors;
                 Colormap.map[0] = Colormap.map[1] = Colormap.map[2] = Map;
                 break;
             case PHOTOMETRIC_MINISWHITE:
                 if (Verbose)
+                {
                     fprintf(stderr, "%d graylevels (min=white), ", numcolors);
+                }
                 Map = (u_char *)malloc(numcolors * sizeof(u_char));
                 if (Map == NULL)
+                {
                     error("%s: can't allocate memory for colormap...\n", NULL);
+                }
                 for (i = 0; i < numcolors; i++)
+                {
                     Map[i] = 255 - ((255 * i) / numcolors);
+                }
                 Colormap.type = RMT_EQUAL_RGB;
                 Colormap.length = numcolors;
                 Colormap.map[0] = Colormap.map[1] = Colormap.map[2] = Map;
                 break;
             case PHOTOMETRIC_RGB:
                 if (Verbose)
+                {
                     fprintf(stderr, "truecolor ");
+                }
                 Colormap.type = RMT_NONE;
                 Colormap.length = 0;
                 Colormap.map[0] = Colormap.map[1] = Colormap.map[2] = NULL;
                 break;
             case PHOTOMETRIC_PALETTE:
                 if (Verbose)
+                {
                     fprintf(stderr, "colormapped ");
+                }
                 Colormap.type = RMT_EQUAL_RGB;
                 Colormap.length = numcolors;
                 memset(red, 0, sizeof(red));
@@ -237,18 +283,23 @@ char *argv[];
 
     buf = (u_char *)malloc(TIFFScanlineSize(tif));
     if (buf == NULL)
+    {
         error("%s: can't allocate memory for scanline buffer...\n", NULL);
+    }
 
     for (row = 0; row < height; row++)
     {
         if (TIFFReadScanline(tif, buf, row, 0) < 0)
+        {
             error("%s: bad data read on line: %d\n", row);
+        }
         inp = buf;
         outp = (u_char *)mprd_addr(mpr_d(pix), 0, row);
         switch (photometric)
         {
             case PHOTOMETRIC_RGB:
                 if (samplesperpixel == 4)
+                {
                     for (col = 0; col < width; col++)
                     {
                         *outp++ = *inp++; /* Blue */
@@ -256,13 +307,16 @@ char *argv[];
                         *outp++ = *inp++; /* Red */
                         inp++;            /* skip alpha channel */
                     }
+                }
                 else
+                {
                     for (col = 0; col < width; col++)
                     {
                         *outp++ = *inp++; /* Blue */
                         *outp++ = *inp++; /* Green */
                         *outp++ = *inp++; /* Red */
                     }
+                }
                 break;
             case PHOTOMETRIC_MINISWHITE:
             case PHOTOMETRIC_MINISBLACK:
@@ -270,7 +324,9 @@ char *argv[];
                 {
                     case 1:
                         for (col = 0; col < ((width + 7) / 8); col++)
+                        {
                             *outp++ = *inp++;
+                        }
                         break;
                     case 2:
                         for (col = 0; col < ((width + 3) / 4); col++)
@@ -290,7 +346,9 @@ char *argv[];
                         break;
                     case 8:
                         for (col = 0; col < width; col++)
+                        {
                             *outp++ = *inp++;
+                        }
                         break;
                     default:
                         error("%s: bad bits/sample: %d\n", bitspersample);
@@ -307,7 +365,9 @@ char *argv[];
     free((char *)buf);
 
     if (Verbose)
+    {
         fprintf(stderr, "done.\n");
+    }
 
     if (outf == NULL || strcmp(outf, "Standard Output") == 0)
     {
@@ -317,22 +377,32 @@ char *argv[];
     else
     {
         if (!(fp = fopen(outf, "w")))
+        {
             error("%s: %s couldn't be opened for writing.\n", outf);
+        }
     }
 
     if (Verbose)
+    {
         fprintf(stderr, "Writing rasterfile in %s...", outf);
+    }
 
     if (pr_dump(pix, fp, &Colormap, RT_BYTE_ENCODED, 0) == PIX_ERR)
+    {
         error("%s: error writing Sun Rasterfile: %s\n", outf);
+    }
 
     if (Verbose)
+    {
         fprintf(stderr, "done.\n");
+    }
 
     pr_destroy(pix);
 
     if (fp != stdout)
+    {
         fclose(fp);
+    }
 
     exit(0);
 }

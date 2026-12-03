@@ -99,10 +99,14 @@ static void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
             colormode ^= 1;
             runlength = *runs++;
             if (x + runlength > lastx)
+            {
                 runlength = runs[-1] = lastx - x;
+            }
             x += runlength;
             if (!colormode && runs == erun)
+            {
                 break; /* don't bother printing the final white run */
+            }
         }
         /*
          * If a runlength is greater than 6 pixels, then spit out
@@ -128,7 +132,9 @@ static void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
                 runlength -= WBarr[l].width;
             }
             else
+            {
                 l++;
+            }
         }
         while (runlength > 0 && runlength <= 6)
         {
@@ -139,24 +145,32 @@ static void printruns(unsigned char *buf, uint32_t *runs, uint32_t *erun,
                 if (runlength <= bitsleft)
                 {
                     if (colormode)
+                    {
                         t |= ((1 << runlength) - 1) << (bitsleft - runlength);
+                    }
                     bitsleft -= runlength;
                     runlength = 0;
                     if (bitsleft)
                     {
                         if (runs >= erun)
+                        {
                             break;
+                        }
                         colormode ^= 1;
                         runlength = *runs++;
                         if (x + runlength > lastx)
+                        {
                             runlength = runs[-1] = lastx - x;
+                        }
                         x += runlength;
                     }
                 }
                 else
                 { /* runlength exceeds bits left */
                     if (colormode)
+                    {
                         t |= ((1 << bitsleft) - 1);
+                    }
                     runlength -= bitsleft;
                     bitsleft = 0;
                 }
@@ -204,7 +218,9 @@ static void emitFont(FILE *fd)
         NULL};
     int i;
     for (i = 0; fontPrologue[i] != NULL; i++)
+    {
         fprintf(fd, "%s\n", fontPrologue[i]);
+    }
 }
 
 static void printTIF(TIFF *tif, uint16_t pageNumber)
@@ -220,7 +236,9 @@ static void printTIF(TIFF *tif, uint16_t pageNumber)
     if (!TIFFGetField(tif, TIFFTAG_COMPRESSION, &compression) ||
         compression < COMPRESSION_CCITTRLE ||
         compression > COMPRESSION_CCITT_T6)
+    {
         return;
+    }
     if (!TIFFGetField(tif, TIFFTAG_XRESOLUTION, &xres) ||
         TIFF_FLOAT_EQ(xres, 0.0f))
     {
@@ -242,9 +260,13 @@ static void printTIF(TIFF *tif, uint16_t pageNumber)
         yres *= 2.54f;
     }
     if (TIFF_FLOAT_EQ(pageWidth, 0.0f))
+    {
         pageWidth = (float)w / xres;
+    }
     if (TIFF_FLOAT_EQ(pageHeight, 0.0f))
+    {
         pageHeight = (float)h / yres;
+    }
 
     printf("%%!PS-Adobe-3.0\n");
     printf("%%%%Creator: fax2ps\n");
@@ -268,9 +290,11 @@ static void printTIF(TIFF *tif, uint16_t pageNumber)
     printf("%%%%Page: \"%u\" %u\n", pageNumber, pageNumber);
     printf("/$pageTop save def gsave\n");
     if (scaleToPage)
+    {
         scale = pageHeight / ((float)h / yres) < pageWidth / ((float)w / xres)
                     ? pageHeight / ((float)h / yres)
                     : pageWidth / ((float)w / xres);
+    }
     printf("%g %g translate\n",
            (double)(points * (pageWidth - scale * (float)w / xres) * half),
            (double)(points * (scale * (float)h / yres +
@@ -282,7 +306,9 @@ static void printTIF(TIFF *tif, uint16_t pageNumber)
     ns = TIFFNumberOfStrips(tif);
     row = 0;
     for (s = 0; s < ns; s++)
+    {
         (void)TIFFReadEncodedStrip(tif, s, NULL, -1);
+    }
     printf("p\n");
     printf("grestore $pageTop restore\n");
     totalPages++;
@@ -302,7 +328,9 @@ static int findPage(TIFF *tif, uint16_t pageNumber)
         return (pn == (pageNumber - 1));
     }
     else
+    {
         return (TIFFSetDirectory(tif, (tdir_t)(pageNumber - 1)));
+    }
 }
 
 static void fax2ps(TIFF *tif, uint16_t npages, uint16_t *pages,
@@ -314,22 +342,29 @@ static void fax2ps(TIFF *tif, uint16_t npages, uint16_t *pages,
         int i;
 
         if (!GetPageNumber(tif))
+        {
             fprintf(stderr, "%s: No page numbers, counting directories.\n",
                     filename);
+        }
         for (i = 0; i < npages; i++)
         {
             if (findPage(tif, pages[i]))
+            {
                 printTIF(tif, pages[i]);
+            }
             else
+            {
                 fprintf(stderr, "%s: No page number %d\n", filename, pages[i]);
+            }
         }
     }
     else
     {
         uint16_t pageNumber = 0;
         do
+        {
             printTIF(tif, pageNumber++);
-        while (TIFFReadDirectory(tif));
+        } while (TIFFReadDirectory(tif));
     }
 }
 
@@ -355,6 +390,7 @@ int main(int argc, char **argv)
     TIFF *tif;
 
     while ((c = getopt(argc, argv, "l:p:x:y:W:H:wSh")) != -1)
+    {
         switch (c)
         {
             case 'H': /* page height */
@@ -369,10 +405,14 @@ int main(int argc, char **argv)
             case 'p': /* print specific page */
                 pageNumber = (uint16_t)atoi(optarg);
                 if (pages)
+                {
                     pages = (uint16_t *)realloc(pages, (size_t)(npages + 1) *
                                                            sizeof(uint16_t));
+                }
                 else
+                {
                     pages = (uint16_t *)malloc(sizeof(uint16_t));
+                }
                 if (pages == NULL)
                 {
                     fprintf(stderr, "Out of memory\n");
@@ -403,10 +443,15 @@ int main(int argc, char **argv)
             default:
                 break;
         }
+    }
     if (npages > 0)
+    {
         qsort(pages, npages, sizeof(uint16_t), pcompar);
+    }
     if (!dowarnings)
+    {
         TIFFSetWarningHandler(0);
+    }
     if (optind < argc)
     {
         do
@@ -418,8 +463,10 @@ int main(int argc, char **argv)
                 TIFFClose(tif);
             }
             else
+            {
                 fprintf(stderr, "%s: Can not open, or not a TIFF file.\n",
                         argv[optind]);
+            }
         } while (++optind < argc);
     }
     else
@@ -464,7 +511,9 @@ int main(int argc, char **argv)
             TIFFClose(tif);
         }
         else
+        {
             fprintf(stderr, "Can not open, or not a TIFF file.\n");
+        }
         fclose(fd);
     }
     printf("%%%%Trailer\n");

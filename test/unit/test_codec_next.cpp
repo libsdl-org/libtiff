@@ -49,7 +49,9 @@ class NeXT : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_NEXT))
+        {
             GTEST_SKIP() << "NeXT codec not configured";
+        }
     }
 };
 
@@ -180,10 +182,12 @@ TEST_F(NeXT, SpanOffsetAndCountAreBigEndian16Bit)
     EXPECT_EQ(out[256], 0x12);
     EXPECT_EQ(out[257], 0x34);
     for (size_t i = 0; i < kScanline; i++)
+    {
         if (i != 256 && i != 257)
         {
             ASSERT_EQ(out[i], 0xFF) << "byte " << i;
         }
+    }
 }
 
 TEST_F(NeXT, RunsCoverAllGreyLevelsAcrossByteBoundaries)

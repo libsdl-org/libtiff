@@ -47,7 +47,9 @@ class Lzma : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_LZMA))
+        {
             GTEST_SKIP() << "LZMA codec not configured";
+        }
     }
 };
 
@@ -71,7 +73,9 @@ std::vector<uint8_t> patternPixels(size_t count)
 {
     std::vector<uint8_t> pixels(count);
     for (size_t i = 0; i < count; i++)
+    {
         pixels[i] = static_cast<uint8_t>((i * 7 + (i >> 4) * 3) & 0xFF);
+    }
     return pixels;
 }
 
@@ -83,7 +87,9 @@ uint32_t crc32(const uint8_t *data, size_t size)
     {
         crc ^= data[i];
         for (int bit = 0; bit < 8; bit++)
+        {
             crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+        }
     }
     return ~crc;
 }
@@ -91,7 +97,9 @@ uint32_t crc32(const uint8_t *data, size_t size)
 void append32le(std::vector<uint8_t> &out, uint32_t v)
 {
     for (int i = 0; i < 4; i++)
+    {
         out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+    }
 }
 
 // xz variable-length integer: 7 bits per byte, high bit continues.
@@ -145,7 +153,9 @@ std::vector<uint8_t> xzStored(const std::vector<uint8_t> &payload)
      * here) before its padding. */
     const uint64_t unpaddedSize = block.size();
     while (block.size() % 4)
+    {
         block.push_back(0x00);
+    }
     out.insert(out.end(), block.begin(), block.end());
 
     /* Index: indicator, record count, {unpadded size, uncompressed
@@ -155,7 +165,9 @@ std::vector<uint8_t> xzStored(const std::vector<uint8_t> &payload)
     appendVli(index, unpaddedSize);
     appendVli(index, payload.size());
     while (index.size() % 4)
+    {
         index.push_back(0x00);
+    }
     append32le(index, crc32(index.data(), index.size()));
 
     /* Stream footer: CRC-32 of backward size and flags, backward size
@@ -343,7 +355,9 @@ class LzmaFormat : public ::testing::TestWithParam<Format>
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_LZMA))
+        {
             GTEST_SKIP() << "LZMA codec not configured";
+        }
     }
 };
 
@@ -367,10 +381,12 @@ TEST_P(LzmaFormat, MultiStripRoundTrip)
     ASSERT_NE(w, nullptr);
     setFields(w, kWidth, kLength, kRowsPerStrip);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(
                       w, const_cast<uint8_t *>(&pixels[y * kWidth]), y, 0),
                   1)
             << y;
+    }
     TIFFClose(w);
 
     ErrorCapture capture;
@@ -399,7 +415,9 @@ TEST_F(Lzma, SixteenBitSamplesRoundTripBothOrders)
     constexpr uint32_t kLength = 3;
     std::vector<uint16_t> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint16_t>(0x0102 * (i % 7) + 0x3344);
+    }
 
     for (const char *mode : {"wl", "wb"})
     {
@@ -504,7 +522,9 @@ TEST_F(Lzma, GarbageStreamFailsAndZeroFills)
                                    static_cast<tmsize_t>(out.size())),
               static_cast<tmsize_t>(-1));
     for (size_t i = 0; i < out.size(); i++)
+    {
         EXPECT_EQ(out[i], 0) << i;
+    }
     ASSERT_GE(capture.errors().size(), 2u);
     EXPECT_TRUE(
         isDiag(capture.errors()[0], "LZMADecode",
@@ -537,7 +557,9 @@ TEST_F(Lzma, TruncatedStreamFailsAndZeroFills)
                                    static_cast<tmsize_t>(out.size())),
               static_cast<tmsize_t>(-1));
     for (size_t i = 0; i < out.size(); i++)
+    {
         EXPECT_EQ(out[i], 0) << i;
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "LZMADecode",
                        {"Decoding error at scanline"}));
@@ -564,7 +586,9 @@ TEST_F(Lzma, ShortStreamKeepsPrefixAndZeroFillsRemainder)
               static_cast<tmsize_t>(-1));
     EXPECT_EQ(std::memcmp(out.data(), row.data(), row.size()), 0);
     for (size_t i = row.size(); i < out.size(); i++)
+    {
         EXPECT_EQ(out[i], 0) << i;
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "LZMADecode",
                        {"Not enough data at scanline"}));
@@ -638,7 +662,9 @@ TEST_F(Lzma, ScanlineFailureIsStickyWithinStrip)
     EXPECT_TRUE(isDiag(capture.errors()[0], "LZMADecode",
                        {"Not enough data at scanline"}));
     for (uint8_t byte : row)
+    {
         EXPECT_EQ(byte, 0);
+    }
 
     const size_t errorsAfterFirst = capture.errors().size();
     EXPECT_EQ(TIFFReadScanline(r, row.data(), 2, 0), -1);

@@ -257,7 +257,9 @@ int main(int argc, char *argv[])
         {
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage();
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = atoi(optarg);
@@ -273,10 +275,14 @@ int main(int argc, char *argv[])
     }
 
     if (argc - optind < 2)
+    {
         usage();
+    }
 
     if (outfilename == NULL)
+    {
         outfilename = argv[argc - 1];
+    }
     out = TIFFOpen(outfilename, "w");
     if (out == NULL)
     {
@@ -356,13 +362,21 @@ int main(int argc, char *argv[])
 #endif
 
         if (info_hdr.iSize == BIH_WIN4SIZE)
+        {
             bmp_type = BMPT_WIN4;
+        }
         else if (info_hdr.iSize == BIH_OS21SIZE)
+        {
             bmp_type = BMPT_OS21;
+        }
         else if (info_hdr.iSize == BIH_OS22SIZE || info_hdr.iSize == 16)
+        {
             bmp_type = BMPT_OS22;
+        }
         else
+        {
             bmp_type = BMPT_WIN5;
+        }
 
         if (bmp_type == BMPT_WIN4 || bmp_type == BMPT_WIN5 ||
             bmp_type == BMPT_OS22)
@@ -483,11 +497,15 @@ int main(int argc, char *argv[])
                 photometric = PHOTOMETRIC_PALETTE;
                 /* Allocate memory for colour table and read it. */
                 if (info_hdr.iClrUsed)
+                {
                     clr_tbl_size = ((uint32_t)(1 << depth) < info_hdr.iClrUsed)
                                        ? (uint32_t)(1 << depth)
                                        : info_hdr.iClrUsed;
+                }
                 else
+                {
                     clr_tbl_size = 1 << depth;
+                }
                 clr_tbl =
                     (unsigned char *)_TIFFmalloc(n_clr_elems * clr_tbl_size);
                 if (!clr_tbl)
@@ -585,14 +603,18 @@ int main(int argc, char *argv[])
         }
 
         if (compression == (uint16_t)-1)
+        {
             compression = COMPRESSION_PACKBITS;
+        }
         TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
         switch (compression)
         {
             case COMPRESSION_JPEG:
                 if (photometric == PHOTOMETRIC_RGB &&
                     jpegcolormode == JPEGCOLORMODE_RGB)
+                {
                     photometric = PHOTOMETRIC_YCBCR;
+                }
                 TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
                 TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
                 break;
@@ -600,7 +622,9 @@ int main(int argc, char *argv[])
             case COMPRESSION_ADOBE_DEFLATE:
             case COMPRESSION_DEFLATE:
                 if (predictor != 0)
+                {
                     TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+                }
                 break;
         }
 
@@ -644,9 +668,13 @@ int main(int argc, char *argv[])
             for (row = 0; row < length; row++)
             {
                 if (info_hdr.iHeight > 0)
+                {
                     offset = file_hdr.iOffBits + (length - row - 1) * size;
+                }
                 else
+                {
                     offset = file_hdr.iOffBits + row * size;
+                }
                 if (_TIFF_lseek_f(fd, offset, SEEK_SET) == (_TIFF_off_t)-1)
                 {
                     TIFFError(infilename, "scanline %lu: Seek error",
@@ -753,9 +781,13 @@ int main(int argc, char *argv[])
                     {
                         i++;
                         if (comprbuf[i] == 0) /* Next scanline */
+                        {
                             i++;
+                        }
                         else if (comprbuf[i] == 1) /* End of image */
+                        {
                             break;
+                        }
                         else if (comprbuf[i] == 2)
                         { /* Move to... */
                             i++;
@@ -765,7 +797,9 @@ int main(int argc, char *argv[])
                                 i += 2;
                             }
                             else
+                            {
                                 break;
+                            }
                         }
                         else
                         { /* Absolute mode */
@@ -773,9 +807,13 @@ int main(int argc, char *argv[])
                             for (k = 0; k < runlength && j < uncompr_size &&
                                         i < compr_size;
                                  k++)
+                            {
                                 uncomprbuf[j++] = comprbuf[i++];
+                            }
                             if (k & 0x01)
+                            {
                                 i++;
+                            }
                         }
                     }
                 }
@@ -791,9 +829,13 @@ int main(int argc, char *argv[])
                                i < compr_size)
                         {
                             if (runlength & 0x01)
+                            {
                                 uncomprbuf[j++] = (comprbuf[i] & 0xF0) >> 4;
+                            }
                             else
+                            {
                                 uncomprbuf[j++] = comprbuf[i] & 0x0F;
+                            }
                             runlength--;
                         }
                         i++;
@@ -802,9 +844,13 @@ int main(int argc, char *argv[])
                     {
                         i++;
                         if (comprbuf[i] == 0) /* Next scanline */
+                        {
                             i++;
+                        }
                         else if (comprbuf[i] == 1) /* End of image */
+                        {
                             break;
+                        }
                         else if (comprbuf[i] == 2)
                         { /* Move to... */
                             i++;
@@ -814,7 +860,9 @@ int main(int argc, char *argv[])
                                 i += 2;
                             }
                             else
+                            {
                                 break;
+                            }
                         }
                         else
                         { /* Absolute mode */
@@ -824,12 +872,18 @@ int main(int argc, char *argv[])
                                  k++)
                             {
                                 if (k & 0x01)
+                                {
                                     uncomprbuf[j++] = comprbuf[i++] & 0x0F;
+                                }
                                 else
+                                {
                                     uncomprbuf[j++] = (comprbuf[i] & 0xF0) >> 4;
+                                }
                             }
                             if (k & 0x01)
+                            {
                                 i++;
+                            }
                         }
                     }
                 }
@@ -870,18 +924,26 @@ int main(int argc, char *argv[])
 
 bad3:
     if (blue_tbl)
+    {
         _TIFFfree(blue_tbl);
+    }
 bad2:
     if (green_tbl)
+    {
         _TIFFfree(green_tbl);
+    }
 bad1:
     if (red_tbl)
+    {
         _TIFFfree(red_tbl);
+    }
 bad:
     close(fd);
 
     if (out)
+    {
         TIFFClose(out);
+    }
     return 0;
 }
 
@@ -927,9 +989,13 @@ static void rearrangePixels(char *buf, uint32_t width, uint32_t bit_count)
 static int processCompressOptions(char *opt)
 {
     if (strcmp(opt, "none") == 0)
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (strcmp(opt, "packbits") == 0)
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strncmp(opt, "jpeg", 4) == 0)
     {
         char *cp = strchr(opt, ':');
@@ -938,11 +1004,17 @@ static int processCompressOptions(char *opt)
         while (cp)
         {
             if (isdigit((unsigned char)cp[1]))
+            {
                 quality = atoi(cp + 1);
+            }
             else if (cp[1] == 'r')
+            {
                 jpegcolormode = JPEGCOLORMODE_RAW;
+            }
             else
+            {
                 usage();
+            }
 
             cp = strchr(cp + 1, ':');
         }
@@ -951,18 +1023,24 @@ static int processCompressOptions(char *opt)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strncmp(opt, "zip", 3) == 0)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 
@@ -1000,6 +1078,8 @@ static void usage(void)
     setbuf(stderr, buf);
     fprintf(stderr, "%s\n\n", TIFFGetVersion());
     for (i = 0; stuff[i] != NULL; i++)
+    {
         fprintf(stderr, "%s\n", stuff[i]);
+    }
     exit(-1);
 }

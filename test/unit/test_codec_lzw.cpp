@@ -49,7 +49,9 @@ class Lzw : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+        {
             GTEST_SKIP() << "LZW codec not configured";
+        }
     }
 };
 
@@ -91,8 +93,10 @@ class MsbCodeWriter
     std::vector<uint8_t> finish()
     {
         if (bits_ > 0)
+        {
             bytes_.push_back(
                 static_cast<uint8_t>((acc_ << (8 - bits_)) & 0xFF));
+        }
         bits_ = 0;
         return bytes_;
     }
@@ -122,7 +126,9 @@ class LsbCodeWriter
     std::vector<uint8_t> finish()
     {
         if (bits_ > 0)
+        {
             bytes_.push_back(static_cast<uint8_t>(acc_ & 0xFF));
+        }
         bits_ = 0;
         return bytes_;
     }
@@ -215,7 +221,9 @@ class LzwFormat : public ::testing::TestWithParam<Format>
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+        {
             GTEST_SKIP() << "LZW codec not configured";
+        }
     }
 };
 
@@ -236,15 +244,21 @@ TEST_P(LzwFormat, MultiStripRoundTrip)
     /* Position-dependent mix of short runs and literals. */
     std::vector<uint8_t> pixels(kWidth * kLength);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         for (uint32_t x = 0; x < kWidth; x++)
+        {
             pixels[y * kWidth + x] = static_cast<uint8_t>(y * 16 + (x / 3) * 5);
+        }
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open(GetParam().mode);
     ASSERT_NE(w, nullptr);
     setFields(w, kWidth, kLength, kRowsPerStrip);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(w, &pixels[y * kWidth], y, 0), 1) << y;
+    }
     TIFFClose(w);
 
     ErrorCapture capture;
@@ -270,7 +284,9 @@ TEST_F(Lzw, SixteenBitBigEndianRoundTrip)
     constexpr uint32_t kLength = 3;
     std::vector<uint16_t> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint16_t>(0x0102 * (i % 7) + 0x3344);
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open("wb");
@@ -368,7 +384,9 @@ TEST_F(Lzw, CompressibleStripRoundTripsAndShrinks)
     constexpr uint32_t kDim = 256;
     std::vector<uint8_t> pixels(kDim * kDim);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i / 1024);
+    }
     roundTripSingleStrip(pixels, kDim, kDim);
 
     MemoryTiff mem;
@@ -396,7 +414,9 @@ TEST_F(Lzw, ScanlineSkipAheadIsRejected)
     constexpr uint32_t kLength = 4;
     std::vector<uint8_t> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i);
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open("w");
@@ -502,7 +522,9 @@ TEST_F(Lzw, EoiAfterClearZeroFillsAndFails)
     std::memset(out, 0xAA, sizeof(out));
     EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out, 4), -1);
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0);
+    }
     ASSERT_EQ(capture.errors().size(), 1u);
     EXPECT_TRUE(isDiag(capture.errors()[0], "LZWDecode",
                        {"Not enough data", "short 4 bytes"}));

@@ -30,7 +30,9 @@ static int test_extra_samples(void)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
     TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 2);
@@ -75,7 +77,9 @@ static int test_ascii_alias(void)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
     TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
@@ -96,8 +100,7 @@ static int test_ascii_alias(void)
         }
         if (strcmp(p, "alias-test-string") != 0)
         {
-            fprintf(stderr, "ASCII: wrong value at iteration %d: '%s'\n", i,
-                    p);
+            fprintf(stderr, "ASCII: wrong value at iteration %d: '%s'\n", i, p);
             TIFFClose(tif);
             return 1;
         }
@@ -121,7 +124,9 @@ static int test_custom_array(void)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
     TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
@@ -168,7 +173,9 @@ static int test_custom_array_slice(void)
 {
     TIFF *tif = TIFFOpen(fname, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
     TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
@@ -206,9 +213,8 @@ static int test_custom_array_slice(void)
     }
     if (n != 2 || p[0] != 11 || p[1] != 13)
     {
-        fprintf(stderr,
-                "Custom slice: wrong value (n=%u, p[0]=%u, p[1]=%u)\n", n,
-                p[0], p[1]);
+        fprintf(stderr, "Custom slice: wrong value (n=%u, p[0]=%u, p[1]=%u)\n",
+                n, p[0], p[1]);
         TIFFClose(tif);
         return 1;
     }

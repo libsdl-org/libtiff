@@ -69,7 +69,9 @@ static int gen_degenerate(const char *path)
 
     t = TIFFOpen(path, "w");
     if (!t)
+    {
         return 1;
+    }
     TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 8);
     TIFFSetField(t, TIFFTAG_IMAGELENGTH, 8);
     TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8);
@@ -100,7 +102,9 @@ static int find_jpeg_in_pdf(const unsigned char *pdf, size_t pdflen,
     for (i = 0; i + sizeof(dct) - 1 <= pdflen; i++)
     {
         if (memcmp(&pdf[i], dct, sizeof(dct) - 1) == 0)
+        {
             break;
+        }
     }
     if (i + sizeof(dct) - 1 > pdflen)
     {
@@ -110,7 +114,9 @@ static int find_jpeg_in_pdf(const unsigned char *pdf, size_t pdflen,
     for (; i + sizeof(streamkw) - 1 <= pdflen; i++)
     {
         if (memcmp(&pdf[i], streamkw, sizeof(streamkw) - 1) == 0)
+        {
             break;
+        }
     }
     if (i + sizeof(streamkw) - 1 > pdflen)
     {
@@ -119,14 +125,20 @@ static int find_jpeg_in_pdf(const unsigned char *pdf, size_t pdflen,
     }
     i += sizeof(streamkw) - 1;
     if (i < pdflen && pdf[i] == '\r')
+    {
         i++;
+    }
     if (i < pdflen && pdf[i] == '\n')
+    {
         i++;
+    }
     start = i;
     for (; i + sizeof(endstreamkw) - 1 <= pdflen; i++)
     {
         if (memcmp(&pdf[i], endstreamkw, sizeof(endstreamkw) - 1) == 0)
+        {
             break;
+        }
     }
     if (i + sizeof(endstreamkw) - 1 > pdflen)
     {
@@ -135,7 +147,9 @@ static int find_jpeg_in_pdf(const unsigned char *pdf, size_t pdflen,
     }
     end = i;
     while (end > start && (pdf[end - 1] == '\n' || pdf[end - 1] == '\r'))
+    {
         end--;
+    }
     if (end <= start)
     {
         fprintf(stderr, "empty JPEG stream in PDF\n");
@@ -179,7 +193,9 @@ static int check_jpeg_structure(const unsigned char *d, size_t len,
         }
         j = i + 1;
         while (j < len && d[j] == 0xff)
+        {
             j++;
+        }
         if (j >= len)
         {
             fprintf(stderr, "truncated marker at offset %lu\n",
@@ -216,7 +232,9 @@ static int check_jpeg_structure(const unsigned char *d, size_t len,
         }
         if (marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 &&
             marker != 0xc8 && marker != 0xcc)
+        {
             nsof++;
+        }
         else if (marker == 0xdd)
         {
             unsigned int interval;
@@ -234,10 +252,14 @@ static int check_jpeg_structure(const unsigned char *d, size_t len,
             ndri++;
         }
         else if (marker == 0xee)
+        {
             napp14++;
+        }
         i = j + 1 + datalen;
         if (marker == 0xda)
+        {
             break; /* start of scan */
+        }
     }
     /* entropy-coded data */
     while (i < len)
@@ -343,8 +365,7 @@ static uint32_t *read_rgba(TIFF *tif, uint32_t width, uint32_t height)
     return raster;
 }
 
-static int check(const char *tiffpath, const char *pdfpath,
-                 const char *tmppath)
+static int check(const char *tiffpath, const char *pdfpath, const char *tmppath)
 {
     FILE *f;
     long pdfsize;
@@ -402,7 +423,9 @@ static int check(const char *tiffpath, const char *pdfpath,
     TIFFGetField(in, TIFFTAG_PLANARCONFIG, &planar);
     TIFFGetFieldDefaulted(in, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);
     if (rowsperstrip == 0 || rowsperstrip > height)
+    {
         rowsperstrip = height;
+    }
     strips = TIFFNumberOfStrips(in);
     if (!check_jpeg_structure(jpeg, jpeglen, strips,
                               photometric == PHOTOMETRIC_RGB))
@@ -449,7 +472,9 @@ static int check(const char *tiffpath, const char *pdfpath,
     expected = read_rgba(in, width, height);
     TIFFClose(in);
     if (!expected)
+    {
         return 1;
+    }
 
     tmp = TIFFOpen(tmppath, "r");
     if (!tmp)
@@ -522,9 +547,13 @@ static int check(const char *tiffpath, const char *pdfpath,
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "gen-degenerate") == 0)
+    {
         return gen_degenerate(argv[2]);
+    }
     if (argc == 5 && strcmp(argv[1], "check") == 0)
+    {
         return check(argv[2], argv[3], argv[4]);
+    }
     fprintf(stderr,
             "usage: %s gen-degenerate out.tiff | check in.tiff in.pdf "
             "tmp.tiff\n",

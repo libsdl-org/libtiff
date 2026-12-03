@@ -147,7 +147,9 @@ int main(void)
 {
     int ret = write_file();
     if (ret == 0)
+    {
         ret = check_file();
+    }
     unlink(filename);
     return ret;
 }

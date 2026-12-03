@@ -170,9 +170,13 @@ static void WriteTable(FILE *fd, const TIFFFaxTabEnt *T, int Size,
             fprintf(fd, "%s%s%d,%d,%d%s", sep, prebrace, T->State, T->Width,
                     (int)T->Param, postbrace);
             if (((i + 1) % 10) == 0)
+            {
                 sep = ",\n";
+            }
             else
+            {
                 sep = ",";
+            }
             T++;
         }
     }
@@ -184,9 +188,13 @@ static void WriteTable(FILE *fd, const TIFFFaxTabEnt *T, int Size,
             fprintf(fd, "%s%s%3d,%3d,%4d%s", sep, prebrace, T->State, T->Width,
                     (int)T->Param, postbrace);
             if (((i + 1) % 6) == 0)
+            {
                 sep = ",\n ";
+            }
             else
+            {
                 sep = ",";
+            }
             T++;
         }
     }
@@ -206,6 +214,7 @@ int main(int argc, char *argv[])
 #endif
 
     while ((c = getopt(argc, argv, "c:s:bp")) != -1)
+    {
         switch (c)
         {
             case 'c':
@@ -229,6 +238,7 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     outputfile = optind < argc ? argv[optind] : "g3states.h";
     fd = fopen(outputfile, "w");
     if (fd == NULL)

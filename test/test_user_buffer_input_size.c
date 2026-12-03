@@ -141,11 +141,17 @@ static int test_stripped(const char *mode)
 
 done:
     if (ref_tif)
+    {
         TIFFClose(ref_tif);
+    }
     if (expected)
+    {
         _TIFFfree(expected);
+    }
     if (buf)
+    {
         _TIFFfree(buf);
+    }
     TIFFClose(tif);
     return ret;
 }
@@ -161,7 +167,9 @@ static int create_tiled(void)
     uint32_t tile, i;
     TIFF *tif = TIFFOpen(TILED_NAME, "w");
     if (!tif)
+    {
         return 1;
+    }
     if (!TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, TILED_WIDTH) ||
         !TIFFSetField(tif, TIFFTAG_IMAGELENGTH, TILED_HEIGHT) ||
         !TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8) ||
@@ -171,14 +179,20 @@ static int create_tiled(void)
         !TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE) ||
         !TIFFSetField(tif, TIFFTAG_TILEWIDTH, TILE_SIZE) ||
         !TIFFSetField(tif, TIFFTAG_TILELENGTH, TILE_SIZE))
+    {
         goto failure;
+    }
     for (tile = 0; tile < 4; tile++)
     {
         for (i = 0; i < sizeof(tilebuf); i++)
+        {
             tilebuf[i] = tile_pixel(tile, i);
+        }
         if (TIFFWriteEncodedTile(tif, tile, tilebuf, sizeof(tilebuf)) !=
             (tmsize_t)sizeof(tilebuf))
+        {
             goto failure;
+        }
     }
     TIFFClose(tif);
     return 0;

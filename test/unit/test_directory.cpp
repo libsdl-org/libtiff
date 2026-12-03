@@ -72,8 +72,12 @@ size_t warningsSince(ErrorCapture &cap, const Mark &m)
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -82,7 +86,9 @@ std::string joined(const std::vector<std::string> &v)
 {
     std::string out;
     for (const auto &s : v)
+    {
         out += s + "\n";
+    }
     return out;
 }
 
@@ -150,7 +156,9 @@ void writeChain(MemoryTiff &mt, const char *mode = "wl")
     auto tif = adopt(mt.open(mode, cap.options()));
     ASSERT_NE(tif, nullptr);
     for (const Ifd &ifd : kIfds)
+    {
         ASSERT_NO_FATAL_FAILURE(writeIfd(tif.get(), ifd));
+    }
     tif.reset();
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -162,7 +170,9 @@ std::string desc(TIFF *tif)
     const char *value = nullptr;
     if (TIFFGetField(tif, TIFFTAG_IMAGEDESCRIPTION, &value) != 1 ||
         value == nullptr)
+    {
         return "<unset>";
+    }
     return value;
 }
 
@@ -194,10 +204,13 @@ std::vector<std::string> chainDescs(MemoryTiff &mt)
     auto tif = adopt(mt.open("r", cap.options()));
     EXPECT_NE(tif, nullptr);
     if (!tif)
+    {
         return out;
+    }
     do
+    {
         out.push_back(desc(tif.get()));
-    while (TIFFReadDirectory(tif.get()));
+    } while (TIFFReadDirectory(tif.get()));
     tif.reset();
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -832,8 +845,12 @@ void expectUnlinkFails(tdir_t dirn, const char *mode,
         {
             bool all = true;
             for (const char *p : phrases)
+            {
                 if (e.find(p) == std::string::npos)
+                {
                     all = false;
+                }
+            }
             found = found || all;
         }
         EXPECT_TRUE(found) << "dirn " << dirn << "\n" << joined(errs);
@@ -1212,7 +1229,9 @@ TEST(DeferStrileArrayWriting, CloseWithoutForceLeavesUnreadableFile)
     TIFF *tif = mt.open("r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(cap.errorsContain("Incompatible type for \"StripOffsets\""))
         << joined(cap.errors());
     EXPECT_TRUE(anyContains(cap.warnings(), "Invalid data type for tag"))
@@ -1545,7 +1564,9 @@ TEST_P(CorruptCount, FirstDirectoryFailsOpen)
     TIFF *tif = mt.open("r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     ASSERT_EQ(cap.errors().size(), 2u) << joined(cap.errors());
     EXPECT_TRUE(isDiag(cap.errors()[0], "TIFFFetchDirectory",
                        {"Sanity check on directory count"}));

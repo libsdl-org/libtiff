@@ -68,7 +68,9 @@ static int ifd_has_tag(const char *path, uint16_t tag)
     int found = 0;
     FILE *f = fopen(path, "rb");
     if (!f)
+    {
         return -1;
+    }
     if (fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr) || hdr[0] != 'I' ||
         hdr[1] != 'I' || hdr[2] != 42 || hdr[3] != 0)
     {
@@ -91,7 +93,9 @@ static int ifd_has_tag(const char *path, uint16_t tag)
             return -1;
         }
         if ((uint16_t)(entry[0] | (entry[1] << 8)) == tag)
+        {
             found = 1;
+        }
     }
     fclose(f);
     return found;
@@ -104,7 +108,9 @@ static int test_pixarlog_lowbps(int use_colormap, uint16_t bps)
     const char *tag_name = use_colormap ? "cmap" : "tf";
     TIFF *tif = TIFFOpen(fname, "wl");
     if (!tif)
+    {
         return 1;
+    }
 
     uint32_t w = 64, h = 4;
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, w);
@@ -126,13 +132,19 @@ static int test_pixarlog_lowbps(int use_colormap, uint16_t bps)
         return 1;
     }
     for (uint32_t i = 0; i < n; i++)
+    {
         table[i] = (uint16_t)(i * 65535u / (n > 1 ? n - 1 : 1));
+    }
 
     int set_ok;
     if (use_colormap)
+    {
         set_ok = TIFFSetField(tif, TIFFTAG_COLORMAP, table, table, table);
+    }
     else
+    {
         set_ok = TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, table);
+    }
     free(table);
 
     if (!set_ok)
@@ -185,15 +197,21 @@ static int test_pixarlog_lowbps(int use_colormap, uint16_t bps)
 
     tif = TIFFOpen(fname, "r");
     if (!tif)
+    {
         return 1;
+    }
     uint16_t out_bps = 0;
     TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &out_bps);
     uint16_t *r, *g, *b;
     int has_table;
     if (use_colormap)
+    {
         has_table = TIFFGetField(tif, TIFFTAG_COLORMAP, &r, &g, &b);
+    }
     else
+    {
         has_table = TIFFGetField(tif, TIFFTAG_TRANSFERFUNCTION, &r, &g, &b);
+    }
     TIFFClose(tif);
 
     if (out_bps != 8)
@@ -225,7 +243,9 @@ static int test_table(int datafmt, int use_colormap, int expect_table,
     uint16_t *table;
     TIFF *tif = TIFFOpen(fname, "wl");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
@@ -246,7 +266,9 @@ static int test_table(int datafmt, int use_colormap, int expect_table,
         return 1;
     }
     for (uint32_t i = 0; i < entries; i++)
+    {
         table[i] = (uint16_t)(entries == 256U ? i * 257U : i);
+    }
     if (use_colormap)
     {
         if (!TIFFSetField(tif, TIFFTAG_COLORMAP, table, table, table))
@@ -305,21 +327,29 @@ static int test_table(int datafmt, int use_colormap, int expect_table,
 
     TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
     if (!opts)
+    {
         return 1;
+    }
     TIFFOpenOptionsSetWarningHandlerExtR(opts, count_warnings, NULL);
     warning_count = 0;
     tif = TIFFOpenExt(fname, "r", opts);
     TIFFOpenOptionsFree(opts);
     if (!tif)
+    {
         return 1;
+    }
     uint16_t bps = 0;
     uint16_t *r, *g, *b;
     int has_table;
     TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bps);
     if (use_colormap)
+    {
         has_table = TIFFGetField(tif, TIFFTAG_COLORMAP, &r, &g, &b);
+    }
     else
+    {
         has_table = TIFFGetField(tif, TIFFTAG_TRANSFERFUNCTION, &r, &g, &b);
+    }
     TIFFClose(tif);
 
     if (bps != 8)

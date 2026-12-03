@@ -66,12 +66,16 @@ static int record_error(TIFF *tif, void *user_data, const char *module,
     {
         /* Also reported by TWebPFixupTags when reading such a file. */
         if (module && strcmp(module, "TWebPSetupEncode") == 0)
+        {
             rec->setup_encode_contig++;
+        }
     }
     else
     {
         if (strstr(fmt, "not initialized for encoding"))
+        {
             rec->not_initialized++;
+        }
         fprintf(stderr, "error: %s: %s\n", module ? module : "(null)", fmt);
     }
     return 1;
@@ -95,7 +99,9 @@ static TIFF *open_recording(const char *filename, const char *mode,
     TIFF *tif;
     TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
     if (!opts)
+    {
         return NULL;
+    }
     TIFFOpenOptionsSetErrorHandlerExtR(opts, record_error, rec);
     TIFFOpenOptionsSetWarningHandlerExtR(opts, ignore_message, NULL);
     tif = TIFFOpenExt(filename, mode, opts);
@@ -139,7 +145,9 @@ static tmsize_t read_then_write(const char *filename, tmsize_t expected_read,
         ret = -2;
     }
     else
+    {
         ret = TIFFWriteEncodedStrip(tif, 0, buf, expected_read);
+    }
     TIFFClose(tif);
     return ret;
 }
@@ -165,7 +173,9 @@ int main(void)
         return 1;
     }
     if (!set_fields(tif, PLANARCONFIG_SEPARATE))
+    {
         ret = 1;
+    }
     else if (TIFFWriteEncodedStrip(tif, 0, pixels, 12) != -1)
     {
         fprintf(stderr, "Writing separate-plane WebP data was accepted\n");
@@ -187,7 +197,9 @@ int main(void)
         return 1;
     }
     if (!set_fields(tif, PLANARCONFIG_CONTIG))
+    {
         ret = 1;
+    }
     else if (TIFFWriteEncodedStrip(tif, 0, pixels, sizeof(pixels)) == -1)
     {
         fprintf(stderr, "Writing contiguous WebP data failed\n");
@@ -227,7 +239,9 @@ int main(void)
         return 1;
     }
     if (!set_fields(tif, PLANARCONFIG_SEPARATE))
+    {
         ret = 1;
+    }
     else
     {
         for (s = 0; s < 3; s++)

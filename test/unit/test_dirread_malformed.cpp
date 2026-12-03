@@ -71,7 +71,9 @@ std::string joined(const std::vector<std::string> &v)
 {
     std::string out;
     for (const auto &s : v)
+    {
         out += s + "\n";
+    }
     return out;
 }
 
@@ -135,7 +137,9 @@ size_t entrySlotPos(const std::vector<uint8_t> &d, uint64_t ifdOff,
         const size_t e = static_cast<size_t>(ifdOff) + countSize(d) +
                          static_cast<size_t>(i) * entrySize(d);
         if (getN(d, e, 2) == tag)
+        {
             return e + (isBigFile(d) ? 12 : 8);
+        }
     }
     return 0;
 }
@@ -307,7 +311,9 @@ TEST_P(DirReadMalformed, OutOfLineValueAtOddOffsetIsAccepted)
     /* Append a copy of the value at an odd offset and point the entry
      * at it. */
     if (raw.bytes().size() % 2 == 0)
+    {
         raw.bytes().push_back(0);
+    }
     const uint64_t odd = raw.bytes().size();
     ASSERT_EQ(odd % 2, 1u);
     raw.bytes().insert(raw.bytes().end(), kDescription,
@@ -428,7 +434,9 @@ std::vector<uint8_t> buildBigArrayFile(const Format &format)
     const uint64_t strip = raw.addData(kPixels, sizeof(kPixels));
     std::vector<uint8_t> big(kBigCount);
     for (uint32_t i = 0; i < kBigCount; i++)
+    {
         big[i] = bigByte(i);
+    }
     std::vector<RawTiff::Entry> entries = baseEntries(raw, strip);
     entries.push_back(RawTiff::entryRaw(TIFFTAG_XMLPACKET, TIFF_BYTE, kBigCount,
                                         std::move(big)));
@@ -442,17 +450,23 @@ std::vector<uint8_t> buildBigArrayFile(const Format &format)
     uint32_t count = 0;
     void *data = nullptr;
     if (TIFFGetField(tif, TIFFTAG_XMLPACKET, &count, &data) != 1)
+    {
         return ::testing::AssertionFailure() << "XMLPacket not read";
+    }
     if (count != kBigCount)
+    {
         return ::testing::AssertionFailure() << "count " << count;
+    }
     const uint8_t *bytes = static_cast<const uint8_t *>(data);
     /* Spot-check around the 1MB progressive-read boundary and the ends. */
     for (uint32_t i : {0u, 1024u * 1024u - 1, 1024u * 1024u, 1024u * 1024u + 1,
                        kBigCount - 1})
     {
         if (bytes[i] != bigByte(i))
+        {
             return ::testing::AssertionFailure()
                    << "byte " << i << " is " << int(bytes[i]);
+        }
     }
     return ::testing::AssertionSuccess();
 }
@@ -528,9 +542,13 @@ TEST(DirReadMalformedFixed, LargeOutOfLineArrayReadFaultSweepFailsCleanly)
         uint32_t count = 0;
         void *data = nullptr;
         if (TIFFGetField(tif.get(), TIFFTAG_XMLPACKET, &count, &data) == 1)
+        {
             EXPECT_TRUE(bigArrayReadsBack(tif.get()));
+        }
         else
+        {
             EXPECT_FALSE(cap.errors().empty() && cap.warnings().empty());
+        }
     }
 }
 

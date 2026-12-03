@@ -34,7 +34,9 @@ static int create_test_file(const char *filename)
 
     TIFF *tif = TIFFOpen(filename, "w");
     if (tif == NULL)
+    {
         return 0;
+    }
 
     if (!TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 4) ||
         !TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2) ||

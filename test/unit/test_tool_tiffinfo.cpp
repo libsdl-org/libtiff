@@ -66,7 +66,9 @@ struct TiffCloser
     void operator()(TIFF *tif) const
     {
         if (tif != nullptr)
+        {
             TIFFClose(tif);
+        }
     }
 };
 using TiffPtr = std::unique_ptr<TIFF, TiffCloser>;
@@ -92,7 +94,9 @@ void expectLinesInOrder(const std::string &text,
             << "complete line not found in order: \"" << line << "\"\noutput:\n"
             << text;
         if (at == std::string::npos)
+        {
             return;
+        }
         pos = at + 1;
     }
 }
@@ -109,7 +113,9 @@ void expectInOrder(const std::string &text,
             << "substring not found in order: \"" << piece << "\"\noutput:\n"
             << text;
         if (at == std::string::npos)
+        {
             return;
+        }
         pos = at + piece.size();
     }
 }
@@ -119,7 +125,9 @@ size_t countOf(const std::string &text, const std::string &piece)
     size_t count = 0;
     for (size_t pos = text.find(piece); pos != std::string::npos;
          pos = text.find(piece, pos + piece.size()))
+    {
         count++;
+    }
     return count;
 }
 
@@ -157,7 +165,9 @@ void writeGreyFile(const std::string &path, uint32_t width, uint32_t length,
     ASSERT_NO_FATAL_FAILURE(
         setGreyFields(tif.get(), width, length, rowsPerStrip));
     if (extra)
+    {
         extra(tif.get());
+    }
     std::vector<uint8_t> row(width);
     for (uint32_t y = 0; y < length; y++)
     {
@@ -221,7 +231,9 @@ long rowsPerStripOf(const std::string &text)
     const std::string key = "  Rows/Strip: ";
     const size_t at = text.find(key);
     if (at == std::string::npos)
+    {
         return -1;
+    }
     return std::strtol(text.c_str() + at + key.size(), nullptr, 10);
 }
 
@@ -235,7 +247,9 @@ std::vector<uint64_t> directoryOffsets(const std::string &text)
     {
         const size_t open = text.find('(', pos);
         if (open == std::string::npos)
+        {
             break;
+        }
         offsets.push_back(std::strtoull(text.c_str() + open + 1, nullptr, 10));
     }
     return offsets;
@@ -641,7 +655,9 @@ TEST(TiffinfoOptions, StripChoppingOptionSplitsLargeStrips)
                   1);
     }
     if (choppedRows == 64)
+    {
         GTEST_SKIP() << "strip chopping not enabled in this build";
+    }
 
     const ToolResult plain = runTiffinfo({file.path()});
     EXPECT_EQ(plain.exitCode, 0);
@@ -722,7 +738,9 @@ TEST(TiffinfoOptions, MemoryLimitBlocksOversizeStripRead)
 TEST(TiffinfoOptions, JpegTablesOptionIsANoOpForModernJpeg)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
         GTEST_SKIP() << "JPEG codec not configured";
+    }
 
     TempFile file("tiffinfo-jpeg.tif");
     {
@@ -735,7 +753,9 @@ TEST(TiffinfoOptions, JpegTablesOptionIsANoOpForModernJpeg)
                   1);
         std::vector<uint8_t> row(16, 0x80);
         for (uint32_t y = 0; y < 16; y++)
+        {
             ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), y, 0), 1);
+        }
         tif.reset();
         EXPECT_TRUE(cap.errors().empty());
     }

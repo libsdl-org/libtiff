@@ -127,7 +127,9 @@ class CodecRegistration
     void reset()
     {
         if (codec_)
+        {
             TIFFUnRegisterCODEC(codec_);
+        }
         codec_ = nullptr;
     }
 
@@ -172,7 +174,9 @@ size_t countCodecs(const TIFFCodec *codecs)
 {
     size_t n = 0;
     while (codecs[n].name != nullptr)
+    {
         ++n;
+    }
     return n;
 }
 
@@ -378,7 +382,9 @@ TEST_F(CodecTest, ConfiguredListContainsExactlyTheConfiguredBuiltins)
         EXPECT_STREQ(c.name, found->name);
         EXPECT_EQ(c.init, found->init);
         if (c.scheme == COMPRESSION_NONE)
+        {
             sawNone = true;
+        }
     }
     EXPECT_TRUE(sawNone);
 
@@ -386,12 +392,18 @@ TEST_F(CodecTest, ConfiguredListContainsExactlyTheConfiguredBuiltins)
     for (uint16_t scheme : kBuiltinSchemes)
     {
         if (!TIFFIsCODECConfigured(scheme))
+        {
             continue;
+        }
         SCOPED_TRACE(scheme);
         size_t matches = 0;
         for (size_t i = 0; i < n; ++i)
+        {
             if (list.get()[i].scheme == scheme)
+            {
                 ++matches;
+            }
+        }
         EXPECT_EQ(matches, 1u);
     }
 }
@@ -429,7 +441,9 @@ TEST_F(CodecTest, ConfiguredListIncludesRegisteredCodecFirst)
     ASSERT_NE(list, nullptr);
     EXPECT_EQ(countCodecs(list.get()), before);
     for (size_t i = 0; i < before; ++i)
+    {
         EXPECT_NE(list.get()[i].scheme, kCustomScheme);
+    }
 }
 
 TEST_F(CodecTest, ConfiguredListShowsOverriddenBuiltinTwice)
@@ -446,8 +460,12 @@ TEST_F(CodecTest, ConfiguredListShowsOverriddenBuiltinTwice)
     const size_t n = countCodecs(list.get());
     std::vector<std::string> names;
     for (size_t i = 0; i < n; ++i)
+    {
         if (list.get()[i].scheme == COMPRESSION_NONE)
+        {
             names.push_back(list.get()[i].name);
+        }
+    }
     ASSERT_EQ(names.size(), 2u);
     EXPECT_EQ(names[0], "UnitTestNone");
     EXPECT_EQ(names[1], "None");
@@ -717,11 +735,15 @@ TEST_F(CodecTest, MaxCompressionRatioForDeflate)
                                              ? "legacy Deflate codec identifier"
                                              : nullptr));
         if (TIFFIsCODECConfigured(scheme))
+        {
             /* Current implementation value (zlib's worst-case bound). */
             EXPECT_EQ(ratio, 1032u);
+        }
         else
+        {
             /* An unconfigured codec leaves the ratio unknown. */
             EXPECT_EQ(ratio, 0u);
+        }
     }
 }
 
@@ -729,7 +751,9 @@ TEST_F(CodecTest, MaxCompressionRatioForLZWAndPackBits)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_LZW) &&
         !TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "neither LZW nor PackBits is configured";
+    }
     if (TIFFIsCODECConfigured(COMPRESSION_LZW))
     {
         uint64_t ratio = 99;

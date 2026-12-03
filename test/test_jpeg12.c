@@ -79,7 +79,9 @@ static unsigned get_sample(const unsigned char *buf, tmsize_t i)
     const unsigned char *p = buf + (i / 2) * 3;
 
     if (i % 2 == 0)
+    {
         return ((unsigned)p[0] << 4) | (p[1] >> 4);
+    }
     return ((unsigned)(p[1] & 0x0f) << 8) | p[2];
 }
 
@@ -129,14 +131,20 @@ static int write_file(const char *filename, uint32_t length,
     {
         uint32_t rows = length - strip * rowsperstrip;
         if (rows > rowsperstrip)
+        {
             rows = rowsperstrip;
+        }
         size = TIFFVStripSize(tif, rows);
         for (i = 0; i < size * 2 / 3; i++)
         {
             if (strip + 1 < nstrips)
+            {
                 put_sample(buf, i, (unsigned)((i * 2654435761U) >> 20));
+            }
             else
+            {
                 put_sample(buf, i, VALUE);
+            }
         }
         if (TIFFWriteEncodedStrip(tif, strip, buf, size) != size)
         {
@@ -206,14 +214,18 @@ static int test_mcu_padding(void)
                 ret = 1;
             }
             else
+            {
                 ret =
                     check_strip(tif, 1, PADDING_LENGTH - PADDING_ROWSPERSTRIP);
+            }
             TIFFClose(tif);
         }
     }
     unlink(padding_filename);
     if (ret != 0)
+    {
         fprintf(stderr, "test_mcu_padding failed\n");
+    }
     return ret;
 }
 
@@ -239,7 +251,9 @@ static int test_raw_read(void)
     }
     unlink(raw_filename);
     if (ret != 0)
+    {
         fprintf(stderr, "test_raw_read failed\n");
+    }
     return ret;
 }
 

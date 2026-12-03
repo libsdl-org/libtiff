@@ -48,12 +48,18 @@ int main(int argc, char **argv)
     programName = argv[0];
 
     if (argc != 4)
+    {
         Usage();
+    }
 
     if (!strcmp(argv[1], "-depth"))
+    {
         bits_per_pixel = atoi(argv[2]);
+    }
     else
+    {
         Usage();
+    }
 
     switch (bits_per_pixel)
     {
@@ -83,7 +89,9 @@ int main(int argc, char **argv)
 
     gray[0] = 3000;
     for (i = 1; i < cmsize; i++)
+    {
         gray[i] = (uint16_t)(-log10((double)i / (cmsize - 1)) * 1000);
+    }
 
     refblackwhite[0] = 0.0;
     refblackwhite[1] = (float)((1UL << bits_per_pixel) - 1);

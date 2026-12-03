@@ -117,7 +117,9 @@ int main(int argc, char *argv[])
         {
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = (uint32_t)atoi(optarg);
@@ -136,23 +138,41 @@ int main(int argc, char *argv[])
                 break;
             case 'd': /* type of samples in input image */
                 if (strncmp(optarg, "byte", 4) == 0)
+                {
                     dtype = TIFF_BYTE;
+                }
                 else if (strncmp(optarg, "short", 5) == 0)
+                {
                     dtype = TIFF_SHORT;
+                }
                 else if (strncmp(optarg, "long", 4) == 0)
+                {
                     dtype = TIFF_LONG;
+                }
                 else if (strncmp(optarg, "sbyte", 5) == 0)
+                {
                     dtype = TIFF_SBYTE;
+                }
                 else if (strncmp(optarg, "sshort", 6) == 0)
+                {
                     dtype = TIFF_SSHORT;
+                }
                 else if (strncmp(optarg, "slong", 5) == 0)
+                {
                     dtype = TIFF_SLONG;
+                }
                 else if (strncmp(optarg, "float", 5) == 0)
+                {
                     dtype = TIFF_FLOAT;
+                }
                 else if (strncmp(optarg, "double", 6) == 0)
+                {
                     dtype = TIFF_DOUBLE;
+                }
                 else
+                {
                     dtype = TIFF_BYTE;
+                }
                 depth = (int16_t)TIFFDataWidth(dtype);
                 break;
             case 'L': /* input has lsb-to-msb fillorder */
@@ -163,34 +183,58 @@ int main(int argc, char *argv[])
                 break;
             case 'p': /* photometric interpretation */
                 if (strncmp(optarg, "miniswhite", 10) == 0)
+                {
                     photometric = PHOTOMETRIC_MINISWHITE;
+                }
                 else if (strncmp(optarg, "minisblack", 10) == 0)
+                {
                     photometric = PHOTOMETRIC_MINISBLACK;
+                }
                 else if (strncmp(optarg, "rgb", 3) == 0)
+                {
                     photometric = PHOTOMETRIC_RGB;
+                }
                 else if (strncmp(optarg, "cmyk", 4) == 0)
+                {
                     photometric = PHOTOMETRIC_SEPARATED;
+                }
                 else if (strncmp(optarg, "ycbcr", 5) == 0)
+                {
                     photometric = PHOTOMETRIC_YCBCR;
+                }
                 else if (strncmp(optarg, "cielab", 6) == 0)
+                {
                     photometric = PHOTOMETRIC_CIELAB;
+                }
                 else if (strncmp(optarg, "icclab", 6) == 0)
+                {
                     photometric = PHOTOMETRIC_ICCLAB;
+                }
                 else if (strncmp(optarg, "itulab", 6) == 0)
+                {
                     photometric = PHOTOMETRIC_ITULAB;
+                }
                 else
+                {
                     photometric = PHOTOMETRIC_MINISBLACK;
+                }
                 break;
             case 's': /* do we need to swap bytes? */
                 swab = 1;
                 break;
             case 'i': /* type of interleaving */
                 if (strncmp(optarg, "pixel", 4) == 0)
+                {
                     interleaving = PIXEL;
+                }
                 else if (strncmp(optarg, "band", 6) == 0)
+                {
                     interleaving = BAND;
+                }
                 else
+                {
                     interleaving = PIXEL;
+                }
                 break;
             case 'o':
                 outfilename = optarg;
@@ -203,7 +247,9 @@ int main(int argc, char *argv[])
     }
 
     if (argc - optind < 2)
+    {
         usage(EXIT_FAILURE);
+    }
 
     fd = open(argv[optind], O_RDONLY | O_BINARY, 0);
     if (fd < 0)
@@ -270,7 +316,9 @@ int main(int argc, char *argv[])
     }
 
     if (outfilename == NULL)
+    {
         outfilename = argv[optind + 1];
+    }
     out = TIFFOpen(outfilename, "w");
     if (out == NULL)
     {
@@ -317,14 +365,18 @@ int main(int argc, char *argv[])
             break;
     }
     if (compression == (uint16_t)-1)
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
     switch (compression)
     {
         case COMPRESSION_JPEG:
             if (photometric == PHOTOMETRIC_RGB &&
                 jpegcolormode == JPEGCOLORMODE_RGB)
+            {
                 photometric = PHOTOMETRIC_YCBCR;
+            }
             TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
             TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
             break;
@@ -332,7 +384,9 @@ int main(int argc, char *argv[])
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
             if (predictor != 0)
+            {
                 TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+            }
             break;
         default:
             break;
@@ -463,7 +517,9 @@ int main(int argc, char *argv[])
                         break;
                     }
                     if (swab) /* Swap bytes if needed */
+                    {
                         swapBytesInScanline(buf, width, dtype);
+                    }
                     for (col = 0; col < width; col++)
                     {
                         uint64_t sample_index64 =
@@ -496,7 +552,9 @@ int main(int argc, char *argv[])
                                (size_t)depth);
                     }
                     if (!row_ok)
+                    {
                         break;
+                    }
                 }
                 break;
             case PIXEL: /* pixel interleaved data */
@@ -509,7 +567,9 @@ int main(int argc, char *argv[])
                     break;
                 }
                 if (swab) /* Swap bytes if needed */
+                {
                     swapBytesInScanline(buf1, width, dtype);
+                }
                 break;
         }
         if (!row_ok)
@@ -527,9 +587,13 @@ int main(int argc, char *argv[])
         }
     }
     if (buf)
+    {
         _TIFFfree(buf);
+    }
     if (buf1)
+    {
         _TIFFfree(buf1);
+    }
     TIFFClose(out);
     close(fd);
     return (EXIT_SUCCESS);
@@ -604,7 +668,9 @@ static int guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size,
         return -1;
     }
     else
+    {
         imagesize = (uint32_t)((filestat.st_size - hdr_size) / nbands / depth);
+    }
 
     if (*width != 0 && *length == 0)
     {
@@ -655,7 +721,9 @@ static int guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size,
                 }
                 h = imagesize / w;
                 if (h < 2)
+                {
                     continue;
+                }
                 /* reads 2 lines at the middle of the image and calculate their
                  * correlation. it works for h >= 2. (in this case it will
                  * compare line 0 and line 1 */
@@ -864,7 +932,9 @@ static double correlation(void *buf1, void *buf2, uint32_t n_elem,
     D1 -= M1 * M1 * n_elem;
     D2 -= M2 * M2 * n_elem;
     if (TIFF_DOUBLE_EQ(D1 * D2, 0.0))
+    {
         return 0.0; /* avoid divide by zero */
+    }
     K = (K - M1 * M2 * n_elem) / sqrt(D1 * D2);
 
     return K;
@@ -873,9 +943,13 @@ static double correlation(void *buf1, void *buf2, uint32_t n_elem,
 static int processCompressOptions(char *opt)
 {
     if (strcmp(opt, "none") == 0)
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (strcmp(opt, "packbits") == 0)
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strncmp(opt, "jpeg", 4) == 0)
     {
         char *cp = strchr(opt, ':');
@@ -884,11 +958,17 @@ static int processCompressOptions(char *opt)
         while (cp)
         {
             if (isdigit((unsigned char)cp[1]))
+            {
                 quality = atoi(cp + 1);
+            }
             else if (cp[1] == 'r')
+            {
                 jpegcolormode = JPEGCOLORMODE_RAW;
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
 
             cp = strchr(cp + 1, ':');
         }
@@ -897,18 +977,24 @@ static int processCompressOptions(char *opt)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strncmp(opt, "zip", 3) == 0)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 

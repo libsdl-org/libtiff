@@ -151,7 +151,9 @@ static int patch_IFD_next_offset(TIFF *tif, uint64_t dir_off,
         uint16_t cnt = 0;
         uint64_t rr = TIFFReadFile_M(tif, &cnt, 2);
         if (TIFFIsByteSwapped(tif))
+        {
             TIFFSwabShort(&cnt);
+        }
         ss = TIFFSeekFile_M(tif, dir_off + cnt * 12U + 2U, 0);
         /* Patch offset with new value. */
         uint32_t wt;
@@ -166,7 +168,9 @@ static int patch_IFD_next_offset(TIFF *tif, uint64_t dir_off,
             return 1;
         }
         if (TIFFIsByteSwapped(tif))
+        {
             TIFFSwabLong(&wt);
+        }
         rr = TIFFWriteFile_M(tif, &wt, 4);
         (void)ss; /* ss, rr for debugging purposes - avoiding warnings */
         (void)rr;
@@ -179,13 +183,17 @@ static int patch_IFD_next_offset(TIFF *tif, uint64_t dir_off,
         uint64_t cnt64 = 0;
         uint64_t rr = TIFFReadFile_M(tif, &cnt64, 8);
         if (TIFFIsByteSwapped(tif))
+        {
             TIFFSwabLong8(&cnt64);
+        }
         ss = TIFFSeekFile_M(tif, dir_off + cnt64 * 20U + 8U, 0);
         /* Patch offset with new value. */
         uint64_t wt64;
         wt64 = new_next_off_value;
         if (TIFFIsByteSwapped(tif))
+        {
             TIFFSwabLong8(&wt64);
+        }
         rr = TIFFWriteFile_M(tif, &wt64, 8);
         (void)ss; /* ss, rr for debugging purposes - avoiding warnings */
         (void)rr;
@@ -209,7 +217,9 @@ static int is_requested_directory(TIFF *tif, int requested_dir_number,
 
     /* Check for reading errors */
     if (ptr != NULL)
+    {
         auxStr = strchr(ptr, ' ');
+    }
 
     if (ptr == NULL || auxStr == NULL || strncmp(auxStr, " th.", 4))
     {
@@ -429,7 +439,9 @@ static int test_subifd_loop(void)
     for (i = 0; i < 6; i++)
     {
         if (!TIFFReadDirectory(tif))
+        {
             break;
+        }
     }
     if (i != 4)
     {
@@ -447,7 +459,9 @@ static int test_subifd_loop(void)
      * Finally go back to main-IFD and check if right IFD is loaded.
      */
     if (!TIFFSetDirectory(tif, 1))
+    {
         ret = 1;
+    }
 
     /* Check if there are SubIFD subfiles */
     if (TIFFGetField(tif, TIFFTAG_SUBIFD, &number_of_sub_IFDs, &ptr) &&
@@ -462,7 +476,9 @@ static int test_subifd_loop(void)
             /* Read SubIFD directory directly via offset.
              * SubIFDs PageName string contains numbers 200 to 202. */
             if (!TIFFSetSubDirectory(tif, sub_IFDs_offsets[i]))
+            {
                 ret = 1;
+            }
             if (!is_requested_directory(tif, 200 + i, filename))
             {
                 fprintf(stderr, "(32) Expected SubIFD %d to be loaded.\n", i);
@@ -473,7 +489,9 @@ static int test_subifd_loop(void)
             for (n = 0; n < number_of_sub_IFDs; n++)
             {
                 if (!TIFFReadDirectory(tif))
+                {
                     break;
+                }
             }
             if ((i + n) != 2)
             {
@@ -484,7 +502,9 @@ static int test_subifd_loop(void)
         }
         /* Go back to main-IFD chain and re-read that main-IFD directory */
         if (!TIFFSetDirectory(tif, 3))
+        {
             ret = 1;
+        }
         if (!is_requested_directory(tif, 3, filename))
         {
             fprintf(stderr, "(34) Expected fourth main IFD to be loaded\n");
@@ -537,7 +557,9 @@ static int test_write_link_loop(unsigned int openMode)
         for (int k = 0; k <= i; k++)
         {
             if (write_data_to_current_directory(tif, k, false))
+            {
                 goto failure;
+            }
             TIFFWriteDirectory_M(tif, filename, __LINE__);
             TIFFSetDirectory_M(tif, (tdir_t)k, filename, __LINE__);
             /* Get IFD offsets to patch next offset link. */

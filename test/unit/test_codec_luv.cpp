@@ -64,7 +64,9 @@ class Luv : public ::testing::Test
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG) ||
             !TIFFIsCODECConfigured(COMPRESSION_SGILOG24))
+        {
             GTEST_SKIP() << "SGILog codecs not configured";
+        }
     }
 };
 
@@ -137,12 +139,14 @@ std::vector<int16_t> readBack16(MemoryTiff &mem, uint32_t width,
         EXPECT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_16BIT),
                   1);
         for (uint32_t y = 0; y < length; y++)
+        {
             EXPECT_EQ(
                 TIFFReadScanline(
                     r, &out[static_cast<size_t>(y) * width * samplesPerPixel],
                     y, 0),
                 1)
                 << y;
+        }
         EXPECT_TRUE(capture.errors().empty());
         EXPECT_TRUE(capture.warnings().empty());
         TIFFClose(r);
@@ -398,9 +402,13 @@ TEST_F(Luv, SixteenBitRoundTrip)
     for (size_t i = 0; i < rough.size(); i++)
     {
         if (i % 3 == 0)
+        {
             EXPECT_EQ(roughOut[i], rough[i]) << i; /* L exact */
+        }
         else
+        {
             EXPECT_NEAR(roughOut[i], rough[i], 41) << i;
+        }
     }
 }
 
@@ -446,7 +454,9 @@ TEST_F(Luv, CrossEndianWriteCorruptsDataIssue1016)
     ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
     /* The caller's buffer has been byte-swapped in place... */
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         EXPECT_EQ(buf[i], swap16(pixels[i])) << i;
+    }
     TIFFClose(w);
     /* ...with no diagnostic. */
     EXPECT_TRUE(capture.errors().empty());
@@ -460,7 +470,9 @@ TEST_F(Luv, CrossEndianWriteCorruptsDataIssue1016)
     const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
     ASSERT_EQ(out.size(), pixels.size());
     for (size_t i = 0; i < pixels.size(); i += 3)
+    {
         EXPECT_EQ(out[i], swap16(pixels[i])) << i;
+    }
 }
 
 TEST_F(Luv, ReadGuessesSixteenBitFromFileHeader)
@@ -524,7 +536,9 @@ TEST_F(Luv, RawDataFmtExposesEncodedCodes)
     const uint32_t expected =
         (static_cast<uint32_t>(13314) << 16) | (kUe << 8) | kVe;
     for (uint32_t x = 0; x < kWidth; x++)
+    {
         EXPECT_EQ(codes[x], expected) << x;
+    }
     EXPECT_TRUE(capture.errors().empty());
 }
 
@@ -699,7 +713,9 @@ TEST_F(Luv, SgiLog24LowLuminanceWrapsIssue1017)
     const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
     ASSERT_EQ(out.size(), pixels.size());
     for (uint32_t x = 0; x < kWidth; x++)
+    {
         EXPECT_EQ(out[x * 3], mapping[x].out) << "pixel " << x;
+    }
 }
 
 TEST_F(Luv, LogLSixteenBitRoundTripIsExact)
@@ -749,7 +765,9 @@ TEST_F(Luv, LogLFloatRoundTripWithinTolerance)
     ASSERT_EQ(TIFFReadScanline(r, out, 0, 0), 1);
     EXPECT_EQ(out[0], 0.f);
     for (uint32_t x = 1; x < kWidth; x++)
+    {
         EXPECT_NEAR(out[x], pixels[x], 0.003 * std::fabs(pixels[x])) << x;
+    }
     EXPECT_TRUE(capture.errors().empty());
     TIFFClose(r);
 }
@@ -794,7 +812,9 @@ TEST_F(Luv, TruncatedStripFailsAndZeroFills)
         decodeRawCodes(mem, kWidth, capture, result);
     EXPECT_EQ(result, -1);
     for (uint32_t x = 0; x < kWidth; x++)
+    {
         EXPECT_EQ(codes[x], 0u) << x;
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(
         isDiag(capture.errors()[0], "LogLuvDecode32", {"Not enough data"}));
@@ -880,7 +900,9 @@ TEST_F(Luv, ReadFaultFailsDecode)
     mem.resetFaults();
     EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         EXPECT_EQ(out[i], pixels[i]) << i;
+    }
     TIFFClose(r);
 }
 

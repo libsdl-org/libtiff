@@ -272,7 +272,9 @@ static void testRemovalAfterRejectedShrink(void)
     nodeCharge = tif.tif_cur_cumulated_mem_alloc - emptyCharge;
     CHECK(nodeCharge > 0, "a node is accounted");
     for (i = 1; i < 40; i++)
+    {
         CHECK(TIFFHashSetInsert(set, &values[i]), "insert past first growth");
+    }
     CHECK(tif.tif_cur_cumulated_mem_alloc > emptyCharge + 40 * nodeCharge,
           "the table has grown");
     CHECK(errors == 0, "no error while there is room");
@@ -286,8 +288,10 @@ static void testRemovalAfterRejectedShrink(void)
     CHECK(TIFFHashSetLookup(set, &values[0]) == NULL,
           "the removed element is absent");
     for (i = 1; i < 40; i++)
+    {
         CHECK(TIFFHashSetLookup(set, &values[i]) == &values[i],
               "other elements stay reachable after a rejected shrink");
+    }
 
     /* With room again, the next removal shrinks the table. */
     tif.tif_max_cumulated_mem_alloc = TEST_BUDGET;
@@ -296,8 +300,10 @@ static void testRemovalAfterRejectedShrink(void)
     CHECK(tif.tif_cur_cumulated_mem_alloc == emptyCharge + 40 * nodeCharge,
           "the table is back to its first size");
     for (i = 2; i < 40; i++)
+    {
         CHECK(TIFFHashSetLookup(set, &values[i]) == &values[i],
               "other elements stay reachable after a shrink");
+    }
     TIFFHashSetDestroy(set);
     CHECK(tif.tif_cur_cumulated_mem_alloc == 0,
           "destroy releases the table and all nodes");

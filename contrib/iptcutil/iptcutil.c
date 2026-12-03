@@ -112,9 +112,13 @@ static void formatString(FILE *ofile, const char *s, int len)
                 break;
             default:
                 if (iscntrl(c))
+                {
                     fprintf(ofile, "&#%d;", c);
+                }
                 else
+                {
                     putc(*s, ofile);
+                }
                 break;
         }
     }
@@ -143,7 +147,9 @@ static html_code html_codes[] = {
 static size_t convertHTMLcodes(char *s, size_t len)
 {
     if (len == 0 || s == (char *)NULL || *s == '\0')
+    {
         return 0;
+    }
 
     if (s[1] == '#')
     {
@@ -157,10 +163,14 @@ static size_t convertHTMLcodes(char *s, size_t len)
             {
                 o++;
                 if (o > 5)
+                {
                     break;
+                }
             }
             if (o < 5u && o < len)
+            {
                 strcpy(s + 1u, s + 1u + o);
+            }
             *s = (char)val;
             return o;
         }
@@ -172,6 +182,7 @@ static size_t convertHTMLcodes(char *s, size_t len)
         for (i = 0; i < codes; i++)
         {
             if ((size_t)(html_codes[i].len) <= len)
+            {
                 if (STRNICMP(s, html_codes[i].code,
                              (size_t)html_codes[i].len) == 0)
                 {
@@ -179,6 +190,7 @@ static size_t convertHTMLcodes(char *s, size_t len)
                     *s = html_codes[i].val;
                     return (size_t)(html_codes[i].len - 1);
                 }
+            }
         }
     }
 
@@ -205,7 +217,9 @@ static int formatIPTC(FILE *ifile, FILE *ofile)
     while (c != EOF)
     {
         if (c == 0x1c)
+        {
             foundiptc = 1;
+        }
         else
         {
             if (foundiptc)
@@ -223,26 +237,38 @@ static int formatIPTC(FILE *ifile, FILE *ofile)
          */
         dataset = getc(ifile);
         if (dataset == EOF)
+        {
             return -1;
+        }
         recnum = getc(ifile);
         if (recnum == EOF)
+        {
             return -1;
+        }
         /* try to match this record to one of the ones in our named table */
         for (i = 0; i < tagcount; i++)
         {
             if (tags[i].id == recnum)
+            {
                 break;
+            }
         }
         if (i < tagcount)
+        {
             readable = tags[i].name;
+        }
         else
+        {
             readable = "";
+        }
 
         /* then we decode the length of the block that follows - long or short
          * fmt */
         c = getc(ifile);
         if (c == EOF)
+        {
             return 0;
+        }
         if (c & (unsigned char)0x80)
         {
             unsigned char buffer[4];
@@ -252,7 +278,9 @@ static int formatIPTC(FILE *ifile, FILE *ofile)
             {
                 c = getc(ifile);
                 if (c == EOF)
+                {
                     return -1;
+                }
                 buffer[i] = (unsigned char)c;
             }
             taglen_ul = (((unsigned long)buffer[0]) << 24) |
@@ -273,7 +301,9 @@ static int formatIPTC(FILE *ifile, FILE *ofile)
             taglen = x << 8;
             x = getc(ifile);
             if (x == EOF)
+            {
                 return -1;
+            }
             taglen |= (long)x;
         }
         /* Place limits on tag length */
@@ -304,11 +334,15 @@ static int formatIPTC(FILE *ifile, FILE *ofile)
 
         /* now finish up by formatting this binary data into ASCII equivalent */
         if (strlen(readable) > 0)
+        {
             fprintf(ofile, "%u#%u#%s=", (unsigned int)dataset,
                     (unsigned int)recnum, readable);
+        }
         else
+        {
             fprintf(ofile, "%u#%u=", (unsigned int)dataset,
                     (unsigned int)recnum);
+        }
         /* Silence Coverity Scan warning about tainted_data: Passing tainted
          * expression *str to formatString, which uses it as an offset. */
         /* coverity[tainted_data:SUPPRESS] */
@@ -337,16 +371,22 @@ static char *super_fgets(char *b, int *blen, FILE *file)
     {
         c = fgetc(file);
         if (c == EOF || c == '\n')
+        {
             break;
+        }
         if ((int)(q - b + 1) >= len)
         {
             ptrdiff_t tlen = q - b;
             if (len > (INT_MAX - 2) / 2)
+            {
                 return NULL;
+            }
             len *= 2;
             b = (char *)realloc(b, (size_t)len + 2);
             if (b == NULL)
+            {
                 break;
+            }
             q = b + tlen;
         }
         *q = (char)c;
@@ -358,7 +398,9 @@ static char *super_fgets(char *b, int *blen, FILE *file)
 
         tlen = (int)(q - b);
         if (tlen == 0)
+        {
             return NULL;
+        }
         b[tlen] = '\0';
         *blen = ++tlen;
     }
@@ -417,9 +459,13 @@ int main(int argc, char *argv[])
                     break;
                 case 'i':
                     if (mode == 0)
+                    {
                         ifile = fopen(argv[++i], "rb");
+                    }
                     else
+                    {
                         ifile = fopen(argv[++i], "rt");
+                    }
                     if (ifile == (FILE *)NULL)
                     {
                         printf("Unable to open: %s\n", argv[i]);
@@ -428,9 +474,13 @@ int main(int argc, char *argv[])
                     break;
                 case 'o':
                     if (mode == 0)
+                    {
                         ofile = fopen(argv[++i], "wt");
+                    }
                     else
+                    {
                         ofile = fopen(argv[++i], "wb");
+                    }
                     if (ofile == (FILE *)NULL)
                     {
                         printf("Unable to open: %s\n", argv[i]);
@@ -450,7 +500,9 @@ int main(int argc, char *argv[])
     }
 
     if (mode == 0) /* handle binary iptc info */
+    {
         formatIPTC(ifile, ofile);
+    }
 
     if (mode == 1) /* handle text form of iptc info */
     {
@@ -502,9 +554,13 @@ int main(int argc, char *argv[])
                                      &brkused2, &next2, &quoted2) == 0)
                     {
                         if (state2 == 0)
+                        {
                             dataset = (unsigned char)atoi(newstr);
+                        }
                         else if (state2 == 1)
+                        {
                             recnum = (unsigned char)atoi(newstr);
+                        }
                         state2++;
                     }
                 }
@@ -544,7 +600,9 @@ int main(int argc, char *argv[])
                     }
                     next2 = 0;
                     while (len--)
+                    {
                         fputc(token[next2++], ofile);
+                    }
                 }
                 state++;
             }
@@ -761,9 +819,13 @@ static int sindex(char ch, const char *string)
 {
     const char *cp;
     for (cp = string; *cp; ++cp)
+    {
         if (ch == *cp)
+        {
             return (int)(cp - string); /* return position of character */
-    return -1;                         /* eol ... no match found */
+        }
+    }
+    return -1; /* eol ... no match found */
 }
 
 /* routine to store a character in a string ... used only by "tokenizer" */
@@ -774,8 +836,11 @@ static void chstore(char *string, int max, char ch)
     if (_p_tokpos >= 0 && _p_tokpos < max - 1)
     {
         if (_p_state == IN_QUOTE)
+        {
             c = ch;
+        }
         else
+        {
             switch (_p_flag & 3)
             {
                 case 1: /* convert to upper */
@@ -790,6 +855,7 @@ static void chstore(char *string, int max, char ch)
                     c = ch;
                     break;
             }
+        }
         string[_p_tokpos++] = c;
     }
     return;
@@ -806,7 +872,9 @@ int tokenizer(unsigned inflag, char *token, int tokmax, char *line,
     *quoted = 0;  /* assume not quoted  */
 
     if (!line[*next]) /* if we're at end of line, indicate such */
+    {
         return 1;
+    }
 
     _p_state = IN_WHITE; /* initialize state */
     _p_curquote = 0;     /* initialize previous quote char */
@@ -851,7 +919,9 @@ int tokenizer(unsigned inflag, char *token, int tokmax, char *line,
                         _p_curquote = 0;
                     }
                     else
+                    {
                         chstore(token, tokmax, c); /* treat as regular char */
+                    }
                     break;
 
                 case IN_TOKEN:

@@ -77,7 +77,9 @@ static int write_image(const char *path, uint16_t compression, int use_default,
     *guard_ok = 1;
     tif = TIFFOpen(path, "w");
     if (!tif)
+    {
         return 0;
+    }
 
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, (uint32_t)WIDTH);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, (uint32_t)LENGTH);
@@ -98,13 +100,17 @@ static int write_image(const char *path, uint16_t compression, int use_default,
         }
         memset(raw + bufsize, 0xA5, GUARD);
         if (!TIFFWriteBufferSetup(tif, raw, bufsize))
+        {
             ok = 0;
+        }
     }
 
     for (row = 0; ok && row < LENGTH; row++)
     {
         if (TIFFWriteScanline(tif, image + (size_t)row * WIDTH, row, 0) < 0)
+        {
             ok = 0;
+        }
     }
     TIFFClose(tif);
 
@@ -113,7 +119,9 @@ static int write_image(const char *path, uint16_t compression, int use_default,
         for (i = 0; i < GUARD; i++)
         {
             if (raw[(size_t)bufsize + i] != 0xA5)
+            {
                 *guard_ok = 0;
+            }
         }
         free(raw);
     }
@@ -133,14 +141,22 @@ static int same_file(const char *a, const char *b)
         na = fread(ba, 1, sizeof(ba), fa);
         nb = fread(bb, 1, sizeof(bb), fb);
         if (na != nb || memcmp(ba, bb, na) != 0)
+        {
             same = 0;
+        }
         if (na == 0)
+        {
             break;
+        }
     }
     if (fa)
+    {
         fclose(fa);
+    }
     if (fb)
+    {
         fclose(fb);
+    }
     return same;
 }
 
@@ -151,7 +167,9 @@ static int check_refused_setup(tmsize_t bad)
     int rc;
 
     if (!tif)
+    {
         return 0;
+    }
     rc = TIFFWriteBufferSetup(tif, buf, bad);
     TIFFClose(tif);
     if (rc)
@@ -210,7 +228,9 @@ int main(void)
     for (i = 0; i < sizeof(bad_sizes) / sizeof(bad_sizes[0]); i++)
     {
         if (!check_refused_setup(bad_sizes[i]))
+        {
             fails++;
+        }
     }
     /* The LZW cases need the LZW codec; skip them in builds without it. */
     if (TIFFIsCODECConfigured(COMPRESSION_LZW))
@@ -218,19 +238,25 @@ int main(void)
         for (i = 0; i < sizeof(small_lzw) / sizeof(small_lzw[0]); i++)
         {
             if (!check_lzw_small(small_lzw[i]))
+            {
                 fails++;
+            }
         }
         for (i = 0; i < sizeof(ok_lzw) / sizeof(ok_lzw[0]); i++)
         {
             if (!check_matches_default(COMPRESSION_LZW, "LZW", ok_lzw[i]))
+            {
                 fails++;
+            }
         }
     }
     /* The ZIP case needs the Deflate codec; skip it in builds without zlib or
      * libdeflate. */
     if (TIFFIsCODECConfigured(COMPRESSION_ADOBE_DEFLATE) &&
         !check_matches_default(COMPRESSION_ADOBE_DEFLATE, "ZIP", 1))
+    {
         fails++;
+    }
 
     remove(TESTFILE);
     remove(REFFILE);

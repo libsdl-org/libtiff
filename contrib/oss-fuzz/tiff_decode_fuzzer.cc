@@ -112,15 +112,21 @@ static void read_strile_twice(tmsize_t (*read_fn)(TIFF *, uint32_t, void *,
         compression == COMPRESSION_CCITTRLEW ||
         compression == COMPRESSION_CCITTFAX3 ||
         compression == COMPRESSION_CCITTFAX4)
+    {
         return;
+    }
     memset(buf2, 0xAA, (size_t)size);
     tmsize_t ret2 = read_fn(tif2, strile, buf2, size);
     if (ret2 != ret1)
+    {
         return;
+    }
     for (tmsize_t i = 0; i < ret1; i++)
     {
         if (buf1[i] == 0x55 && buf2[i] == 0xAA)
+        {
             report_unwritten_output(compression);
+        }
     }
 }
 
@@ -266,7 +272,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
     } while (TIFFReadDirectory(tif));
 
     if (tif2 != nullptr)
+    {
         TIFFClose(tif2);
+    }
     TIFFClose(tif);
     return 0;
 }

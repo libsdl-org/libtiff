@@ -56,7 +56,9 @@ static int test_codec(uint16_t compression, const char *name)
     int ret = 0;
 
     if (!TIFFIsCODECConfigured(compression))
+    {
         return 0;
+    }
 
     tif = TIFFOpen(filename, "w");
     if (!tif)

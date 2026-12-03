@@ -62,13 +62,21 @@ static int check(uint16_t compression, uint32_t g3opts, uint32_t width)
     /* A pattern that changes from row to row; padding bits stay zero. */
     memset(src, 0, sizeof(src));
     for (uint32_t y = 0; y < HEIGHT; y++)
+    {
         for (uint32_t x = 0; x < width; x++)
+        {
             if ((x * 7 + y * 3) % 11 < 5)
+            {
                 src[y * rowbytes + x / 8] |= (unsigned char)(0x80U >> (x & 7));
+            }
+        }
+    }
 
     tif = TIFFOpen(FILENAME, "w");
     if (!tif)
+    {
         return 1;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, HEIGHT);
     TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1);
@@ -77,7 +85,9 @@ static int check(uint16_t compression, uint32_t g3opts, uint32_t width)
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, HEIGHT);
     TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
     if (compression == COMPRESSION_CCITTFAX3)
+    {
         TIFFSetField(tif, TIFFTAG_GROUP3OPTIONS, g3opts);
+    }
     if (TIFFWriteEncodedStrip(tif, 0, src, size) != size)
     {
         TIFFClose(tif);
@@ -87,7 +97,9 @@ static int check(uint16_t compression, uint32_t g3opts, uint32_t width)
 
     tif = TIFFOpen(FILENAME, "r");
     if (!tif)
+    {
         return 1;
+    }
     for (fill = 0x00; fill <= 0xFF; fill += 0xFF)
     {
         memset(out, fill, sizeof(out));
@@ -129,9 +141,13 @@ int main(void)
     }
 
     for (size_t i = 0; i < sizeof(codecs) / sizeof(codecs[0]); i++)
+    {
         for (size_t j = 0; j < sizeof(widths) / sizeof(widths[0]); j++)
+        {
             failures +=
                 check(codecs[i].compression, codecs[i].g3opts, widths[j]);
+        }
+    }
 
     unlink(FILENAME);
     return failures ? 1 : 0;

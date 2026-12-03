@@ -76,7 +76,9 @@ static int write_image_data(TIFF *tif, uint16_t width, uint16_t length,
 
     pbufLine = (unsigned char *)_TIFFmalloc((tmsize_t)bufLen);
     if (pbufLine == NULL)
+    {
         return 1;
+    }
 
     /* Fill image buffer. */
     pbufLine[0] = (unsigned char)((pixval * 100) % bpsmod);
@@ -290,7 +292,9 @@ static int is_requested_directory(TIFF *tif, int requested_dir_number,
 
     /* Check for reading errors */
     if (ptr != NULL)
+    {
         auxStr = strchr(ptr, ' ');
+    }
 
     if (ptr == NULL || auxStr == NULL || strncmp(auxStr, " th.", 4))
     {
@@ -364,9 +368,13 @@ static int test_IFD_enlargement(const char *filename, unsigned int openMode,
          * not to fit into the entry itself and have space to cover two
          * strip-/tile-offsets when XMLPACKET tag contents is reduced. */
         if (TIFFIsBigTIFF(tif))
+        {
             strcpy(xmldata, "XML-ABCDEABCDEFGH");
+        }
         else
+        {
             strcpy(xmldata, "XML-ABCDE");
+        }
         xmlpacketLength = (uint32_t)strlen(xmldata);
 
         if (!TIFFSetField(tif, TIFFTAG_XMLPACKET, xmlpacketLength, xmldata))
@@ -670,9 +678,11 @@ static int test_IFD_enlargement(const char *filename, unsigned int openMode,
             /* Because XMLPACKET is 9 byte reduced, small strilearrays can be
              * overwritten. */
             if (TIFFNumberOfStrips(tif) > 2)
+            {
                 /* Suppress error message from 'TIFFRewriteDirectory()' like
                  * 'Error fetching directory link' or 'Sanity check...'. */
                 errHandler = TIFFSetErrorHandler(NULL);
+            }
             if (TIFFWriteDirectory(tif) && TIFFNumberOfStrips(tif) > 2)
             {
                 fprintf(stderr,
@@ -681,7 +691,9 @@ static int test_IFD_enlargement(const char *filename, unsigned int openMode,
                 goto failure;
             }
             if (TIFFNumberOfStrips(tif) > 2)
+            {
                 TIFFSetErrorHandler(errHandler);
+            }
         }
     }
     else
@@ -703,9 +715,11 @@ static int test_IFD_enlargement(const char *filename, unsigned int openMode,
             /* Because XMLPACKET is 9 byte reduced, small strilearrays can be
              * overwritten. */
             if (TIFFNumberOfTiles(tif) > 2)
+            {
                 /* Suppress error message from 'TIFFRewriteDirectory()' like
                  * 'Error fetching directory link' or 'Sanity check...'. */
                 errHandler = TIFFSetErrorHandler(NULL);
+            }
             if (TIFFWriteDirectory(tif) && TIFFNumberOfTiles(tif) > 2)
             {
                 fprintf(stderr,
@@ -714,7 +728,9 @@ static int test_IFD_enlargement(const char *filename, unsigned int openMode,
                 goto failure;
             }
             if (TIFFNumberOfTiles(tif) > 2)
+            {
                 TIFFSetErrorHandler(errHandler);
+            }
         }
     }
 
@@ -1229,7 +1245,9 @@ static int test_SubIFD_enlargement(const char *filename, bool is_big_tiff)
             /* SUBFILETYPE tag is not mandatory for SubIFD writing, but a
              * good idea to indicate thumbnails */
             if (!TIFFSetField(tif, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE))
+            {
                 goto failure;
+            }
         }
 
         /* For the first multi-page image, trigger TIFFWriteDirectory() to
@@ -1248,7 +1266,9 @@ static int test_SubIFD_enlargement(const char *filename, bool is_big_tiff)
              */
             if (!TIFFSetField(tif, TIFFTAG_SUBIFD, number_of_sub_IFDs,
                               sub_IFDs_offsets))
+            {
                 goto failure;
+            }
         }
         if (!TIFFWriteDirectory(tif))
         {
@@ -1257,7 +1277,9 @@ static int test_SubIFD_enlargement(const char *filename, bool is_big_tiff)
             goto failure;
         }
         if (iSubIFD >= number_of_sub_IFDs)
+        {
             blnWriteSubIFD = 0;
+        }
     }
     TIFFClose(tif);
 
@@ -1298,7 +1320,9 @@ static int test_SubIFD_enlargement(const char *filename, bool is_big_tiff)
     }
     /* Read first SubIFD directory */
     if (!TIFFSetSubDirectory(tif, sub_IFDs_offsets[0]))
+    {
         goto failure;
+    }
     if (!is_requested_directory(tif, 200 + 0, filename))
     {
         goto failure;
@@ -1324,7 +1348,9 @@ static int test_SubIFD_enlargement(const char *filename, bool is_big_tiff)
      * location in the file.
      */
     if (!TIFFSetSubDirectory(tif, sub_IFDs_offsets[1]))
+    {
         goto failure;
+    }
     if (!TIFFSetField(tif, TIFFTAG_PAGENAME,
                       "Long Pagename to trigger re-writing"))
     {
@@ -1382,7 +1408,9 @@ static int test_SubIFD_enlargement(const char *filename, bool is_big_tiff)
     for (i = 0; i < NUMBER_OF_SUBIFDs; i++)
     {
         if (!TIFFSetSubDirectory(tif, sub_IFDs_offsets[i]))
+        {
             goto failure;
+        }
         int k = (i == 0 ? 99 : 200 + i);
         if (!is_requested_directory(tif, k, filename))
         {

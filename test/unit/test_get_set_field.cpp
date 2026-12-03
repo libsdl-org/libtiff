@@ -204,7 +204,9 @@ TEST_P(GetSetRoundTrip, ModeSelectsFormatAndByteOrder)
 TEST_P(GetSetRoundTrip, Uint16Compression)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "PackBits codec not configured";
+    }
     roundTrip(
         kGrey8,
         [](TIFF *tif)
@@ -608,7 +610,9 @@ TEST_F(GetSetField, GetOfUnsetTagLeavesOutputUntouched)
     EXPECT_EQ(smin, kPoisonDouble);
     EXPECT_EQ(artist, kPoisonString);
     for (const uint16_t *p : cmap)
+    {
         EXPECT_EQ(p, &kPoison16);
+    }
     EXPECT_TRUE(cap_.errors().empty());
     EXPECT_TRUE(cap_.warnings().empty());
 }

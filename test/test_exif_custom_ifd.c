@@ -92,7 +92,9 @@ static int test_main_ifd_as_exif(void)
 
     tif = TIFFOpen(FNAME, "w");
     if (!tif)
+    {
         return 1;
+    }
 
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
@@ -119,7 +121,9 @@ static int test_main_ifd_as_exif(void)
     /* Re-open and read IFD 0 as if it were an Exif directory. */
     tif = TIFFOpen(FNAME, "r");
     if (!tif)
+    {
         return 1;
+    }
 
     ifd0_off = TIFFCurrentDirOffset(tif);
 
@@ -166,7 +170,9 @@ static int test_main_ifd_as_exif(void)
     TIFFClose(tif);
     unlink(FNAME);
     if (!failures)
+    {
         fprintf(stderr, "P1 (non-custom default tags stay anonymous): PASS\n");
+    }
     return failures ? 1 : 0;
 }
 
@@ -191,7 +197,9 @@ static int test_gpsifd_scalar(const char *mode)
     /* --- write a file with GPSIFD and EXIFIFD in IFD 0 --- */
     tif = TIFFOpen(FNAME, mode);
     if (!tif)
+    {
         return 1;
+    }
 
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
@@ -225,7 +233,9 @@ static int test_gpsifd_scalar(const char *mode)
     /* --- read back: open and re-read IFD 0 as Exif directory --- */
     tif = TIFFOpen(FNAME, "r");
     if (!tif)
+    {
         return 1;
+    }
 
     /* Verify GPSIFD is readable from IFD 0 normally first. */
     uint64_t gps_off_read = 0;
@@ -295,10 +305,12 @@ static int test_gpsifd_scalar(const char *mode)
     TIFFClose(tif);
     unlink(FNAME);
     if (!failures)
+    {
         fprintf(stderr,
                 "P2(%s) (IFD offset tags use scalar convention): "
                 "PASS\n",
                 mode);
+    }
     return failures ? 1 : 0;
 }
 

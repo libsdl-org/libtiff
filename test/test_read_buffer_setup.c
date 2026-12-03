@@ -211,7 +211,9 @@ int main(void)
     for (y = 0; y < HEIGHT; y++)
     {
         for (i = 0; i < WIDTH; i++)
+        {
             row[i] = (unsigned char)(y * WIDTH + (uint32_t)i);
+        }
         if (TIFFWriteScanline(tif, row, y, 0) != 1)
         {
             fprintf(stderr, "Writing row %u failed\n", y);

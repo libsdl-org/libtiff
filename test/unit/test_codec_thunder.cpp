@@ -50,7 +50,9 @@ class Thunder : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_THUNDERSCAN))
+        {
             GTEST_SKIP() << "ThunderScan codec not configured";
+        }
     }
 };
 

@@ -64,7 +64,9 @@ static TIFF *open_ycbcr(const char *path, const char *mode, uint16_t h,
 {
     TIFF *tif = TIFFOpen(path, mode);
     if (tif == NULL)
+    {
         return NULL;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, IMG_DIM);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, IMG_DIM);
     TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
@@ -76,7 +78,9 @@ static TIFF *open_ycbcr(const char *path, const char *mode, uint16_t h,
     TIFFSetField(tif, TIFFTAG_TILELENGTH, TILE_DIM);
     TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, h, v);
     if (predictor != 0)
+    {
         TIFFSetField(tif, TIFFTAG_PREDICTOR, predictor);
+    }
     return tif;
 }
 
@@ -113,7 +117,9 @@ static void fill_pattern(unsigned char *buf, tmsize_t size, unsigned int seed)
 {
     tmsize_t i;
     for (i = 0; i < size; i++)
+    {
         buf[i] = (unsigned char)((seed + (unsigned int)i * 7u + 13u) & 0xFFu);
+    }
 }
 
 /* LZW+Predictor=2 round-trip for layouts where the tile size is a whole
@@ -555,12 +561,18 @@ int main(void)
     if (TIFFIsCODECConfigured(COMPRESSION_LZW))
     {
         for (i = 0; i < sizeof(roundtrip) / sizeof(roundtrip[0]); i++)
+        {
             check_predictor_roundtrip(roundtrip[i][0], roundtrip[i][1]);
+        }
         for (i = 0; i < sizeof(rejected) / sizeof(rejected[0]); i++)
+        {
             check_predictor_rejected(rejected[i][0], rejected[i][1]);
+        }
         for (i = 0; i < sizeof(golden_files) / sizeof(golden_files[0]); i++)
+        {
             check_golden_decode(golden_files[i].h, golden_files[i].v,
                                 golden_files[i].data, golden_files[i].size);
+        }
     }
     else
     {

@@ -165,7 +165,9 @@ static char const *const orientationStrings[] = {
 static uint16_t checkedOrientation(uint16_t orientation)
 {
     if (orientation < 1 || orientation > 8)
+    {
         return 0;
+    }
     return orientation;
 }
 
@@ -312,7 +314,9 @@ static int write_image_data(TIFF *tif, uint32_t width, uint32_t length,
 
     pbufLine = (unsigned char *)_TIFFmalloc((tmsize_t)bufLen);
     if (pbufLine == NULL)
+    {
         return 1;
+    }
 
     /* Write dummy pixel data. */
     if (blnTiled)
@@ -331,9 +335,13 @@ static int write_image_data(TIFF *tif, uint32_t width, uint32_t length,
         uint32_t last_length = length % tllength;
         /* Correct values for following processing at special case. */
         if (last_width == 0)
+        {
             last_width = tlwidth;
+        }
         if (last_length == 0)
+        {
             last_length = tllength;
+        }
 
         uint32_t i, j, k, s, row, this_tlwidth, this_tllength;
         uint32_t coltile, rowtile;
@@ -346,16 +354,24 @@ static int write_image_data(TIFF *tif, uint32_t width, uint32_t length,
             for (coltile = 0; coltile < tiles_per_col; coltile++)
             {
                 if (coltile < (tiles_per_col - 1))
+                {
                     this_tllength = tllength;
+                }
                 else
+                {
                     this_tllength = last_length;
+                }
                 for (rowtile = 0; rowtile < tiles_per_row; rowtile++)
                 {
                     memset(pbufLine, 0x1e, bufLen);
                     if (rowtile < (tiles_per_row - 1))
+                    {
                         this_tlwidth = tlwidth;
+                    }
                     else
+                    {
                         this_tlwidth = last_width;
+                    }
                     j = 0;
                     for (row = 0; row < this_tllength; row++)
                     {
@@ -366,27 +382,39 @@ static int write_image_data(TIFF *tif, uint32_t width, uint32_t length,
                              * continouosly. SEPARATE: Only one component is
                              * written, according to s=0..2 */
                             if (l_planarconfig == PLANARCONFIG_CONTIG || s == 0)
+                            {
                                 pbufLine[j++] =
                                     (unsigned char)((row + coltile * tllength) %
                                                     bpsmod); /* row */
+                            }
                             if (l_planarconfig == PLANARCONFIG_CONTIG || s == 1)
+                            {
                                 pbufLine[j++] =
                                     (unsigned char)((k + rowtile * tlwidth) %
                                                     bpsmod); /* column */
+                            }
                             if (l_planarconfig == PLANARCONFIG_CONTIG || s == 2)
+                            {
                                 pbufLine[j++] = (unsigned char)((254) % bpsmod);
+                            }
                         }
                         /* Fill rest of row in last tile with zeros. */
                         for (; (k < tlwidth); k++)
                         {
                             if (l_planarconfig == PLANARCONFIG_CONTIG || s == 0)
+                            {
                                 pbufLine[j++] = 0; /* row */
+                            }
                             if (l_planarconfig == PLANARCONFIG_CONTIG || s == 1)
+                            {
                                 pbufLine[j++] = 0; /* column */
+                            }
                             if (l_planarconfig == PLANARCONFIG_CONTIG || s == 2)
+                            {
                                 pbufLine[j++] =
                                     //(unsigned char)((0xcc) % bpsmod);
                                     (unsigned char)((0x2c) % bpsmod);
+                            }
                         }
                     } /* row */
                     /* Calculate tile-number for TIFFWriteEncodedTile().
@@ -427,7 +455,9 @@ static int write_image_data(TIFF *tif, uint32_t width, uint32_t length,
                         /* first pixel of first tile in last row towards green
                          */
                         if (planarconfig == PLANARCONFIG_SEPARATE)
+                        {
                             pbufLine[0] = 190; /* green tile for SEPARATE */
+                        }
                         else
                         {
                             pbufLine[1] = 190; /* green component for CONTIG*/
@@ -521,7 +551,9 @@ static int write_image_data(TIFF *tif, uint32_t width, uint32_t length,
                 (length / local_rows_per_strip) * local_rows_per_strip;
             /* Correct values for following processing at special case. */
             if (last_length == 0)
+            {
                 last_length = local_rows_per_strip;
+            }
             for (s = 0; s < samples_per_pixel; s++)
             {
                 tmsize_t this_strip_size = strip_size;
@@ -539,13 +571,19 @@ static int write_image_data(TIFF *tif, uint32_t width, uint32_t length,
                         for (k = 0; k < width; k++)
                         {
                             if (s == 0)
+                            {
                                 pbufLine[m++] =
                                     (unsigned char)((i + j) % bpsmod); /* row */
+                            }
                             else if (s == 1)
+                            {
                                 pbufLine[m++] =
                                     (unsigned char)((k) % bpsmod); /* column */
+                            }
                             else if (s == 2)
+                            {
                                 pbufLine[m++] = (unsigned char)((254) % bpsmod);
+                            }
                         }
 #ifdef PATCH_CORNER_PIXELS
                         /* Patch first pixel in image towards red,
@@ -586,7 +624,9 @@ static int write_image_data(TIFF *tif, uint32_t width, uint32_t length,
     return 0;
 failure:
     if (pbufLine != NULL)
+    {
         _TIFFfree(pbufLine);
+    }
     return 1;
 } /*-- write_image_data() --*/
 
@@ -693,7 +733,9 @@ static int checkRasterContents(char const *txt, TIFFRGBAImage *img,
 
     /* Exit for special test case */
     if (rh == 0 || rw == 0)
+    {
         return 0;
+    }
 
     /* Calculate raster size in bytes for offset checking below. */
     uint64_t rasterSize = sizeof(uint32_t) * rw * rh;
@@ -756,53 +798,77 @@ static int checkRasterContents(char const *txt, TIFFRGBAImage *img,
         case ORIENTATION_LEFTTOP:
             if (img->req_orientation == ORIENTATION_TOPRIGHT ||
                 img->req_orientation == ORIENTATION_RIGHTTOP)
+            {
                 firstPixelAt = ORIENTATION_TOPRIGHT; // FLIP_HORIZONTALLY
+            }
             else if (img->req_orientation == ORIENTATION_BOTRIGHT ||
                      img->req_orientation == ORIENTATION_RIGHTBOT)
+            {
                 firstPixelAt = ORIENTATION_BOTRIGHT; // FLIP_HORIZONTALLY |
                                                      // FLIP_VERTICALLY;
+            }
             else if (img->req_orientation == ORIENTATION_BOTLEFT ||
                      img->req_orientation == ORIENTATION_LEFTBOT)
+            {
                 firstPixelAt = ORIENTATION_BOTLEFT; // FLIP_VERTICALLY;
+            }
             break;
         case ORIENTATION_TOPRIGHT:
         case ORIENTATION_RIGHTTOP:
             if (img->req_orientation == ORIENTATION_TOPLEFT ||
                 img->req_orientation == ORIENTATION_LEFTTOP)
+            {
                 firstPixelAt = ORIENTATION_TOPRIGHT; // FLIP_HORIZONTALLY;
+            }
             else if (img->req_orientation == ORIENTATION_BOTRIGHT ||
                      img->req_orientation == ORIENTATION_RIGHTBOT)
+            {
                 firstPixelAt = ORIENTATION_BOTLEFT; // FLIP_VERTICALLY;
+            }
             else if (img->req_orientation == ORIENTATION_BOTLEFT ||
                      img->req_orientation == ORIENTATION_LEFTBOT)
+            {
                 firstPixelAt = ORIENTATION_BOTRIGHT; // FLIP_HORIZONTALLY |
                                                      // FLIP_VERTICALLY;
+            }
             break;
         case ORIENTATION_BOTRIGHT:
         case ORIENTATION_RIGHTBOT:
             if (img->req_orientation == ORIENTATION_TOPLEFT ||
                 img->req_orientation == ORIENTATION_LEFTTOP)
+            {
                 firstPixelAt = ORIENTATION_BOTRIGHT; // FLIP_HORIZONTALLY |
                                                      // FLIP_VERTICALLY;
+            }
             else if (img->req_orientation == ORIENTATION_TOPRIGHT ||
                      img->req_orientation == ORIENTATION_RIGHTTOP)
+            {
                 firstPixelAt = ORIENTATION_BOTLEFT; // FLIP_VERTICALLY;
+            }
             else if (img->req_orientation == ORIENTATION_BOTLEFT ||
                      img->req_orientation == ORIENTATION_LEFTBOT)
+            {
                 firstPixelAt = ORIENTATION_TOPRIGHT; // FLIP_HORIZONTALLY;
+            }
             break;
         case ORIENTATION_BOTLEFT:
         case ORIENTATION_LEFTBOT:
             if (img->req_orientation == ORIENTATION_TOPLEFT ||
                 img->req_orientation == ORIENTATION_LEFTTOP)
+            {
                 firstPixelAt = ORIENTATION_BOTLEFT; // FLIP_VERTICALLY;
+            }
             else if (img->req_orientation == ORIENTATION_TOPRIGHT ||
                      img->req_orientation == ORIENTATION_RIGHTTOP)
+            {
                 firstPixelAt = ORIENTATION_BOTRIGHT; // FLIP_HORIZONTALLY |
                                                      // FLIP_VERTICALLY;
+            }
             else if (img->req_orientation == ORIENTATION_BOTRIGHT ||
                      img->req_orientation == ORIENTATION_RIGHTBOT)
+            {
                 firstPixelAt = ORIENTATION_TOPRIGHT; // FLIP_HORIZONTALLY;
+            }
             break;
         default: /* NOTREACHED */
             break;
@@ -997,9 +1063,13 @@ static void printRaster(char const *txt, TIFFRGBAImage *img, uint32_t *raster,
 
     /* If fpLog is already open, don't open and close that file. */
     if (fpLog != NULL)
+    {
         fp = fpLog;
+    }
     else if (logFilename != NULL)
+    {
         fp = fopen(logFilename, "a");
+    }
 
     if (img->col_offset != 0 || img->row_offset != 0)
     {
@@ -1029,9 +1099,13 @@ static void printRaster(char const *txt, TIFFRGBAImage *img, uint32_t *raster,
                 txt);
     }
     if (fp != NULL)
+    {
         fprintf(fp, "%s", straux);
+    }
     if (blnPrintRasterToScreen)
+    {
         fprintf(stdout, "%s", straux);
+    }
     for (h = 0; h < rh; h++)
     {
         for (w = 0; w < rw; w++)
@@ -1040,25 +1114,37 @@ static void printRaster(char const *txt, TIFFRGBAImage *img, uint32_t *raster,
             sprintf(straux, "%02x %02x %02x %02x ", u.u8[0], u.u8[1], u.u8[2],
                     u.u8[3]);
             if (fp != NULL)
+            {
                 fprintf(fp, "%s", straux);
+            }
             if (blnPrintRasterToScreen)
+            {
                 fprintf(stdout, "%s", straux);
+            }
         }
         sprintf(straux, "\n");
         if (fp != NULL)
+        {
             fprintf(fp, "%s", straux);
+        }
         if (blnPrintRasterToScreen)
+        {
             fprintf(stdout, "%s", straux);
+        }
     }
     sprintf(straux, "--------------\n");
     if (fp != NULL)
     {
         fprintf(fp, "%s", straux);
         if (fpLog == NULL)
+        {
             fclose(fp);
+        }
     }
     if (blnPrintRasterToScreen)
+    {
         fprintf(stdout, "%s", straux);
+    }
     return;
 } /*-- printRaster() --*/
 
@@ -1117,10 +1203,12 @@ static int testRGBAImageReadWithOffsets(TIFF *tif, uint32_t imgWidth,
         if (ok != 1)
         {
             if (!blnQuiet)
+            {
                 fprintf(stdXOut,
                         "TIFFRGBAImageGet() returned failure in test with "
                         "offsets. Testline %d called from %u\n",
                         __LINE__, cLine);
+            }
             GOTOFAILURE
         }
         else
@@ -1147,7 +1235,9 @@ static int testRGBAImageReadWithOffsets(TIFF *tif, uint32_t imgWidth,
 
 failure:
     if (raster1)
+    {
         _TIFFfree(raster1);
+    }
     return 1;
 } /*-- testRGBAImageReadWithOffsets() --*/
 
@@ -1441,7 +1531,9 @@ static int test_ReadRGBAImage(int ntest, unsigned int openMode,
 #ifndef DO_NOT_DISABLE_WARNINGS_AND_ERRORS
     errHandler = TIFFSetErrorHandler(NULL);
     if (warnHandler == NULL) /* was not disabled before */
+    {
         warnHandler = TIFFSetWarningHandler(NULL);
+    }
 #endif
 
     /*-- row_offset --*/
@@ -1494,9 +1586,13 @@ static int test_ReadRGBAImage(int ntest, unsigned int openMode,
 
     /*-- Leaving function --*/
     if (errHandler != NULL)
+    {
         TIFFSetErrorHandler(errHandler);
+    }
     if (warnHandler != NULL)
+    {
         TIFFSetWarningHandler(warnHandler);
+    }
     TIFFClose(tif);
 #ifndef DEBUG_TESTING
     unlink(filename);
@@ -1505,11 +1601,17 @@ static int test_ReadRGBAImage(int ntest, unsigned int openMode,
 
 failure:
     if (errHandler != NULL)
+    {
         TIFFSetErrorHandler(errHandler);
+    }
     if (warnHandler != NULL)
+    {
         TIFFSetWarningHandler(warnHandler);
+    }
     if (tif)
+    {
         TIFFClose(tif);
+    }
     return 1;
 } /*-- test_ReadRGBAImage() --*/
 
@@ -1672,10 +1774,12 @@ static int test_ReadRGBAStrip(int ntest, unsigned int openMode,
     if (!ret)
     {
         if (!blnQuiet)
+        {
             fprintf(stdXOut,
                     "TIFFReadRGBAStrip() returned failure. Testline %d called "
                     "from %u\n",
                     __LINE__, cLine);
+        }
         GOTOFAILURE
     }
     else
@@ -1700,9 +1804,13 @@ static int test_ReadRGBAStrip(int ntest, unsigned int openMode,
 
     /*-- Leaving function --*/
     if (errHandler != NULL)
+    {
         TIFFSetErrorHandler(errHandler);
+    }
     if (warnHandler != NULL)
+    {
         TIFFSetWarningHandler(warnHandler);
+    }
     TIFFClose(tif);
 #ifndef DEBUG_TESTING
     unlink(filename);
@@ -1711,11 +1819,17 @@ static int test_ReadRGBAStrip(int ntest, unsigned int openMode,
 
 failure:
     if (errHandler != NULL)
+    {
         TIFFSetErrorHandler(errHandler);
+    }
     if (warnHandler != NULL)
+    {
         TIFFSetWarningHandler(warnHandler);
+    }
     if (tif)
+    {
         TIFFClose(tif);
+    }
     return 1;
 } /*-- test_ReadRGBAStrip() --*/
 
@@ -1881,10 +1995,12 @@ static int test_ReadRGBATile(int ntest, unsigned int openMode,
     if (!ret)
     {
         if (!blnQuiet)
+        {
             fprintf(stdXOut,
                     "TIFFReadRGBATile() returned failure. Testline %d called "
                     "from %u\n",
                     __LINE__, cLine);
+        }
         GOTOFAILURE
     }
     else
@@ -1909,9 +2025,13 @@ static int test_ReadRGBATile(int ntest, unsigned int openMode,
 
     /*-- Leaving function --*/
     if (errHandler != NULL)
+    {
         TIFFSetErrorHandler(errHandler);
+    }
     if (warnHandler != NULL)
+    {
         TIFFSetWarningHandler(warnHandler);
+    }
     TIFFClose(tif);
 #ifndef DEBUG_TESTING
     unlink(filename);
@@ -1920,11 +2040,17 @@ static int test_ReadRGBATile(int ntest, unsigned int openMode,
 
 failure:
     if (errHandler != NULL)
+    {
         TIFFSetErrorHandler(errHandler);
+    }
     if (warnHandler != NULL)
+    {
         TIFFSetWarningHandler(warnHandler);
+    }
     if (tif)
+    {
         TIFFClose(tif);
+    }
     return 1;
 } /*-- test_ReadRGBATile() --*/
 
@@ -2047,7 +2173,9 @@ int main(void)
 
     fprintf(stdXOut, "\n\n==== Testing RGBAImageGet... ====\n");
     if (stdXOut != stderr)
+    {
         fprintf(stderr, "\n\n==== Testing RGBAImageGet... ====\n");
+    }
 
     for (int tiled = 0; tiled <= 1; tiled++) // original
     {
@@ -2100,15 +2228,19 @@ int main(void)
     {
         fprintf(stdXOut, "\n==== Testing RGBAImage finished OK. ====\n");
         if (stdXOut != stderr)
+        {
             fprintf(stderr, "\n==== Testing RGBAImage finished OK. ====\n");
+        }
     }
     else
     {
         fprintf(stdXOut,
                 "\n==== Testing RGBAImage finished with ERROR. ====\n");
         if (stdXOut != stderr)
+        {
             fprintf(stderr,
                     "\n==== Testing RGBAImage finished with ERROR. ====\n");
+        }
     }
 
     return retval;

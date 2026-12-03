@@ -53,13 +53,17 @@ uint8_t patternByte(size_t i) { return static_cast<uint8_t>(i * 7u + 3u); }
 void fillPattern(uint8_t *p, size_t n)
 {
     for (size_t i = 0; i < n; ++i)
+    {
         p[i] = patternByte(i);
+    }
 }
 
 void expectPattern(const uint8_t *p, size_t n)
 {
     for (size_t i = 0; i < n; ++i)
+    {
         ASSERT_EQ(p[i], patternByte(i)) << "at offset " << i;
+    }
 }
 
 /* Sign of a comparison result: -1, 0 or 1. */
@@ -84,7 +88,9 @@ TEST(Memory, MallocZeroReturnsNull)
     void *p = _TIFFmalloc(0);
     EXPECT_EQ(p, nullptr);
     if (p)
+    {
         _TIFFfree(p);
+    }
 }
 
 TEST(Memory, MallocFreeCycleRepeats)

@@ -1,0 +1,61 @@
+#!/bin/sh
+# Check that the C and C++ sources are formatted with clang-format.
+#
+# Primarily for use with GitLab CI, but may be run by hand from the top
+# of the source tree.  Set CLANG_FORMAT to choose the clang-format
+# binary (default: clang-format).
+#
+# The clang-format version must match the version pinned for the
+# pre-commit hook in .pre-commit-config.yaml, since different versions
+# may format the same code differently.  Files listed in
+# .clang-format-ignore are skipped by clang-format itself.
+#
+# On failure, the required changes are written to clang-format.patch;
+# apply them with 'git apply clang-format.patch', or run
+# 'pre-commit run clang-format --all-files'.
+
+set -e
+
+CLANG_FORMAT="${CLANG_FORMAT:-clang-format}"
+
+pinned=$(awk '/mirrors-clang-format/ { found = 1 }
+    found && $1 == "rev:" { gsub(/[^0-9.]/, "", $2); print $2; exit }' \
+    .pre-commit-config.yaml)
+version=$("$CLANG_FORMAT" --version |
+    sed -n 's/.*clang-format version \([0-9][0-9.]*\).*/\1/p')
+
+if [ -z "$pinned" ]; then
+    echo "error: could not find the clang-format version in .pre-commit-config.yaml" >&2
+    exit 1
+fi
+if [ "$version" != "$pinned" ]; then
+    echo "error: $CLANG_FORMAT is version ${version:-unknown}, but" \
+        ".pre-commit-config.yaml pins v$pinned." >&2
+    echo "Update the pre-commit pin to match the CI image (or vice versa)." >&2
+    exit 1
+fi
+echo "Using $CLANG_FORMAT $version"
+
+if ! git diff --quiet; then
+    echo "error: the working tree has uncommitted changes" >&2
+    exit 1
+fi
+
+git ls-files -z -- '*.c' '*.h' '*.cc' '*.cpp' '*.cxx' '*.hpp' '*.hxx' |
+    xargs -0 "$CLANG_FORMAT" -i
+
+if git diff --quiet; then
+    echo "All files are correctly formatted."
+    exit 0
+fi
+
+git diff > clang-format.patch
+echo "error: the following files are not correctly formatted:" >&2
+git diff --name-only >&2
+echo >&2
+git diff >&2
+echo >&2
+echo "Apply these changes with 'git apply clang-format.patch' (saved as a" \
+    "job artifact), or run 'pre-commit run clang-format --all-files'." >&2
+git checkout -- .
+exit 1

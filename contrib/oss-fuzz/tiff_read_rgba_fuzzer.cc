@@ -243,7 +243,9 @@ int main(int argc, char *argv[])
     {
         nRet = LLVMFuzzerTestOneInput(static_cast<const uint8_t *>(buf), nLen);
         if (nRet != 0)
+        {
             break;
+        }
     }
     free(buf);
     return nRet;

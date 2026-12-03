@@ -63,7 +63,9 @@ int main(int argc, char **argv)
                 input_file = argv[3];
             }
             else
+            {
                 Usage();
+            }
             break;
         default:
             Usage();
@@ -72,7 +74,9 @@ int main(int argc, char **argv)
     for (i = 0; i < CMSIZE; i++)
     {
         if (i == 0)
+        {
             red[i] = green[i] = blue[i] = 0;
+        }
         else
         {
             red[i] = ROUND((pow(i / 255.0, 1.0 / image_gamma) * 65535.0));

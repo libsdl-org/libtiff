@@ -91,7 +91,9 @@ static int TIFF_ATTRIBUTE((__format__(__printf__, 4, 0)))
     /* Check whether TIFFCleanup has displayed an error message regarding
      * unreleased memory. */
     if (module != NULL && strcmp(module, "TIFFCleanup") == 0)
+    {
         errorhandler_user_data->got_cleanup_error = 1;
+    }
     return 1;
 }
 
@@ -347,7 +349,9 @@ static int test_TIFFOpenOptionsMemoryLimitsDirectoryTraversal(void)
          */
         uint32_t directories_read = 1;
         while (TIFFReadDirectory(tif))
+        {
             ++directories_read;
+        }
 
         if (directories_read >= directory_count)
         {
@@ -396,7 +400,9 @@ static int test_TIFFOpenOptionsMemoryLimitsDirectoryTraversal(void)
          * memory in TIFFHashSetRehash(). */
         uint32_t directories_read = 1;
         while (TIFFReadDirectory(tif))
+        {
             ++directories_read;
+        }
 
         if (directories_read >= directory_count)
         {
@@ -463,7 +469,9 @@ static int open_file_and_write(const char *filename, const char *openModeString,
 {
     TIFF *tif = TIFFOpen(filename, openModeString);
     if (tifOut != NULL)
+    {
         *tifOut = tif;
+    }
     if (!tif)
     {
         fprintf(stderr, "Can't create or open %s\n", filename);
@@ -483,17 +491,23 @@ static int open_file_and_write(const char *filename, const char *openModeString,
             fprintf(stderr, "TIFFWriteDirectory() failed for %s.\n", filename);
             TIFFClose(tif);
             if (tifOut != NULL)
+            {
                 *tifOut = NULL;
+            }
             return 0x1000;
         }
         if (test_header_byte_order(tif, openModeString))
+        {
             ret += 0x0010;
+        }
     }
     if (blnClose)
     {
         TIFFClose(tif);
         if (tifOut != NULL)
+        {
             *tifOut = NULL;
+        }
     }
     return ret;
 }
@@ -640,7 +654,9 @@ static int test_field_table_allocation_failure(void)
         TIFF *tif = TIFFOpenExt(filename, "w", opts);
         TIFFOpenOptionsFree(opts);
         if (!tif)
+        {
             continue;
+        }
         if (TIFFMergeFieldInfo(tif, fields, 64) != 0)
         {
             ++rejected;
@@ -703,10 +719,14 @@ int main(void)
                     "---- \n");
     ret += test_TIFFOpenOptionsMemoryLimitsDirectoryTraversal();
     if (ret > 0)
+    {
         fprintf(stderr, "\n=== test_open_options failed with %d fails ===\n",
                 ret);
+    }
     else
+    {
         fprintf(stderr, "\n=== test_open_options finished OK ===\n");
+    }
 
     return ret;
 }

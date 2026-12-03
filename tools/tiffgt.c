@@ -108,6 +108,7 @@ int main(int argc, char *argv[])
     oerror = TIFFSetErrorHandler(NULL);
     owarning = TIFFSetWarningHandler(NULL);
     while ((c = getopt(argc, argv, "d:o:p:eflmsvwh")) != -1)
+    {
         switch (c)
         {
             case 'd':
@@ -125,7 +126,9 @@ int main(int argc, char *argv[])
             case 'o':
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
+                {
                     usage(EXIT_FAILURE);
+                }
                 diroff = (uint32_t)v;
                 break;
             case 'p':
@@ -151,9 +154,12 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     filenum = argc - optind;
     if (filenum < 1)
+    {
         usage(EXIT_FAILURE);
+    }
 
     glutInit(&argc, argv);
     glutInitDisplayMode(GLUT_SINGLE | GLUT_RGB);
@@ -197,9 +203,13 @@ int main(int argc, char *argv[])
      * file was opened successfully.
      */
     if (dirnum != -1 && !TIFFSetDirectory(tif, (tdir_t)dirnum))
+    {
         TIFFError(argv[0], "Error, seeking to directory %d", dirnum);
+    }
     if (diroff != 0 && !TIFFSetSubDirectory(tif, diroff))
+    {
         TIFFError(argv[0], "Error, setting subdirectory at %#x", diroff);
+    }
     order = order0;
     photo = photo0;
     if (initImage() < 0)
@@ -228,11 +238,17 @@ static void cleanup_and_exit(int code)
 {
     TIFFRGBAImageEnd(&img);
     if (filelist != NULL)
+    {
         _TIFFfree(filelist);
+    }
     if (raster != NULL)
+    {
         _TIFFfree(raster);
+    }
     if (tif != NULL)
+    {
         TIFFClose(tif);
+    }
     exit(code);
 }
 
@@ -241,9 +257,13 @@ static int initImage(void)
     uint32_t w, h;
 
     if (order)
+    {
         TIFFSetField(tif, TIFFTAG_FILLORDER, order);
+    }
     if (photo != (uint16_t)-1)
+    {
         TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photo);
+    }
     if (!TIFFRGBAImageBegin(&img, tif, stoponerr, title))
     {
         TIFFError(filelist[fileindex], "%s", title);
@@ -273,7 +293,9 @@ static int initImage(void)
         uint32_t rastersize = _TIFFMultiply32(tif, img.width, img.height,
                                               "allocating raster buffer");
         if (raster != NULL)
+        {
             _TIFFfree(raster), raster = NULL;
+        }
         raster = (uint32_t *)_TIFFCheckMalloc(tif, rastersize, sizeof(uint32_t),
                                               "allocating raster buffer");
         if (raster == NULL)
@@ -291,7 +313,9 @@ static int initImage(void)
         uint32_t pixel_count =
             _TIFFMultiply32(tif, img.width, img.height, "raster pixel count");
         if (pixel_count == 0)
+        {
             return -1;
+        }
         TIFFSwabArrayOfLong(raster, pixel_count);
     }
 #endif
@@ -301,28 +325,44 @@ static int initImage(void)
 static int prevImage(void)
 {
     if (fileindex > 0)
+    {
         fileindex--;
+    }
     else if (tif)
+    {
         return fileindex;
+    }
     if (tif)
+    {
         TIFFClose(tif);
+    }
     tif = TIFFOpen(filelist[fileindex], "r");
     if (tif == NULL)
+    {
         return -1;
+    }
     return fileindex;
 }
 
 static int nextImage(void)
 {
     if (fileindex < filenum - 1)
+    {
         fileindex++;
+    }
     else if (tif)
+    {
         return fileindex;
+    }
     if (tif)
+    {
         TIFFClose(tif);
+    }
     tif = TIFFOpen(filelist[fileindex], "r");
     if (tif == NULL)
+    {
         return -1;
+    }
     return fileindex;
 }
 
@@ -383,9 +423,13 @@ static void raster_keys(unsigned char key, int x, int y)
             order = order0;
             photo = photo0;
             if (owarning == NULL)
+            {
                 owarning = TIFFSetWarningHandler(NULL);
+            }
             if (oerror == NULL)
+            {
                 oerror = TIFFSetErrorHandler(NULL);
+            }
             initImage();
             break;
         case 'q': /* exit */
@@ -450,7 +494,9 @@ static void raster_special(int key, int x, int y)
             while (!TIFFLastDirectory(tif))
             {
                 if (!TIFFReadDirectory(tif))
+                {
                     break;
+                }
             }
             initImage();
             setWindowSize();
@@ -489,32 +535,56 @@ static void usage(int code)
 
     fprintf(out, "%s\n\n", TIFFGetVersion());
     for (i = 0; stuff[i] != NULL; i++)
+    {
         fprintf(out, "%s\n", stuff[i]);
+    }
     exit(code);
 }
 
 static uint16_t photoArg(const char *arg)
 {
     if (strcmp(arg, "miniswhite") == 0)
+    {
         return (PHOTOMETRIC_MINISWHITE);
+    }
     else if (strcmp(arg, "minisblack") == 0)
+    {
         return (PHOTOMETRIC_MINISBLACK);
+    }
     else if (strcmp(arg, "rgb") == 0)
+    {
         return (PHOTOMETRIC_RGB);
+    }
     else if (strcmp(arg, "palette") == 0)
+    {
         return (PHOTOMETRIC_PALETTE);
+    }
     else if (strcmp(arg, "mask") == 0)
+    {
         return (PHOTOMETRIC_MASK);
+    }
     else if (strcmp(arg, "separated") == 0)
+    {
         return (PHOTOMETRIC_SEPARATED);
+    }
     else if (strcmp(arg, "ycbcr") == 0)
+    {
         return (PHOTOMETRIC_YCBCR);
+    }
     else if (strcmp(arg, "cielab") == 0)
+    {
         return (PHOTOMETRIC_CIELAB);
+    }
     else if (strcmp(arg, "logl") == 0)
+    {
         return (PHOTOMETRIC_LOGL);
+    }
     else if (strcmp(arg, "logluv") == 0)
+    {
         return (PHOTOMETRIC_LOGLUV);
+    }
     else
+    {
         return ((uint16_t)-1);
+    }
 }
