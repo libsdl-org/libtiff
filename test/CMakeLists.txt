@@ -225,7 +225,15 @@ target_sources(read_from_user_buffer PRIVATE read_from_user_buffer.c)
 target_link_libraries(read_from_user_buffer PRIVATE tiff tiff_port)
 list(APPEND simple_tests read_from_user_buffer)
 
-if(JBIG_SUPPORT)
+# The test interposes jbg_dec_getsize() with a weak definition.  MSVC has
+# no weak symbols: the test could only ever skip there (libtiff resolves the
+# symbol in a JBIG DLL), and with a static libjbig its definition is a
+# duplicate (LNK2005).
+set(TIFF_TEST_JBIG_INTERPOSE FALSE)
+if(JBIG_SUPPORT AND NOT MSVC)
+  set(TIFF_TEST_JBIG_INTERPOSE TRUE)
+endif()
+if(TIFF_TEST_JBIG_INTERPOSE)
   add_executable(test_jbig_decoded_size ../placeholder.h)
   target_sources(test_jbig_decoded_size PRIVATE test_jbig_decoded_size.c)
   set_target_properties(test_jbig_decoded_size PROPERTIES LINKER_LANGUAGE CXX)
@@ -781,7 +789,7 @@ if(LZW_SUPPORT)
   set_tests_properties(test_mixed_read_write PROPERTIES
     SKIP_REGULAR_EXPRESSION "LZW compression support is not configured, skipping")
 endif()
-if(JBIG_SUPPORT)
+if(TIFF_TEST_JBIG_INTERPOSE)
   set_tests_properties(test_jbig_decoded_size PROPERTIES
     SKIP_REGULAR_EXPRESSION "size gate not exercised: skipped")
 endif()
