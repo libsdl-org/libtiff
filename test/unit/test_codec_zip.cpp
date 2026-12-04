@@ -759,3 +759,64 @@ TEST_F(Zip, WriteFaultFailsEncodedStrip)
     EXPECT_EQ(out, pixels);
     TIFFClose(r);
 }
+
+/* ported from test/test_deflate_extra_data.c
+ *
+ * A stored zlib block that expands to more bytes than the strip holds:
+ * the libdeflate fast path must still fill the whole strip with the
+ * decoded data rather than leaving part of it uninitialized. */
+TEST_F(Zip, LibdeflateStreamWithExtraDataFillsTheWholeStrip)
+{
+    /* A stored zlib block that expands to 64 'A' bytes. */
+    static const unsigned char kOversizedStream[] = {
+        0x78, 0x01, 0x01, 0x40, 0x00, 0xbf, 0xff, 0x41, 0x41, 0x41, 0x41,
+        0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+        0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+        0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+        0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+        0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+        0x41, 0x41, 0x41, 0x41, 0x41, 0x10, 0x7e, 0x10, 0x41,
+    };
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TIFF *w = mem.open("w", cap.options());
+        ASSERT_NE(w, nullptr);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_IMAGEWIDTH, 16), 1);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_IMAGELENGTH, 2), 1);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_ROWSPERSTRIP, 2), 1);
+        ASSERT_EQ(
+            TIFFSetField(w, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE), 1);
+        ASSERT_EQ(TIFFWriteRawStrip(
+                      w, 0, const_cast<unsigned char *>(kOversizedStream),
+                      (tmsize_t)sizeof(kOversizedStream)),
+                  (tmsize_t)sizeof(kOversizedStream));
+        TIFFClose(w);
+    }
+
+    TIFF *r = mem.open("r", cap.options());
+    ASSERT_NE(r, nullptr);
+    /* Skip when this build does not contain the affected fast path. */
+    if (!TIFFSetField(r, TIFFTAG_DEFLATE_SUBCODEC, DEFLATE_SUBCODEC_LIBDEFLATE))
+    {
+        TIFFClose(r);
+        GTEST_SKIP() << "libdeflate subcodec not available";
+    }
+    unsigned char strip[32];
+    memset(strip, 0xaa, sizeof(strip));
+    const tmsize_t size =
+        TIFFReadEncodedStrip(r, 0, strip, (tmsize_t)sizeof(strip));
+    TIFFClose(r);
+    ASSERT_EQ(size, (tmsize_t)sizeof(strip));
+    for (size_t i = 0; i < sizeof(strip); ++i)
+        ASSERT_EQ(strip[i], 'A')
+            << "decoded strip differs at offset " << i
+            << (strip[i] == 0xaa ? " (uninitialized)" : "");
+}

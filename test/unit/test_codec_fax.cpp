@@ -27,6 +27,7 @@
 #include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
+#include <iomanip>
 
 using tifftest::ErrorCapture;
 using tifftest::isDiag;
@@ -677,4 +678,95 @@ TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
     for (size_t i = 0; i < out.size(); i++)
         EXPECT_EQ(out[i], 0) << "byte " << i;
     TIFFClose(r);
+}
+
+/* ported from test/test_fax3_padding_bits.c
+ *
+ * The CCITT decoders zero the unused low bits of the last byte of each
+ * row when the image width is not a multiple of eight.  A small bilevel
+ * image is written with each of CCITT RLE, Group 3 1D, Group 3 2D and
+ * Group 4 compression, and its strip is decoded into buffers prefilled
+ * with 0x00 and 0xFF.  Both results must equal the source image, whose
+ * padding bits are zero.
+ *
+ * CCITT RLEW is not covered: its decoder does not round-trip the output
+ * of the encoder (issue #989). */
+
+namespace
+{
+
+constexpr uint32_t kPadHeight = 4;
+constexpr size_t kPadMaxRow = 8; /* bytes per row for the widest image */
+
+void padCheck(uint16_t compression, uint32_t g3opts, uint32_t width)
+{
+    unsigned char src[kPadHeight * kPadMaxRow];
+    unsigned char out[kPadHeight * kPadMaxRow];
+    const size_t rowbytes = (width + 7) / 8;
+    const tmsize_t size = (tmsize_t)(kPadHeight * rowbytes);
+
+    /* A pattern that changes from row to row; padding bits stay zero. */
+    memset(src, 0, sizeof(src));
+    for (uint32_t y = 0; y < kPadHeight; y++)
+        for (uint32_t x = 0; x < width; x++)
+            if ((x * 7 + y * 3) % 11 < 5)
+                src[y * rowbytes + x / 8] |= (unsigned char)(0x80U >> (x & 7));
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TIFF *tif = mem.open("w", cap.options());
+        ASSERT_NE(tif, nullptr);
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kPadHeight);
+        TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1);
+        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE);
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kPadHeight);
+        TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
+        if (compression == COMPRESSION_CCITTFAX3)
+            TIFFSetField(tif, TIFFTAG_GROUP3OPTIONS, g3opts);
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, src, size), size)
+            << "compression " << compression << " width " << width;
+        TIFFClose(tif);
+    }
+
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    for (int fill = 0x00; fill <= 0xFF; fill += 0xFF)
+    {
+        memset(out, fill, sizeof(out));
+        ASSERT_EQ(TIFFReadEncodedStrip(tif, 0, out, size), size)
+            << "compression " << compression << " width " << width;
+        ASSERT_EQ(memcmp(out, src, (size_t)size), 0)
+            << "compression " << compression << ", group3options " << g3opts
+            << ", width " << width
+            << ": decoded strip differs with buffer prefilled with 0x"
+            << std::hex << fill;
+    }
+    TIFFClose(tif);
+}
+
+} // namespace
+
+TEST_F(Fax, DecodersZeroThePaddingBitsOfEachRow)
+{
+    static const struct
+    {
+        uint16_t compression;
+        uint32_t g3opts;
+    } kCodecs[] = {
+        {COMPRESSION_CCITTRLE, 0},
+        {COMPRESSION_CCITTFAX3, 0},
+        {COMPRESSION_CCITTFAX3, GROUP3OPT_2DENCODING},
+        {COMPRESSION_CCITTFAX4, 0},
+    };
+    static const uint32_t kWidths[] = {1, 13, 37, 63};
+
+    for (const auto &codec : kCodecs)
+        for (uint32_t width : kWidths)
+            ASSERT_NO_FATAL_FAILURE(
+                padCheck(codec.compression, codec.g3opts, width))
+                << codec.compression << "/" << codec.g3opts << " width "
+                << width;
 }

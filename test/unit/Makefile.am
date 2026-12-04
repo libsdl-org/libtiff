@@ -53,6 +53,12 @@ check_PROGRAMS = unit_sanity unit_support unit_swab unit_hash_set unit_aux unit_
 	unit_codec_pixarlog unit_codec_predict unit_codec_thunder \
 	unit_codec_webp unit_codec_zip unit_codec_zstd unit_memory
 
+# The JBIG suite interposes a jbig-kit symbol, so it only exists where
+# the codec does.
+if HAVE_JBIG
+check_PROGRAMS += unit_codec_jbig
+endif
+
 # The C++ stream interface (TIFFStreamOpen) lives in the tiffxx library.
 if HAVE_CXX
 check_PROGRAMS += unit_stream
@@ -214,6 +220,10 @@ unit_codec_dumpmode_LDADD = libtifftestsupport.la \
 unit_codec_fax_SOURCES = test_codec_fax.cpp
 unit_codec_fax_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+unit_codec_jbig_SOURCES = test_codec_jbig.cpp
+unit_codec_jbig_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff_unit.la $(GTEST_LIBS)
 
 unit_codec_jpeg_SOURCES = test_codec_jpeg.cpp
 unit_codec_jpeg_LDADD = libtifftestsupport.la \

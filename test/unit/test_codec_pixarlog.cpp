@@ -865,3 +865,374 @@ TEST_F(PixarLog, UnsupportedDepthOrFormatRejectedAtSetup)
         TIFFClose(w);
     }
 }
+
+/* ===================================================================== */
+/* ported from test/test_pixarlog_write.c                                */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr uint32_t kPlwLength = 20;
+
+std::vector<uint8_t> plwMakeBuffer(tmsize_t size)
+{
+    std::vector<uint8_t> buf((size_t)size);
+    for (tmsize_t i = 0; i < size; i++)
+        buf[(size_t)i] = (uint8_t)(i * 7);
+    return buf;
+}
+
+/* tilewidth == 0: stripped image, with RowsPerStrip set unless it is 0. */
+TIFF *plwCreate(MemoryTiff &mem, TIFFOpenOptions *opts, uint32_t width,
+                uint16_t spp, uint16_t photometric, uint32_t tilewidth,
+                uint32_t rowsperstrip)
+{
+    TIFF *tif = mem.open("w", opts);
+    if (tif == nullptr)
+        return nullptr;
+    if (!TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width) ||
+        !TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kPlwLength) ||
+        !TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8) ||
+        !TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, spp) ||
+        !TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG) ||
+        !TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photometric) ||
+        !TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_PIXARLOG) ||
+        !TIFFSetField(tif, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_8BIT) ||
+        (photometric == PHOTOMETRIC_YCBCR &&
+         !TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, 2, 2)) ||
+        (tilewidth != 0 && (!TIFFSetField(tif, TIFFTAG_TILEWIDTH, tilewidth) ||
+                            !TIFFSetField(tif, TIFFTAG_TILELENGTH, 16))) ||
+        (tilewidth == 0 && rowsperstrip != 0 &&
+         !TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsperstrip)))
+    {
+        TIFFClose(tif);
+        return nullptr;
+    }
+    return tif;
+}
+
+/* Bytes in strip or tile i: the last strip may hold fewer rows. */
+tmsize_t plwStrileSize(TIFF *tif, uint32_t i)
+{
+    if (TIFFIsTiled(tif))
+        return TIFFTileSize(tif);
+    uint32_t rowsperstrip = 0;
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);
+    if (rowsperstrip > kPlwLength)
+        rowsperstrip = kPlwLength;
+    uint32_t rows = kPlwLength - i * rowsperstrip;
+    if (rows > rowsperstrip)
+        rows = rowsperstrip;
+    return TIFFVStripSize(tif, rows);
+}
+
+/* Write every strip or tile with the same content, then read the file
+ * back and compare. */
+void plwTestWrite(uint32_t width, uint16_t spp, uint32_t tilewidth,
+                  uint32_t rowsperstrip)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    TIFF *tif = plwCreate(mem, cap.options(), width, spp,
+                          spp == 3 ? PHOTOMETRIC_RGB : PHOTOMETRIC_MINISBLACK,
+                          tilewidth, rowsperstrip);
+    ASSERT_NE(tif, nullptr);
+    const tmsize_t size = plwStrileSize(tif, 0);
+    const uint32_t count =
+        TIFFIsTiled(tif) ? TIFFNumberOfTiles(tif) : TIFFNumberOfStrips(tif);
+    std::vector<uint8_t> buf = plwMakeBuffer(size);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const tmsize_t cc = plwStrileSize(tif, i);
+        const tmsize_t written =
+            TIFFIsTiled(tif) ? TIFFWriteEncodedTile(tif, i, buf.data(), cc)
+                             : TIFFWriteEncodedStrip(tif, i, buf.data(), cc);
+        ASSERT_EQ(written, cc)
+            << "width=" << width << " spp=" << spp << " tilewidth=" << tilewidth
+            << " rowsperstrip=" << rowsperstrip << ": writing strip/tile " << i
+            << " failed";
+    }
+    TIFFClose(tif);
+
+    tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> readbuf((size_t)size);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const tmsize_t cc = plwStrileSize(tif, i);
+        const tmsize_t got =
+            TIFFIsTiled(tif) ? TIFFReadEncodedTile(tif, i, readbuf.data(), cc)
+                             : TIFFReadEncodedStrip(tif, i, readbuf.data(), cc);
+        ASSERT_EQ(got, cc);
+        ASSERT_EQ(memcmp(readbuf.data(), buf.data(), (size_t)cc), 0)
+            << "width=" << width << " spp=" << spp << " tilewidth=" << tilewidth
+            << " rowsperstrip=" << rowsperstrip << ": strip/tile " << i
+            << " does not round trip";
+    }
+    TIFFClose(tif);
+}
+
+/* Writing data that is not a whole number of rows must fail.
+ * partialRow < 0 means more rows than RowsPerStrip. */
+void plwTestRejected(const char *what, uint32_t width, uint16_t photometric,
+                     uint32_t tilewidth, int partialRow)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    TIFF *tif = plwCreate(mem, cap.options(), width, 3, photometric, tilewidth,
+                          kPlwLength);
+    ASSERT_NE(tif, nullptr) << what;
+    tmsize_t cc;
+    if (partialRow < 0)
+        cc = TIFFScanlineSize(tif) * (kPlwLength + 1);
+    else if (partialRow)
+    {
+        const tmsize_t rowsize =
+            tilewidth != 0 ? TIFFTileRowSize(tif) : TIFFScanlineSize(tif);
+        cc = rowsize + rowsize / 2;
+    }
+    else
+        cc = TIFFStripSize(tif);
+    std::vector<uint8_t> buf = plwMakeBuffer(cc);
+    const tmsize_t written =
+        tilewidth != 0 ? TIFFWriteEncodedTile(tif, 0, buf.data(), cc)
+                       : TIFFWriteEncodedStrip(tif, 0, buf.data(), cc);
+    TIFFClose(tif);
+    EXPECT_EQ(written, -1) << what << ": write was not rejected";
+}
+
+} // namespace
+
+TEST_F(PixarLog, StripAndTileLayoutsRoundTrip)
+{
+    ASSERT_NO_FATAL_FAILURE(plwTestWrite(40, 1, 0, 8));
+    ASSERT_NO_FATAL_FAILURE(plwTestWrite(40, 3, 0, 8));
+    /* RowsPerStrip not set. */
+    ASSERT_NO_FATAL_FAILURE(plwTestWrite(40, 3, 0, 0));
+    ASSERT_NO_FATAL_FAILURE(plwTestWrite(32, 3, 32, 0));
+    /* Tiles narrower than the image. */
+    ASSERT_NO_FATAL_FAILURE(plwTestWrite(40, 3, 16, 0));
+}
+
+TEST_F(PixarLog, NonWholeRowWritesAreRejected)
+{
+    /* Instead of reading past the end of the caller's buffer. */
+    ASSERT_NO_FATAL_FAILURE(
+        plwTestRejected("partial row in strip", 40, PHOTOMETRIC_RGB, 0, 1));
+    ASSERT_NO_FATAL_FAILURE(
+        plwTestRejected("partial row in tile", 40, PHOTOMETRIC_RGB, 16, 1));
+    ASSERT_NO_FATAL_FAILURE(
+        plwTestRejected("too many rows in strip", 40, PHOTOMETRIC_RGB, 0, -1));
+    /* 32x10 YCbCr 2x2 blocks of 6 bytes: 1920 bytes, not a multiple of
+     * the 63 * 3 = 189 samples of a PixarLog row. */
+    ASSERT_NO_FATAL_FAILURE(
+        plwTestRejected("YCbCr subsampled strip", 63, PHOTOMETRIC_YCBCR, 0, 0));
+}
+
+/* ===================================================================== */
+/* ported from test/test_pixarlog_stale_tags.c                           */
+/*                                                                       */
+/* PixarLogClose() rewrites BitsPerSample to 8 just before the directory */
+/* is written.  ColorMap and TransferFunction have 1<<BitsPerSample      */
+/* entries per plane for the BitsPerSample in effect when they were set: */
+/* increasing it (1 or 4 to 8) causes an OOB read in the directory       */
+/* writer (bugzilla 2604), and decreasing it (16 to 8, for               */
+/* PIXARLOGDATAFMT_16BIT) writes a tag sized for 16 bits next to         */
+/* BitsPerSample=8.  The fix invalidates the tags before the directory   */
+/* is written.  The directory writer writes as many entries as were      */
+/* stored, so the written IFD itself is checked as well as reading the   */
+/* file back.                                                            */
+/* ===================================================================== */
+
+namespace
+{
+
+/* Whether the first IFD of the little-endian classic file has an entry
+ * for `tag`, parsed from the raw bytes because libtiff does not report
+ * every entry of the file through its API. */
+::testing::AssertionResult plsIfdHasTag(const std::vector<uint8_t> &data,
+                                        uint16_t tag)
+{
+    auto get16 = [&](size_t off)
+    { return (uint32_t)data[off] | ((uint32_t)data[off + 1] << 8); };
+    auto get32 = [&](size_t off)
+    { return get16(off) | (get16(off + 2) << 16); };
+    if (data.size() < 8 || data[0] != 'I' || data[1] != 'I' || data[2] != 42 ||
+        data[3] != 0)
+        return ::testing::AssertionFailure() << "not a classic LE file";
+    const uint32_t off = get32(4);
+    if (off + 2 > data.size())
+        return ::testing::AssertionFailure() << "IFD offset out of range";
+    const uint32_t n = get16(off);
+    for (uint32_t i = 0; i < n; i++)
+    {
+        const size_t entry = off + 2 + (size_t)i * 12;
+        if (entry + 12 > data.size())
+            return ::testing::AssertionFailure() << "truncated IFD";
+        if (get16(entry) == tag)
+            return ::testing::AssertionSuccess();
+    }
+    return ::testing::AssertionFailure() << "tag " << tag << " not present";
+}
+
+/* A table set for a BitsPerSample lower than the 8 the codec forces
+ * must be dropped before the directory is written. */
+void plsCheckLowBps(bool useColormap, uint16_t bps)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TIFF *tif = mem.open("wl", cap.options());
+        ASSERT_NE(tif, nullptr);
+        const uint32_t w = 64, h = 4;
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, w);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, h);
+        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_PIXARLOG);
+        TIFFSetField(tif, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_8BIT);
+        TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
+        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                     useColormap ? PHOTOMETRIC_PALETTE
+                                 : PHOTOMETRIC_MINISBLACK);
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, h);
+
+        const uint32_t n = 1u << bps;
+        std::vector<uint16_t> table(n);
+        for (uint32_t i = 0; i < n; i++)
+            table[i] = (uint16_t)(i * 65535u / (n > 1 ? n - 1 : 1));
+        if (useColormap)
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COLORMAP, table.data(),
+                                   table.data(), table.data()),
+                      1);
+        else
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, table.data()),
+                      1);
+
+        /* PIXARLOGDATAFMT_8BIT input is one byte per sample, independent
+         * of the low BitsPerSample tag, which TIFFStripSize() would
+         * use. */
+        const tmsize_t sz = (tmsize_t)w * h;
+        std::vector<unsigned char> buf((size_t)sz, 0);
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, buf.data(), sz), sz)
+            << "bps " << bps;
+        ASSERT_EQ(TIFFWriteDirectory(tif), 1) << "bps " << bps;
+        TIFFClose(tif);
+    }
+
+    const uint32_t tag =
+        useColormap ? TIFFTAG_COLORMAP : TIFFTAG_TRANSFERFUNCTION;
+    EXPECT_FALSE(plsIfdHasTag(mem.data(), (uint16_t)tag))
+        << "bps " << bps << ": table written although BPS changed to 8";
+
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    uint16_t outBps = 0;
+    TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &outBps);
+    uint16_t *r, *g, *b;
+    const int hasTable =
+        useColormap ? TIFFGetField(tif, TIFFTAG_COLORMAP, &r, &g, &b)
+                    : TIFFGetField(tif, TIFFTAG_TRANSFERFUNCTION, &r, &g, &b);
+    TIFFClose(tif);
+    EXPECT_EQ(outBps, 8) << "bps " << bps;
+    EXPECT_EQ(hasTable, 0)
+        << "bps " << bps
+        << ": table should have been dropped (BPS changed to 8)";
+}
+
+/* A table set for the PIXARLOGDATAFMT_16BIT BitsPerSample of 16 must be
+ * dropped when the codec forces 8; one set for PIXARLOGDATAFMT_8BIT
+ * keeps BitsPerSample at 8 and must survive.  Reading the file back
+ * must not produce any warning. */
+void plsCheckTable(int datafmt, bool useColormap, bool expectTable,
+                   const char *name)
+{
+    const uint32_t entries = datafmt == PIXARLOGDATAFMT_16BIT ? 65536U : 256U;
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TIFF *tif = mem.open("wl", cap.options());
+        ASSERT_NE(tif, nullptr) << name;
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
+        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+        TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_PIXARLOG);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PIXARLOGDATAFMT, datafmt), 1)
+            << name;
+
+        std::vector<uint16_t> table(entries);
+        for (uint32_t i = 0; i < entries; i++)
+            table[i] = (uint16_t)(entries == 256U ? i * 257U : i);
+        if (useColormap)
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COLORMAP, table.data(),
+                                   table.data(), table.data()),
+                      1)
+                << name << ": cannot set ColorMap";
+        else
+            ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, table.data()),
+                      1)
+                << name << ": cannot set TransferFunction";
+
+        const tmsize_t sz = TIFFScanlineSize(tif);
+        ASSERT_GT(sz, 0) << name;
+        std::vector<unsigned char> buf((size_t)sz, 0);
+        for (uint32_t y = 0; y < 2; y++)
+            ASSERT_EQ(TIFFWriteEncodedStrip(tif, y, buf.data(), sz), sz)
+                << name << ": cannot write strip " << y;
+        TIFFClose(tif);
+    }
+
+    const uint32_t tag =
+        useColormap ? TIFFTAG_COLORMAP : TIFFTAG_TRANSFERFUNCTION;
+    EXPECT_EQ((bool)plsIfdHasTag(mem.data(), (uint16_t)tag), expectTable)
+        << name << ": table " << (expectTable ? "missing from" : "present in")
+        << " the written "
+        << "IFD";
+
+    ErrorCapture readCap;
+    TIFF *tif = mem.open("r", readCap.options());
+    ASSERT_NE(tif, nullptr) << name;
+    uint16_t bps = 0;
+    uint16_t *r, *g, *b;
+    TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bps);
+    const int hasTable =
+        useColormap ? TIFFGetField(tif, TIFFTAG_COLORMAP, &r, &g, &b)
+                    : TIFFGetField(tif, TIFFTAG_TRANSFERFUNCTION, &r, &g, &b);
+    TIFFClose(tif);
+    EXPECT_EQ(bps, 8) << name;
+    EXPECT_TRUE(readCap.warnings().empty())
+        << name << ": " << readCap.warnings().size()
+        << " warning(s) reading the directory back; a wrong-sized table "
+           "was written";
+    EXPECT_EQ(hasTable != 0, expectTable)
+        << name
+        << (expectTable
+                ? ": table should have survived (no BitsPerSample change)"
+                : ": table should have been dropped");
+}
+
+} // namespace
+
+TEST_F(PixarLog, LowBpsTablesAreDroppedWhenCloseForcesEightBit)
+{
+    ASSERT_NO_FATAL_FAILURE(plsCheckLowBps(false, 1)) << "tf-bps1";
+    ASSERT_NO_FATAL_FAILURE(plsCheckLowBps(false, 4)) << "tf-bps4";
+    ASSERT_NO_FATAL_FAILURE(plsCheckLowBps(true, 1)) << "cmap-bps1";
+    ASSERT_NO_FATAL_FAILURE(plsCheckLowBps(true, 4)) << "cmap-bps4";
+}
+
+TEST_F(PixarLog, SixteenBitTablesAreDroppedAndEightBitTablesSurvive)
+{
+    ASSERT_NO_FATAL_FAILURE(
+        plsCheckTable(PIXARLOGDATAFMT_16BIT, true, false, "cmap-16bit"));
+    ASSERT_NO_FATAL_FAILURE(
+        plsCheckTable(PIXARLOGDATAFMT_16BIT, false, false, "xfer-16bit"));
+    ASSERT_NO_FATAL_FAILURE(
+        plsCheckTable(PIXARLOGDATAFMT_8BIT, true, true, "cmap-8bit"));
+    ASSERT_NO_FATAL_FAILURE(
+        plsCheckTable(PIXARLOGDATAFMT_8BIT, false, true, "xfer-8bit"));
+}

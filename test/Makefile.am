@@ -52,24 +52,6 @@ XFAIL_TESTS =
 # Extra files which should be cleaned by 'make clean'
 CLEANFILES = test_packbits.tif o-*
 
-if HAVE_LZW
-LZW_DEPENDENT_CHECK_PROG=test_predictor_encode_tile_failure
-else
-LZW_DEPENDENT_CHECK_PROG=
-endif
-
-if HAVE_JBIG
-JBIG_DEPENDENT_CHECK_PROG=test_jbig_decoded_size
-else
-JBIG_DEPENDENT_CHECK_PROG=
-endif
-
-if HAVE_PIXARLOG
-PIXARLOG_DEPENDENT_CHECK_PROG=test_pixarlog_write test_pixarlog_stale_tags
-else
-PIXARLOG_DEPENDENT_CHECK_PROG=
-endif
-
 if BUILD_STATIC
 STATIC_CHECK_PROGS=test_overflow_ext test_hash_set test_parse_uint32
 endif
@@ -79,7 +61,7 @@ if TIFF_TESTS
 check_PROGRAMS = \
 	\
 	test_open_options \
-	test_deflate_extra_data test_ycbcr_rgba_strip_read_size test_logluv_stale_tags test_fax3_padding_bits test_RGBAImage test_RGBAImageYCbCrOffsets testtypes test_ycbcr_tile_crop test_sgilog_small_write_buffer test_sgilog_datafmt_change logluv_fractional_rows test_ycbcr_tile_row_size $(LZW_DEPENDENT_CHECK_PROG) test_packbits_small_write_buffer test_ycbcr_strip_crop $(PIXARLOG_DEPENDENT_CHECK_PROG) $(JBIG_DEPENDENT_CHECK_PROG) $(STATIC_CHECK_PROGS)
+	test_ycbcr_rgba_strip_read_size test_RGBAImage test_RGBAImageYCbCrOffsets testtypes test_ycbcr_tile_crop test_ycbcr_strip_crop $(STATIC_CHECK_PROGS)
 endif
 
 # This list should contain the references files
@@ -145,11 +127,6 @@ IMAGES_EXTRA_DIST = \
 	$(PNMIMAGES) \
 	$(TIFFIMAGES)
 
-logluv_fractional_rows_SOURCES = logluv_fractional_rows.c
-logluv_fractional_rows_LDADD = $(LIBTIFF)
-
-test_jbig_decoded_size_SOURCES = test_jbig_decoded_size.c
-test_jbig_decoded_size_LDADD = $(LIBTIFF)
 
 if BUILD_STATIC
 test_hash_set_SOURCES = test_hash_set.c
@@ -167,18 +144,8 @@ endif
 test_open_options_SOURCES = test_open_options.c
 test_open_options_LDADD = $(LIBTIFF)
 if HAVE_LZW
-test_predictor_encode_tile_failure_SOURCES = test_predictor_encode_tile_failure.c
-test_predictor_encode_tile_failure_LDADD = $(LIBTIFF)
 endif
-test_deflate_extra_data_SOURCES = test_deflate_extra_data.c
-test_deflate_extra_data_LDADD = $(LIBTIFF)
-test_packbits_small_write_buffer_SOURCES = test_packbits_small_write_buffer.c
-test_packbits_small_write_buffer_LDADD = $(LIBTIFF)
 
-test_sgilog_small_write_buffer_SOURCES = test_sgilog_small_write_buffer.c
-test_sgilog_small_write_buffer_LDADD = $(LIBTIFF)
-test_sgilog_datafmt_change_SOURCES = test_sgilog_datafmt_change.c
-test_sgilog_datafmt_change_LDADD = $(LIBTIFF)
 test_ycbcr_rgba_strip_read_size_SOURCES = test_ycbcr_rgba_strip_read_size.c
 test_ycbcr_rgba_strip_read_size_LDADD = $(LIBTIFF)
 test_RGBAImage_SOURCES = test_RGBAImage.c
@@ -191,20 +158,8 @@ test_ycbcr_tile_crop_LDADD = $(LIBTIFF)
 test_ycbcr_strip_crop_SOURCES = test_ycbcr_strip_crop.c
 test_ycbcr_strip_crop_LDADD = $(LIBTIFF)
 
-test_pixarlog_write_SOURCES = test_pixarlog_write.c
-test_pixarlog_write_LDADD = $(LIBTIFF)
 
-test_pixarlog_stale_tags_SOURCES = test_pixarlog_stale_tags.c
-test_pixarlog_stale_tags_LDADD = $(LIBTIFF)
 
-test_logluv_stale_tags_SOURCES = test_logluv_stale_tags.c
-test_logluv_stale_tags_LDADD = $(LIBTIFF)
-
-test_fax3_padding_bits_SOURCES = test_fax3_padding_bits.c
-test_fax3_padding_bits_LDADD = $(LIBTIFF)
-
-test_ycbcr_tile_row_size_SOURCES = test_ycbcr_tile_row_size.c
-test_ycbcr_tile_row_size_LDADD = $(LIBTIFF)
 
 
 AM_CPPFLAGS = -I$(top_srcdir)/libtiff

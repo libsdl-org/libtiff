@@ -89,20 +89,6 @@ set(simple_tests)
 
 # Test programs
 # LogLuv strip/tile row-multiple precondition (tif_luv.c)
-add_executable(logluv_fractional_rows ../placeholder.h)
-target_sources(logluv_fractional_rows PRIVATE logluv_fractional_rows.c)
-set_target_properties(logluv_fractional_rows PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(logluv_fractional_rows PRIVATE tiff tiff_port)
-list(APPEND simple_tests logluv_fractional_rows)
-
-if(JBIG_SUPPORT)
-  add_executable(test_jbig_decoded_size ../placeholder.h)
-  target_sources(test_jbig_decoded_size PRIVATE test_jbig_decoded_size.c)
-  set_target_properties(test_jbig_decoded_size PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_jbig_decoded_size PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_jbig_decoded_size)
-endif()
-
 # Uses private functions from static library
 if(NOT BUILD_SHARED_LIBS)
   add_executable(test_hash_set ../placeholder.h)
@@ -136,52 +122,6 @@ set_target_properties(test_open_options PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_open_options PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_open_options)
 
-if(LZW_SUPPORT)
-  add_executable(test_predictor_encode_tile_failure ../placeholder.h)
-  target_sources(test_predictor_encode_tile_failure PRIVATE test_predictor_encode_tile_failure.c)
-  target_link_libraries(test_predictor_encode_tile_failure PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_predictor_encode_tile_failure)
-
-endif()
-
-add_executable(test_deflate_extra_data ../placeholder.h)
-target_sources(test_deflate_extra_data PRIVATE test_deflate_extra_data.c)
-set_target_properties(test_deflate_extra_data PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_deflate_extra_data PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_deflate_extra_data)
-
-add_executable(test_packbits_small_write_buffer ../placeholder.h)
-target_sources(test_packbits_small_write_buffer PRIVATE test_packbits_small_write_buffer.c)
-set_target_properties(test_packbits_small_write_buffer PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_packbits_small_write_buffer PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_packbits_small_write_buffer)
-
-add_executable(test_sgilog_small_write_buffer ../placeholder.h)
-target_sources(test_sgilog_small_write_buffer PRIVATE test_sgilog_small_write_buffer.c)
-set_target_properties(test_sgilog_small_write_buffer PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_sgilog_small_write_buffer PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_sgilog_small_write_buffer)
-
-add_executable(test_sgilog_datafmt_change ../placeholder.h)
-target_sources(test_sgilog_datafmt_change PRIVATE test_sgilog_datafmt_change.c)
-set_target_properties(test_sgilog_datafmt_change PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_sgilog_datafmt_change PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_sgilog_datafmt_change)
-
-if(PIXARLOG_SUPPORT)
-  add_executable(test_pixarlog_write ../placeholder.h)
-  target_sources(test_pixarlog_write PRIVATE test_pixarlog_write.c)
-  set_target_properties(test_pixarlog_write PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_pixarlog_write PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_pixarlog_write)
-
-  add_executable(test_pixarlog_stale_tags ../placeholder.h)
-  target_sources(test_pixarlog_stale_tags PRIVATE test_pixarlog_stale_tags.c)
-  set_target_properties(test_pixarlog_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_pixarlog_stale_tags PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_pixarlog_stale_tags)
-endif()
-
 add_executable(test_ycbcr_rgba_strip_read_size ../placeholder.h)
 target_sources(test_ycbcr_rgba_strip_read_size PRIVATE test_ycbcr_rgba_strip_read_size.c)
 set_target_properties(test_ycbcr_rgba_strip_read_size PROPERTIES LINKER_LANGUAGE CXX)
@@ -207,29 +147,12 @@ set_target_properties(test_ycbcr_strip_crop PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_ycbcr_strip_crop PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_ycbcr_strip_crop)
 
-add_executable(test_logluv_stale_tags ../placeholder.h)
-target_sources(test_logluv_stale_tags PRIVATE test_logluv_stale_tags.c)
-set_target_properties(test_logluv_stale_tags PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_logluv_stale_tags PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_logluv_stale_tags)
-
-add_executable(test_fax3_padding_bits ../placeholder.h)
-target_sources(test_fax3_padding_bits PRIVATE test_fax3_padding_bits.c)
-set_target_properties(test_fax3_padding_bits PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_fax3_padding_bits PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_fax3_padding_bits)
-
 add_executable(test_RGBAImageYCbCrOffsets ../placeholder.h)
 target_sources(test_RGBAImageYCbCrOffsets PRIVATE test_RGBAImageYCbCrOffsets.c)
 set_target_properties(test_RGBAImageYCbCrOffsets PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_RGBAImageYCbCrOffsets PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_RGBAImageYCbCrOffsets)
 
-add_executable(test_ycbcr_tile_row_size ../placeholder.h)
-target_sources(test_ycbcr_tile_row_size PRIVATE test_ycbcr_tile_row_size.c)
-set_target_properties(test_ycbcr_tile_row_size PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_ycbcr_tile_row_size PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_ycbcr_tile_row_size)
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
   tiff_target_compile_as_cxx(${target})
@@ -272,21 +195,6 @@ endforeach()
 # The stdout wrapper puts the built libtiff on PATH (needed on Windows and
 # Cygwin), but turns exit status 77 into a failure, so detect the skip from
 # the test's message instead.
-set_tests_properties(test_packbits_small_write_buffer PROPERTIES
-  SKIP_REGULAR_EXPRESSION "PackBits compression support is not configured: skipped")
-if(PIXARLOG_SUPPORT)
-  set_tests_properties(test_pixarlog_stale_tags PROPERTIES
-    SKIP_REGULAR_EXPRESSION "PixarLog compression support is not configured: skipped")
-endif()
-set_tests_properties(test_sgilog_small_write_buffer test_logluv_stale_tags
-  logluv_fractional_rows test_sgilog_datafmt_change
-  PROPERTIES
-  SKIP_REGULAR_EXPRESSION "SGILog compression support is not configured: skipped")
-if(JBIG_SUPPORT)
-  set_tests_properties(test_jbig_decoded_size PROPERTIES
-    SKIP_REGULAR_EXPRESSION "size gate not exercised: skipped")
-endif()
-
 if(TIFF_BUILD_UNITTESTS)
   add_subdirectory(unit)
 endif()

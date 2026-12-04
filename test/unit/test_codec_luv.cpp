@@ -970,3 +970,577 @@ TEST_F(Luv, EncodeRejectsUnsupportedConfigurations)
         TIFFClose(w);
     }
 }
+
+/* ===================================================================== */
+/* ported from test/test_sgilog_small_write_buffer.c                     */
+/*                                                                       */
+/* The SGILog encoders (LogL16Encode, LogLuvEncode24, LogLuvEncode32)    */
+/* never write past the end of a small raw data buffer installed with    */
+/* TIFFWriteBufferSetup().  Writing may either fail cleanly or succeed;  */
+/* if it succeeds, the image must read back exactly as when it is        */
+/* written with the default raw buffer.                                  */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr size_t kSgiGuardSize = 512;
+constexpr uint8_t kSgiGuardByte = 0xA5;
+
+/* Write a 3-row image from `data`, using `rawbuf`/`bufsize` as the raw
+ * data buffer when rawbuf is not null, then read it back into
+ * `readback`.  Returns -1 on unexpected error, 0 if writing failed, 1 on
+ * success.  Errors are captured, as the overflow cases are expected to
+ * fail writing. */
+int sgiWriteRead(MemoryTiff &mem, uint16_t compression, uint16_t photometric,
+                 uint32_t width, uint32_t height, const uint8_t *data,
+                 tmsize_t rowsize, uint8_t *rawbuf, tmsize_t bufsize,
+                 uint8_t *readback)
+{
+    const uint16_t spp = photometric == PHOTOMETRIC_LOGL ? 1 : 3;
+    const int datafmt = photometric == PHOTOMETRIC_LOGL ? SGILOGDATAFMT_16BIT
+                                                        : SGILOGDATAFMT_RAW;
+    ErrorCapture cap;
+    int ret = 1;
+    {
+        TIFF *tif = mem.open("w", cap.options());
+        if (tif == nullptr)
+            return -1;
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, height);
+        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, spp);
+        TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 16);
+        TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, height);
+        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photometric);
+        TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
+        TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, datafmt);
+        if (rawbuf != nullptr && !TIFFWriteBufferSetup(tif, rawbuf, bufsize))
+        {
+            TIFFClose(tif);
+            return -1;
+        }
+        for (uint32_t row = 0; row < height; row++)
+        {
+            if (TIFFWriteScanline(tif,
+                                  const_cast<uint8_t *>(data + row * rowsize),
+                                  row, 0) != 1)
+            {
+                ret = 0;
+                break;
+            }
+        }
+        TIFFClose(tif);
+    }
+    if (ret == 0)
+        return 0;
+
+    TIFF *tif = mem.open("r", cap.options());
+    if (tif == nullptr)
+        return -1;
+    TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, datafmt);
+    for (uint32_t row = 0; row < height; row++)
+    {
+        if (TIFFReadScanline(tif, readback + row * rowsize, row, 0) != 1)
+        {
+            ret = -1;
+            break;
+        }
+    }
+    TIFFClose(tif);
+    return ret;
+}
+
+void sgiCheckSmallBuffer(const char *name, uint16_t compression,
+                         uint16_t photometric, uint32_t width, tmsize_t bufsize,
+                         bool mustSucceed)
+{
+    const uint32_t height = 3;
+    const tmsize_t rowsize =
+        (tmsize_t)width * (photometric == PHOTOMETRIC_LOGL ? 2 : 4);
+    const size_t imagesize = (size_t)(rowsize * height);
+    std::vector<uint8_t> data(imagesize);
+    std::vector<uint8_t> expected(imagesize);
+    std::vector<uint8_t> readback(imagesize);
+    std::vector<uint8_t> rawbuf((size_t)bufsize + kSgiGuardSize, kSgiGuardByte);
+
+    /* Pseudo-random bytes give long literal (non-run) blocks. */
+    unsigned int seed = 1;
+    for (size_t i = 0; i < imagesize; i++)
+    {
+        seed = seed * 1103515245U + 12345U;
+        data[i] = (uint8_t)(seed >> 16);
+    }
+
+    /* Reference: default (large) raw buffer. */
+    {
+        MemoryTiff ref;
+        ASSERT_EQ(sgiWriteRead(ref, compression, photometric, width, height,
+                               data.data(), rowsize, nullptr, 0,
+                               expected.data()),
+                  1)
+            << name << ": reference write failed";
+    }
+
+    MemoryTiff mem;
+    const int status =
+        sgiWriteRead(mem, compression, photometric, width, height, data.data(),
+                     rowsize, rawbuf.data(), bufsize, readback.data());
+    for (size_t i = (size_t)bufsize; i < (size_t)bufsize + kSgiGuardSize; i++)
+        ASSERT_EQ(rawbuf[i], kSgiGuardByte)
+            << name << ": encoder wrote past the end of a " << bufsize
+            << "-byte raw buffer (offset " << i << ")";
+    ASSERT_GE(status, 0) << name;
+    if (mustSucceed)
+        ASSERT_EQ(status, 1) << name << ": write failed with a " << bufsize
+                             << "-byte raw buffer";
+    if (status == 1)
+        ASSERT_EQ(memcmp(expected.data(), readback.data(), imagesize), 0)
+            << name << ": output differs from default-buffer output";
+}
+
+} // namespace
+
+TEST_F(Luv, SmallRawWriteBufferNeverOverflows)
+{
+    /* Raw buffers smaller than one literal block (1 + 127 bytes). */
+    ASSERT_NO_FATAL_FAILURE(sgiCheckSmallBuffer(
+        "LogL16Encode", COMPRESSION_SGILOG, PHOTOMETRIC_LOGL, 400, 64, false));
+    ASSERT_NO_FATAL_FAILURE(
+        sgiCheckSmallBuffer("LogLuvEncode32", COMPRESSION_SGILOG,
+                            PHOTOMETRIC_LOGLUV, 200, 64, false));
+    /* Raw buffer smaller than one 3-byte LogLuv24 pixel. */
+    ASSERT_NO_FATAL_FAILURE(
+        sgiCheckSmallBuffer("LogLuvEncode24", COMPRESSION_SGILOG24,
+                            PHOTOMETRIC_LOGLUV, 50, 2, false));
+    /* Control: a buffer large enough for any unit must still work. */
+    ASSERT_NO_FATAL_FAILURE(
+        sgiCheckSmallBuffer("LogL16Encode/control", COMPRESSION_SGILOG,
+                            PHOTOMETRIC_LOGL, 400, 256, true));
+    ASSERT_NO_FATAL_FAILURE(
+        sgiCheckSmallBuffer("LogLuvEncode32/control", COMPRESSION_SGILOG,
+                            PHOTOMETRIC_LOGLUV, 200, 256, true));
+    ASSERT_NO_FATAL_FAILURE(
+        sgiCheckSmallBuffer("LogLuvEncode24/control", COMPRESSION_SGILOG24,
+                            PHOTOMETRIC_LOGLUV, 50, 256, true));
+}
+
+/* ===================================================================== */
+/* ported from test/test_sgilog_datafmt_change.c                         */
+/*                                                                       */
+/* Changing TIFFTAG_SGILOGDATAFMT after the SGILog codec has been set up */
+/* must take effect on the next read: the decoder must not keep writing  */
+/* pixels of the previous size into a buffer sized for the new format.   */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr uint32_t kDfcWidth = 64;
+constexpr uint32_t kDfcHeight = 4;
+constexpr size_t kDfcGuard = 256;
+
+void dfcMakeTiff(MemoryTiff &mem, uint16_t photometric, uint16_t compression,
+                 uint16_t spp)
+{
+    TIFF *tif = mem.open("w");
+    ASSERT_NE(tif, nullptr);
+    int16_t row[kDfcWidth * 3];
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kDfcWidth);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kDfcHeight);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photometric);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, spp);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kDfcHeight);
+    TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_16BIT);
+    for (uint32_t i = 0; i < kDfcWidth * spp; i++)
+        row[i] = (int16_t)(1000 + 37 * i);
+    for (uint32_t y = 0; y < kDfcHeight; y++)
+        ASSERT_GE(TIFFWriteScanline(tif, row, y, 0), 0) << "row " << y;
+    TIFFClose(tif);
+}
+
+/* Decode one row at 8 bit, switch to newDatafmt and read rows 1 and 0:
+ * the guard past the new scanline size stays untouched, and 16-bit
+ * values decode to the written pixels. */
+void dfcCheck(MemoryTiff &mem, const char *mode, int newDatafmt)
+{
+    TIFF *tif = mem.open(mode);
+    ASSERT_NE(tif, nullptr);
+    TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_8BIT);
+    {
+        std::vector<unsigned char> buf8((size_t)TIFFScanlineSize(tif));
+        ASSERT_GE(TIFFReadScanline(tif, buf8.data(), 0, 0), 0)
+            << mode << ": cannot read the 8-bit row";
+    }
+
+    TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, newDatafmt);
+    const tmsize_t size = TIFFScanlineSize(tif);
+    std::vector<unsigned char> buf((size_t)size + kDfcGuard);
+    for (uint32_t row = 1;; row = 0)
+    {
+        memset(buf.data() + size, 0xA5, kDfcGuard);
+        ASSERT_GE(TIFFReadScanline(tif, buf.data(), row, 0), 0)
+            << mode << ": cannot read row " << row;
+        for (size_t i = 0; i < kDfcGuard; i++)
+            ASSERT_EQ(buf[(size_t)size + i], 0xA5)
+                << mode << ": row " << row << " written past the " << size
+                << " byte scanline";
+        if (newDatafmt == SGILOGDATAFMT_16BIT)
+        {
+            const int16_t *l16 = (const int16_t *)buf.data();
+            for (uint32_t i = 0; i < kDfcWidth; i++)
+                ASSERT_EQ(l16[i], (int16_t)(1000 + 37 * i))
+                    << mode << ": row " << row << " pixel " << i;
+        }
+        if (row == 0)
+            break;
+    }
+    TIFFClose(tif);
+}
+
+} // namespace
+
+TEST_F(Luv, DataFmtChangeTakesEffectOnTheNextRead)
+{
+    MemoryTiff logl, logluv;
+    ASSERT_NO_FATAL_FAILURE(
+        dfcMakeTiff(logl, PHOTOMETRIC_LOGL, COMPRESSION_SGILOG, 1));
+    ASSERT_NO_FATAL_FAILURE(
+        dfcMakeTiff(logluv, PHOTOMETRIC_LOGLUV, COMPRESSION_SGILOG24, 3));
+    ASSERT_NO_FATAL_FAILURE(dfcCheck(logl, "r", SGILOGDATAFMT_16BIT));
+    ASSERT_NO_FATAL_FAILURE(dfcCheck(logl, "r+", SGILOGDATAFMT_16BIT));
+    ASSERT_NO_FATAL_FAILURE(dfcCheck(logluv, "r", SGILOGDATAFMT_RAW));
+    ASSERT_NO_FATAL_FAILURE(dfcCheck(logluv, "r+", SGILOGDATAFMT_RAW));
+}
+
+TEST_F(Luv, DataFmtRawToEightBitRestoresThreeSamples)
+{
+    /* Switching from SGILOGDATAFMT_RAW back to SGILOGDATAFMT_8BIT must
+     * restore 3 samples/pixel, and TIFFReadRGBAImage() must then work. */
+    MemoryTiff logluv;
+    ASSERT_NO_FATAL_FAILURE(
+        dfcMakeTiff(logluv, PHOTOMETRIC_LOGLUV, COMPRESSION_SGILOG24, 3));
+    TIFF *tif = logluv.open("r");
+    ASSERT_NE(tif, nullptr);
+    TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW);
+    {
+        std::vector<uint32_t> raw((size_t)TIFFScanlineSize(tif) / 4 + 1);
+        ASSERT_GE(TIFFReadScanline(tif, raw.data(), 0, 0), 0);
+    }
+    TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_8BIT);
+    uint16_t spp = 0;
+    TIFFGetField(tif, TIFFTAG_SAMPLESPERPIXEL, &spp);
+    EXPECT_EQ(spp, 3);
+    EXPECT_EQ(TIFFScanlineSize(tif), (tmsize_t)(kDfcWidth * 3));
+    std::vector<uint32_t> raster((size_t)kDfcWidth * kDfcHeight);
+    EXPECT_EQ(TIFFReadRGBAImage(tif, kDfcWidth, kDfcHeight, raster.data(), 0),
+              1)
+        << "TIFFReadRGBAImage() failed after RAW";
+    TIFFClose(tif);
+}
+
+/* ===================================================================== */
+/* ported from test/test_logluv_stale_tags.c                             */
+/*                                                                       */
+/* LogLuvClose() normalizes BitsPerSample/SamplesPerPixel before the     */
+/* directory is written; tags sized by the previous BPS/SPP (SMin/SMax,  */
+/* ColorMap, TransferFunction) must be dropped, or the directory writer  */
+/* reads past their allocation.                                          */
+/* ===================================================================== */
+
+namespace
+{
+
+/* The common 8x2 LogLuv strip layout of the retired program. */
+void staleSetCommonFields(TIFF *tif)
+{
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_LOGLUV);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_SGILOG);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+}
+
+void staleWriteZeroStrips(TIFF *tif)
+{
+    const tmsize_t sz = TIFFScanlineSize(tif);
+    std::vector<unsigned char> buf((size_t)(sz > 0 ? sz : 1), 0);
+    for (uint32_t y = 0; y < 2; y++)
+        TIFFWriteEncodedStrip(tif, y, buf.data(), sz);
+}
+
+} // namespace
+
+TEST_F(Luv, SminIsDroppedWhenRawFormatChangesSamplesPerPixel)
+{
+    MemoryTiff mem;
+    {
+        TIFF *tif = mem.open("w");
+        ASSERT_NE(tif, nullptr);
+        staleSetCommonFields(tif);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW),
+                  1);
+        TIFFSetField(tif, TIFFTAG_SMINSAMPLEVALUE, 0.0);
+        TIFFSetField(tif, TIFFTAG_SMAXSAMPLEVALUE, 1.0);
+        staleWriteZeroStrips(tif);
+        TIFFClose(tif);
+    }
+    TIFF *tif = mem.open("r");
+    ASSERT_NE(tif, nullptr);
+    double dv;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_SMINSAMPLEVALUE, &dv), 0)
+        << "SMin should have been dropped (SPP changed from 1 to 3)";
+    TIFFClose(tif);
+}
+
+TEST_F(Luv, TablesAreDroppedWhenFloatFormatChangesBitsPerSample)
+{
+    for (const bool useColormap : {true, false})
+    {
+        MemoryTiff mem;
+        {
+            TIFF *tif = mem.open("w");
+            ASSERT_NE(tif, nullptr);
+            staleSetCommonFields(tif);
+            TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+            uint16_t table[256];
+            for (int i = 0; i < 256; i++)
+                table[i] = (uint16_t)(i * 257);
+            if (useColormap)
+                TIFFSetField(tif, TIFFTAG_COLORMAP, table, table, table);
+            else
+                TIFFSetField(tif, TIFFTAG_TRANSFERFUNCTION, table, table,
+                             table);
+            ASSERT_EQ(
+                TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_FLOAT),
+                1);
+            staleWriteZeroStrips(tif);
+            TIFFClose(tif);
+        }
+        TIFF *tif = mem.open("r");
+        ASSERT_NE(tif, nullptr);
+        uint16_t *r, *g, *b;
+        const int hasTable =
+            useColormap
+                ? TIFFGetField(tif, TIFFTAG_COLORMAP, &r, &g, &b)
+                : TIFFGetField(tif, TIFFTAG_TRANSFERFUNCTION, &r, &g, &b);
+        EXPECT_EQ(hasTable, 0) << (useColormap ? "cmap" : "xfer")
+                               << "-float: table should have been dropped";
+        TIFFClose(tif);
+    }
+}
+
+TEST_F(Luv, SminSurvivesTheSixteenBitFormat)
+{
+    MemoryTiff mem;
+    {
+        TIFF *tif = mem.open("w");
+        ASSERT_NE(tif, nullptr);
+        staleSetCommonFields(tif);
+        TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_16BIT);
+        TIFFSetField(tif, TIFFTAG_SMINSAMPLEVALUE, 0.0);
+        TIFFSetField(tif, TIFFTAG_SMAXSAMPLEVALUE, 1.0);
+        staleWriteZeroStrips(tif);
+        TIFFClose(tif);
+    }
+    TIFF *tif = mem.open("r");
+    ASSERT_NE(tif, nullptr);
+    double dv;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_SMINSAMPLEVALUE, &dv), 1)
+        << "SMin should have survived (no BPS/SPP change)";
+    TIFFClose(tif);
+}
+
+TEST_F(Luv, DataFmtIsRejectedAfterTheFirstStrip)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    TIFF *tif = mem.open("w", cap.options());
+    ASSERT_NE(tif, nullptr);
+    staleSetCommonFields(tif);
+    TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_16BIT);
+    const tmsize_t sz = TIFFScanlineSize(tif);
+    std::vector<unsigned char> buf((size_t)(sz > 0 ? sz : 1), 0);
+    TIFFWriteEncodedStrip(tif, 0, buf.data(), sz);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_FLOAT), 0)
+        << "SGILOGDATAFMT should be rejected after the first strip";
+    TIFFClose(tif);
+}
+
+TEST_F(Luv, LogLFloatFormatDropsSminSmax)
+{
+    MemoryTiff mem;
+    {
+        TIFF *tif = mem.open("w");
+        ASSERT_NE(tif, nullptr);
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 8);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 2);
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1);
+        TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_LOGL);
+        TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_SGILOG);
+        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+        /* Sets BitsPerSample 32 and SampleFormat IEEEFP; LogLuvClose
+         * resets BitsPerSample to 16 before the directory is written. */
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_FLOAT),
+                  1);
+        TIFFSetField(tif, TIFFTAG_SMINSAMPLEVALUE, 0.0);
+        TIFFSetField(tif, TIFFTAG_SMAXSAMPLEVALUE, 1.0);
+        const tmsize_t sz = TIFFScanlineSize(tif);
+        ASSERT_EQ(sz, 8 * (tmsize_t)sizeof(float));
+        float row[8];
+        for (int x = 0; x < 8; x++)
+            row[x] = 0.125f * (float)(x + 1);
+        for (uint32_t y = 0; y < 2; y++)
+            ASSERT_EQ(TIFFWriteEncodedStrip(tif, y, row, sz), sz)
+                << "strip " << y;
+        TIFFClose(tif);
+    }
+    TIFF *tif = mem.open("r");
+    ASSERT_NE(tif, nullptr);
+    double dv;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_SMINSAMPLEVALUE, &dv), 0)
+        << "SMin should have been dropped (BPS changed from 32 to 16)";
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_SMAXSAMPLEVALUE, &dv), 0)
+        << "SMax should have been dropped (BPS changed from 32 to 16)";
+    TIFFClose(tif);
+}
+
+/* ===================================================================== */
+/* ported from test/logluv_fractional_rows.c                             */
+/*                                                                       */
+/* LogLuvDecodeStrip/Tile and LogLuvEncodeStrip/Tile walk the caller     */
+/* buffer in whole rows with a signed byte count: a count that is not a  */
+/* whole number of rows historically drove the count negative and the    */
+/* loop wrote past the end of the caller's buffer (CWE-787), guarded     */
+/* only by an assert() compiled out in release builds.  The codec must   */
+/* reject the count at runtime instead.                                  */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr uint32_t kFracDim = 32;
+constexpr uint8_t kFracCanary = 0x41;
+
+void fracSetFields(TIFF *tif, bool tiled)
+{
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kFracDim);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kFracDim);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 16);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_LOGLUV);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_SGILOG);
+    if (tiled)
+    {
+        TIFFSetField(tif, TIFFTAG_TILEWIDTH, kFracDim);
+        TIFFSetField(tif, TIFFTAG_TILELENGTH, kFracDim);
+    }
+    else
+    {
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kFracDim);
+    }
+}
+
+/* A size that is deliberately not a whole number of rows. */
+tmsize_t fracSize(tmsize_t rowlen) { return rowlen + rowlen / 2; }
+
+/* Write one zeroed strip or tile and report the row length. */
+void fracMakeFile(MemoryTiff &mem, bool tiled, tmsize_t &rowlen)
+{
+    TIFF *tif = mem.open("w");
+    ASSERT_NE(tif, nullptr);
+    fracSetFields(tif, tiled);
+    const tmsize_t full = tiled ? TIFFTileSize(tif) : TIFFStripSize(tif);
+    ASSERT_GT(full, 0);
+    std::vector<unsigned char> b((size_t)full, 0);
+    const tmsize_t rc = tiled ? TIFFWriteTile(tif, b.data(), 0, 0, 0, 0)
+                              : TIFFWriteEncodedStrip(tif, 0, b.data(), full);
+    ASSERT_NE(rc, (tmsize_t)(-1));
+    rowlen = tiled ? TIFFTileRowSize(tif) : TIFFScanlineSize(tif);
+    ASSERT_GE(rowlen, 2);
+    TIFFClose(tif);
+}
+
+void fracCheckRead(bool tiled)
+{
+    MemoryTiff mem;
+    tmsize_t rowlen = 0;
+    ASSERT_NO_FATAL_FAILURE(fracMakeFile(mem, tiled, rowlen));
+
+    ErrorCapture cap;
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    /* Allocate the full size but pass a fractional count, so that an
+     * overflowing decoder changes canary bytes instead of writing past
+     * the allocation. */
+    const tmsize_t full = tiled ? TIFFTileSize(tif) : TIFFStripSize(tif);
+    const tmsize_t sz = fracSize(rowlen);
+    ASSERT_GT(full, sz);
+    std::vector<unsigned char> buf((size_t)full, kFracCanary);
+    const tmsize_t rc = tiled ? TIFFReadEncodedTile(tif, 0, buf.data(), sz)
+                              : TIFFReadEncodedStrip(tif, 0, buf.data(), sz);
+    EXPECT_EQ(rc, (tmsize_t)(-1))
+        << (tiled ? "TIFFReadEncodedTile()" : "TIFFReadEncodedStrip()")
+        << " accepted a fractional row count";
+    for (tmsize_t i = sz; i < full; i++)
+        ASSERT_EQ(buf[(size_t)i], kFracCanary)
+            << (tiled ? "tile" : "strip")
+            << " decode wrote past the fractional count at offset " << i;
+    TIFFClose(tif);
+}
+
+void fracCheckEncode(bool tiled)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    TIFF *tif = mem.open("w", cap.options());
+    ASSERT_NE(tif, nullptr);
+    fracSetFields(tif, tiled);
+    const tmsize_t rowlen =
+        tiled ? TIFFTileRowSize(tif) : TIFFScanlineSize(tif);
+    const tmsize_t full = tiled ? TIFFTileSize(tif) : TIFFStripSize(tif);
+    const tmsize_t sz = fracSize(rowlen);
+    ASSERT_GT(rowlen, 0);
+    ASSERT_GT(full, sz);
+    std::vector<unsigned char> buf((size_t)full, 0);
+
+    tmsize_t rc = tiled ? TIFFWriteEncodedTile(tif, 0, buf.data(), sz)
+                        : TIFFWriteEncodedStrip(tif, 0, buf.data(), sz);
+    EXPECT_EQ(rc, (tmsize_t)(-1))
+        << (tiled ? "TIFFWriteEncodedTile()" : "TIFFWriteEncodedStrip()")
+        << " with a fractional row count did not fail";
+
+    /* The valid full-size write afterwards must still succeed. */
+    rc = tiled ? TIFFWriteEncodedTile(tif, 0, buf.data(), full)
+               : TIFFWriteEncodedStrip(tif, 0, buf.data(), full);
+    EXPECT_EQ(rc, full) << "valid full-size write failed";
+    TIFFClose(tif);
+}
+
+} // namespace
+
+TEST_F(Luv, FractionalRowCountIsRejectedOnTileRead)
+{
+    ASSERT_NO_FATAL_FAILURE(fracCheckRead(true));
+}
+
+TEST_F(Luv, FractionalRowCountIsRejectedOnStripRead)
+{
+    ASSERT_NO_FATAL_FAILURE(fracCheckRead(false));
+}
+
+TEST_F(Luv, FractionalRowCountIsRejectedOnTileEncode)
+{
+    ASSERT_NO_FATAL_FAILURE(fracCheckEncode(true));
+}
+
+TEST_F(Luv, FractionalRowCountIsRejectedOnStripEncode)
+{
+    ASSERT_NO_FATAL_FAILURE(fracCheckEncode(false));
+}
