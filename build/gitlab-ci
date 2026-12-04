@@ -49,6 +49,11 @@ cmake_build()
     para3=`echo "$3" | tr '[:upper:]' '[:lower:]'`
     if [ "$para3" = "static" ]; then
         opts2="-DBUILD_SHARED_LIBS:BOOL=OFF"
+    elif [ "$para3" = "conly" ]; then
+        # Build with no usable C++ compiler, to check that C++ is optional.
+        opts2=""
+        CXX=false
+        export CXX
     elif [ "$para3" = "cxxcompat" ]; then
         opts2="-Dcxx-compat-mode:BOOL=ON"
     elif [ "$para3" = "doxygen" ]; then
@@ -72,9 +77,7 @@ cmake_build()
         cmake --build . --target coverage
     fi
     cd ..
-    if [ "$para3" = "static" ]; then
-        echo No test project build for STATIC CI/CD build - skipped -.
-    elif [ "$para3" = "coverage" ]; then
+    if [ "$para3" = "coverage" ]; then
         echo No test project build for COVERAGE CI/CD build - skipped -.
     else
         # Build test project using find_package(Tiff CONFIG)
@@ -87,6 +90,13 @@ cmake_build()
         cd cmake-test-no-target-build
         cmake -G "$1" -DCMAKE_BUILD_TYPE="$2" "-DTiff_DIR=$PWD/../cmake-install/lib/cmake/tiff" -S ../build/test_cmake_no_target -B .
         cmake --build .
+        cd ..
+        # Round-trip every configured codec through the installed library
+        mkdir cmake-test-codecs-build
+        cd cmake-test-codecs-build
+        cmake -G "$1" -DCMAKE_BUILD_TYPE="$2" "-DTiff_DIR=$PWD/../cmake-install/lib/cmake/tiff" -S ../build/test_cmake_codecs -B .
+        cmake --build .
+        ctest --output-on-failure
         # Return to cmake-build for coverity_build()
         cd ../cmake-build
     fi

@@ -139,6 +139,13 @@ linux-cmake-make-current-static:
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Release static
 
+linux-cmake-c-only:
+  stage: build
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  script:
+    - sh build/gitlab-ci cmake "Ninja" Debug conly
+
 linux-cmake-ninja-current:
   stage: build
   rules:
