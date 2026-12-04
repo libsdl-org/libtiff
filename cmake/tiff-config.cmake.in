@@ -1,6 +1,47 @@
-if(NOT "@BUILD_SHARED_LIBS@")
-    # TODO: import dependencies
+# A static TIFF::tiff refers to its dependencies' imported targets (for
+# example ZLIB::ZLIB or Deflate::Deflate) in its link interface; recreate
+# them before loading tiff-targets.cmake.  The list is empty for a shared
+# libtiff, whose dependencies are private to the shared library.
+set(_tiff_dependencies "@TIFF_CONFIG_DEPENDENCIES@")
+if(_tiff_dependencies)
+    include(CMakeFindDependencyMacro)
+    set(_tiff_saved_module_path "${CMAKE_MODULE_PATH}")
+    list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/modules")
+    foreach(_tiff_dep IN LISTS _tiff_dependencies)
+        # Entries are "Package" or "Package|EXTRA|ARGS".
+        string(REPLACE "|" ";" _tiff_dep "${_tiff_dep}")
+        find_dependency(${_tiff_dep})
+        list(GET _tiff_dep 0 _tiff_dep)
+        if(NOT ${_tiff_dep}_FOUND)
+            set(CMAKE_MODULE_PATH "${_tiff_saved_module_path}")
+            set(Tiff_FOUND FALSE)
+            set(Tiff_NOT_FOUND_MESSAGE "static libtiff dependency ${_tiff_dep} was not found")
+            return()
+        endif()
+    endforeach()
+    set(CMAKE_MODULE_PATH "${_tiff_saved_module_path}")
+    unset(_tiff_saved_module_path)
+    unset(_tiff_dep)
+    # A static libLerc is C++, so linking it needs the C++ compiler driver.
+    # Without CXX enabled CMake falls back to the C linker and the link
+    # fails on missing C++ runtime symbols; say so here instead.
+    if(LERC_IS_STATIC_ARCHIVE)
+        get_property(_tiff_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+        if(NOT "CXX" IN_LIST _tiff_languages)
+            set(Tiff_FOUND FALSE)
+            string(CONCAT Tiff_NOT_FOUND_MESSAGE
+                "this static libtiff uses the static C++ library libLerc "
+                "(${LERC_LIBRARY}), so linking it needs the C++ linker: "
+                "enable CXX in project() or with enable_language(CXX) before "
+                "find_package(Tiff)")
+            unset(_tiff_languages)
+            unset(_tiff_dependencies)
+            return()
+        endif()
+        unset(_tiff_languages)
+    endif()
 endif()
+unset(_tiff_dependencies)
 
 function(set_variable_from_rel_or_absolute_path var root rel_or_abs_path)
     if(IS_ABSOLUTE "${rel_or_abs_path}")

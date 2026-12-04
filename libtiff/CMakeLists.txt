@@ -144,13 +144,19 @@ endif ()
 # dependencies added to tiff below it will not reach tiff_unit.
 set(tiff_libs_private_list "") # cmake list
 set(tiff_requires_private "") # cmake string
+# Packages that the installed tiff-config.cmake must find again so that a
+# static TIFF::tiff can resolve the imported targets in its link interface.
+# Packages with a find module in cmake/ install that module alongside it.
+set(tiff_cmake_dependencies "") # cmake list
 
 if(ZIP_SUPPORT)
   target_link_libraries(tiff PRIVATE ZLIB::ZLIB)
+  list(APPEND tiff_cmake_dependencies ZLIB)
   string(APPEND tiff_requires_private " zlib")
 endif()
 if(ZIP_SUPPORT AND LIBDEFLATE_SUPPORT)
   target_link_libraries(tiff PRIVATE Deflate::Deflate)
+  list(APPEND tiff_cmake_dependencies Deflate)
   if(Deflate_VERSION_STRING VERSION_GREATER_EQUAL "1.9")
     string(APPEND tiff_requires_private " libdeflate")
   else()
@@ -159,6 +165,16 @@ if(ZIP_SUPPORT AND LIBDEFLATE_SUPPORT)
 endif()
 if(JPEG_SUPPORT)
   target_link_libraries(tiff PRIVATE JPEG::JPEG)
+  # JPEGCodec.cmake prefers libjpeg-turbo's own package config and makes
+  # JPEG::JPEG an ALIAS of its target; the export then names that target,
+  # so the installed config must find the same package.  "|" separates the
+  # package name from extra find_dependency() arguments.
+  get_target_property(_jpeg_aliased JPEG::JPEG ALIASED_TARGET)
+  if(_jpeg_aliased MATCHES "^libjpeg-turbo::")
+    list(APPEND tiff_cmake_dependencies "libjpeg-turbo|CONFIG")
+  else()
+    list(APPEND tiff_cmake_dependencies JPEG)
+  endif()
   string(APPEND tiff_requires_private " libjpeg")
   if(JPEG_DUAL_MODE_8_12 AND NOT HAVE_JPEGTURBO_DUAL_MODE_8_12)
     target_include_directories(tiff PRIVATE ${JPEG12_INCLUDE_DIR})
@@ -167,10 +183,12 @@ if(JPEG_SUPPORT)
 endif()
 if(JBIG_SUPPORT)
   target_link_libraries(tiff PRIVATE JBIG::JBIG)
+  list(APPEND tiff_cmake_dependencies JBIG)
   list(APPEND tiff_libs_private_list "${JBIG_LIBRARY}")
 endif()
 if(LERC_SUPPORT)
   target_link_libraries(tiff PRIVATE LERC::LERC)
+  list(APPEND tiff_cmake_dependencies LERC)
   if(LERC_VERSION_STRING VERSION_GREATER_EQUAL "4.0")
     string(APPEND tiff_requires_private " Lerc")
   else()
@@ -179,14 +197,17 @@ if(LERC_SUPPORT)
 endif()
 if(LZMA_SUPPORT)
   target_link_libraries(tiff PRIVATE liblzma::liblzma)
+  list(APPEND tiff_cmake_dependencies liblzma)
   string(APPEND tiff_requires_private " liblzma")
 endif()
 if(ZSTD_SUPPORT)
   target_link_libraries(tiff PRIVATE ZSTD::ZSTD)
+  list(APPEND tiff_cmake_dependencies ZSTD)
   string(APPEND tiff_requires_private " libzstd")
 endif()
 if(WEBP_SUPPORT)
   target_link_libraries(tiff PRIVATE WebP::webp)
+  list(APPEND tiff_cmake_dependencies WebP)
   string(APPEND tiff_requires_private " libwebp")
 endif()
 if(CMath_LIBRARY)
@@ -301,6 +322,20 @@ if(tiff-install)
     COMPATIBILITY SameMajorVersion)
   install(FILES ${CMAKE_CURRENT_BINARY_DIR}/tiff-config-version.cmake DESTINATION ${TIFF_CONFIGDIR})
 
+  # A static libtiff exports its dependencies' imported targets in the link
+  # interface of TIFF::tiff, so tiff-config.cmake must recreate them with
+  # find_dependency().  Install the find modules it needs from cmake/.
+  if(tiff-static)
+    set(TIFF_CONFIG_DEPENDENCIES "${tiff_cmake_dependencies}")
+    foreach(dep IN LISTS tiff_cmake_dependencies)
+      if(EXISTS "${PROJECT_SOURCE_DIR}/cmake/Find${dep}.cmake")
+        install(FILES "${PROJECT_SOURCE_DIR}/cmake/Find${dep}.cmake"
+                DESTINATION "${TIFF_CONFIGDIR}/modules")
+      endif()
+    endforeach()
+  else()
+    set(TIFF_CONFIG_DEPENDENCIES "")
+  endif()
   configure_file(${PROJECT_SOURCE_DIR}/cmake/tiff-config.cmake.in
                  ${CMAKE_CURRENT_BINARY_DIR}/tiff-config.cmake @ONLY)
   install(FILES ${CMAKE_CURRENT_BINARY_DIR}/tiff-config.cmake DESTINATION ${TIFF_CONFIGDIR})
