@@ -60,6 +60,9 @@ option(cxx-compat-warnings "Enable C++ compatibility warnings for C code" OFF)
 # Note: This changes the language semantics and may break valid C code
 # that relies on C-specific behavior.
 option(cxx-compat-mode "Compile C files as C++ for compatibility checking" OFF)
+if(cxx-compat-mode)
+    enable_language(CXX)
+endif()
 
 # Check if the compiler supports each of the following additional
 # flags, and enable them if supported.  This greatly improves the
@@ -147,7 +150,12 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR
 elseif(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
     # Remove default /W3 from CMake's default flags to avoid D9025 warning
     string(REGEX REPLACE "/W[0-4]" "" CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
-    string(REGEX REPLACE "/W[0-4]" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+    # Only touch CMAKE_CXX_FLAGS if C++ is already enabled: setting it as a
+    # normal variable before enable_language(CXX) would hide the cache
+    # defaults (such as /EHsc) that enable_language() creates.
+    if(CMAKE_CXX_COMPILER_LOADED)
+        string(REGEX REPLACE "/W[0-4]" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+    endif()
 
     set(test_flags
             # Suppress warnings from system headers (MSVC 16.10+)
