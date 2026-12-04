@@ -1186,3 +1186,449 @@ TEST(ReadRGBAImage, PaletteWith8BitColormapWarns)
 }
 
 } // namespace
+
+/* ===================================================================== */
+/* ported from test/test_RGBAImage.c (strip/tile loop)                   */
+/*                                                                       */
+/* TIFFReadRGBAStrip() and TIFFReadRGBATile() of a 28x24 RGB image, for  */
+/* both planar configurations and every file Orientation value, reading  */
+/* the first and the last strip or tile: the image's corner pixels land  */
+/* at the raster positions the orientation rules determine, for partial  */
+/* final striles included.                                               */
+/* ===================================================================== */
+
+namespace
+{
+
+/* The retired program's pixel pattern: R = row, G = column, B = 0xfe,
+ * with (0, 0, 0x2c) in the padding of edge tiles. */
+constexpr uint16_t kRgbaSpp = 3;
+constexpr uint32_t kRgbaBackground = 0x18254621u;
+
+constexpr uint32_t rgbaPack(uint32_t r, uint32_t g, uint32_t b)
+{
+    return r | (g << 8) | (b << 16) | (0xffu << 24);
+}
+
+/* What a read call needs to know to predict the corner pixels. */
+struct RgbaGeom
+{
+    uint32_t width;  /* image width */
+    uint32_t height; /* image height */
+    int colOffset;
+    int rowOffset;
+    uint16_t reqOrientation;
+};
+
+/* Write the pattern as strips or tiles, contiguous or separate. */
+void writeRgbaImageData(TIFF *tif, uint32_t width, uint32_t length, bool tiled,
+                        uint16_t planarconfig)
+{
+    if (planarconfig == PLANARCONFIG_CONTIG)
+    {
+        if (!tiled)
+        {
+            std::vector<uint8_t> row(size_t{width} * kRgbaSpp);
+            for (uint32_t i = 0; i < length; i++)
+            {
+                for (uint32_t k = 0; k < width; k++)
+                {
+                    row[k * 3 + 0] = (uint8_t)i;
+                    row[k * 3 + 1] = (uint8_t)k;
+                    row[k * 3 + 2] = 0xfe;
+                }
+                ASSERT_EQ(TIFFWriteScanline(tif, row.data(), i, 0), 1)
+                    << "row " << i;
+            }
+            return;
+        }
+    }
+    uint32_t tlwidth = 0, tllength = 0;
+    uint32_t rowsPerStrip = 0;
+    if (tiled)
+    {
+        ASSERT_EQ(TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tlwidth), 1);
+        ASSERT_EQ(TIFFGetField(tif, TIFFTAG_TILELENGTH, &tllength), 1);
+    }
+    else
+    {
+        ASSERT_EQ(TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip), 1);
+    }
+    if (tiled)
+    {
+        /* With SEPARATE, all tiles of each component are written one
+         * after the other; with CONTIG a single pass writes all three
+         * components.  The parts of edge tiles outside the image hold
+         * (0, 0, 0x2c). */
+        const tmsize_t tlsize = TIFFTileSize(tif);
+        std::vector<uint8_t> buf((size_t)tlsize);
+        const uint32_t tilesPerRow = (width + tlwidth - 1) / tlwidth;
+        const uint32_t tilesPerCol = (length + tllength - 1) / tllength;
+        uint32_t lastWidth = width % tlwidth;
+        uint32_t lastLength = length % tllength;
+        if (lastWidth == 0)
+            lastWidth = tlwidth;
+        if (lastLength == 0)
+            lastLength = tllength;
+        const uint32_t thisSpp =
+            planarconfig == PLANARCONFIG_CONTIG ? 0 : (kRgbaSpp - 1);
+        for (uint32_t s = 0; s <= thisSpp; s++)
+            for (uint32_t coltile = 0; coltile < tilesPerCol; coltile++)
+            {
+                const uint32_t thisTllength =
+                    coltile < tilesPerCol - 1 ? tllength : lastLength;
+                for (uint32_t rowtile = 0; rowtile < tilesPerRow; rowtile++)
+                {
+                    memset(buf.data(), 0x1e, buf.size());
+                    const uint32_t thisTlwidth =
+                        rowtile < tilesPerRow - 1 ? tlwidth : lastWidth;
+                    size_t j = 0;
+                    for (uint32_t row = 0; row < thisTllength; row++)
+                    {
+                        uint32_t k = 0;
+                        for (; k < thisTlwidth; k++)
+                        {
+                            if (planarconfig == PLANARCONFIG_CONTIG || s == 0)
+                                buf[j++] = (uint8_t)(row + coltile * tllength);
+                            if (planarconfig == PLANARCONFIG_CONTIG || s == 1)
+                                buf[j++] = (uint8_t)(k + rowtile * tlwidth);
+                            if (planarconfig == PLANARCONFIG_CONTIG || s == 2)
+                                buf[j++] = 0xfe;
+                        }
+                        for (; k < tlwidth; k++)
+                        {
+                            if (planarconfig == PLANARCONFIG_CONTIG || s == 0)
+                                buf[j++] = 0;
+                            if (planarconfig == PLANARCONFIG_CONTIG || s == 1)
+                                buf[j++] = 0;
+                            if (planarconfig == PLANARCONFIG_CONTIG || s == 2)
+                                buf[j++] = 0x2c;
+                        }
+                    }
+                    const uint32_t i = s * tilesPerRow * tilesPerCol +
+                                       coltile * tilesPerRow + rowtile;
+                    ASSERT_NE(TIFFWriteEncodedTile(tif, i, buf.data(), 0), -1)
+                        << "tile " << i;
+                }
+            }
+    }
+    else
+    {
+        /* SEPARATE strips: RRRR GGGG BBBB, each all lines per strip. */
+        const tmsize_t stripSize = TIFFStripSize(tif);
+        const tmsize_t scanlineSize = TIFFScanlineSize(tif);
+        std::vector<uint8_t> buf((size_t)stripSize);
+        uint32_t thisStrip = 0;
+        uint32_t lastLength = length % rowsPerStrip;
+        const uint32_t lastStripStart = (length / rowsPerStrip) * rowsPerStrip;
+        if (lastLength == 0)
+            lastLength = rowsPerStrip;
+        for (uint16_t s = 0; s < kRgbaSpp; s++)
+        {
+            tmsize_t thisStripSize = stripSize;
+            uint32_t thisRowsPerStrip = rowsPerStrip;
+            for (uint32_t i = 0; i < length; i += rowsPerStrip)
+            {
+                if (i >= lastStripStart)
+                {
+                    thisRowsPerStrip = lastLength;
+                    thisStripSize = scanlineSize * lastLength;
+                }
+                size_t m = 0;
+                for (uint32_t j = 0; j < thisRowsPerStrip; j++)
+                    for (uint32_t k = 0; k < width; k++)
+                    {
+                        if (s == 0)
+                            buf[m++] = (uint8_t)(i + j);
+                        else if (s == 1)
+                            buf[m++] = (uint8_t)k;
+                        else
+                            buf[m++] = 0xfe;
+                    }
+                ASSERT_EQ(TIFFWriteEncodedStrip(tif, thisStrip, buf.data(),
+                                                thisStripSize),
+                          thisStripSize)
+                    << "strip " << thisStrip;
+                thisStrip++;
+            }
+        }
+    }
+}
+
+/* Write one IFD of the pattern with the given geometry and Orientation
+ * tag ("wl"; the retired program also declared wb/w8l/w8b modes but never
+ * used them). */
+void writeRgbaTestFile(MemoryTiff &mem, uint32_t width, uint32_t length,
+                       uint32_t rowsPerStrile, bool tiled, uint16_t orientation,
+                       uint16_t planarconfig)
+{
+    ErrorCapture cap;
+    TIFF *tif = mem.open("wl", cap.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, kRgbaSpp), 1);
+    if (tiled)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, rowsPerStrile), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, rowsPerStrile), 1);
+    }
+    else
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rowsPerStrile), 1);
+    }
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, planarconfig), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ORIENTATION, orientation), 1);
+    ASSERT_NO_FATAL_FAILURE(
+        writeRgbaImageData(tif, width, length, tiled, planarconfig));
+    ASSERT_EQ(TIFFWriteDirectory(tif), 1);
+    TIFFClose(tif);
+}
+
+/* The corner-pixel check of the retired test_RGBAImage.c, verbatim: the
+ * image's four corner pixels (I0..I3 in Z order, offsets applied) must
+ * sit at the raster positions that the file orientation, the requested
+ * orientation and the raster origin rule determine.  isRgbaStrip selects
+ * TIFFReadRGBAStrip()'s rule: the data always start at the beginning of
+ * the raster (TOPLEFT), while the image itself is still flipped. */
+::testing::AssertionResult
+checkRgbaCornerPixels(const RgbaGeom &geom, const uint32_t *raster, uint32_t rw,
+                      uint32_t rh, uint16_t orientation, bool isRgbaStrip)
+{
+    struct Coordinate
+    {
+        uint32_t x;
+        uint32_t y;
+    };
+
+    if (rh == 0 || rw == 0)
+        return ::testing::AssertionSuccess();
+
+    const uint64_t rasterSize = (uint64_t)rw * rh;
+    const uint32_t rwmin = std::min(rw, geom.width - (uint32_t)geom.colOffset);
+    const uint32_t rhmin = std::min(rh, geom.height - (uint32_t)geom.rowOffset);
+    const uint32_t xcolStart = (uint32_t)geom.colOffset;
+    const uint32_t xrowStart = (uint32_t)geom.rowOffset;
+
+    /* Corner pixel values in Z order: P0---P1 / P2---P3. */
+    uint32_t I[4];
+    I[0] = rgbaPack((uint8_t)xrowStart, (uint8_t)xcolStart, 0xfe);
+    I[1] = rgbaPack((uint8_t)xrowStart, (uint8_t)(xcolStart + rwmin - 1), 0xfe);
+    I[2] = rgbaPack((uint8_t)(xrowStart + rhmin - 1), (uint8_t)xcolStart, 0xfe);
+    I[3] = rgbaPack((uint8_t)(xrowStart + rhmin - 1),
+                    (uint8_t)(xcolStart + rwmin - 1), 0xfe);
+
+    /* The orientation of the data from the file as stored in the raster:
+     * the location of the first pixel from the file. */
+    int firstPixelAt = ORIENTATION_TOPLEFT;
+    const uint16_t req = geom.reqOrientation;
+    switch (orientation)
+    {
+        case ORIENTATION_TOPLEFT:
+        case ORIENTATION_LEFTTOP:
+            if (req == ORIENTATION_TOPRIGHT || req == ORIENTATION_RIGHTTOP)
+                firstPixelAt = ORIENTATION_TOPRIGHT;
+            else if (req == ORIENTATION_BOTRIGHT || req == ORIENTATION_RIGHTBOT)
+                firstPixelAt = ORIENTATION_BOTRIGHT;
+            else if (req == ORIENTATION_BOTLEFT || req == ORIENTATION_LEFTBOT)
+                firstPixelAt = ORIENTATION_BOTLEFT;
+            break;
+        case ORIENTATION_TOPRIGHT:
+        case ORIENTATION_RIGHTTOP:
+            if (req == ORIENTATION_TOPLEFT || req == ORIENTATION_LEFTTOP)
+                firstPixelAt = ORIENTATION_TOPRIGHT;
+            else if (req == ORIENTATION_BOTRIGHT || req == ORIENTATION_RIGHTBOT)
+                firstPixelAt = ORIENTATION_BOTLEFT;
+            else if (req == ORIENTATION_BOTLEFT || req == ORIENTATION_LEFTBOT)
+                firstPixelAt = ORIENTATION_BOTRIGHT;
+            break;
+        case ORIENTATION_BOTRIGHT:
+        case ORIENTATION_RIGHTBOT:
+            if (req == ORIENTATION_TOPLEFT || req == ORIENTATION_LEFTTOP)
+                firstPixelAt = ORIENTATION_BOTRIGHT;
+            else if (req == ORIENTATION_TOPRIGHT || req == ORIENTATION_RIGHTTOP)
+                firstPixelAt = ORIENTATION_BOTLEFT;
+            else if (req == ORIENTATION_BOTLEFT || req == ORIENTATION_LEFTBOT)
+                firstPixelAt = ORIENTATION_TOPRIGHT;
+            break;
+        case ORIENTATION_BOTLEFT:
+        case ORIENTATION_LEFTBOT:
+            if (req == ORIENTATION_TOPLEFT || req == ORIENTATION_LEFTTOP)
+                firstPixelAt = ORIENTATION_BOTLEFT;
+            else if (req == ORIENTATION_TOPRIGHT || req == ORIENTATION_RIGHTTOP)
+                firstPixelAt = ORIENTATION_BOTRIGHT;
+            else if (req == ORIENTATION_BOTRIGHT || req == ORIENTATION_RIGHTBOT)
+                firstPixelAt = ORIENTATION_TOPRIGHT;
+            break;
+        default:
+            break;
+    }
+
+    /* The raster origin: which corner of the raster the image occupies. */
+    Coordinate Pbase[4];
+    const uint32_t padX = rw >= rwmin ? rw - rwmin : 0;
+    const uint32_t padY = rh >= rhmin ? rh - rhmin : 0;
+    if (isRgbaStrip)
+    {
+        Pbase[0] = {0, 0};
+        Pbase[1] = {rwmin - 1, 0};
+        Pbase[2] = {0, rhmin - 1};
+        Pbase[3] = {rwmin - 1, rhmin - 1};
+    }
+    else
+    {
+        switch (req)
+        {
+            case ORIENTATION_TOPLEFT:
+            case ORIENTATION_LEFTTOP:
+                Pbase[0] = {0, 0};
+                Pbase[1] = {rwmin - 1, 0};
+                Pbase[2] = {0, rhmin - 1};
+                Pbase[3] = {rwmin - 1, rhmin - 1};
+                break;
+            case ORIENTATION_TOPRIGHT:
+            case ORIENTATION_RIGHTTOP:
+                Pbase[0] = {padX, 0};
+                Pbase[1] = {rw - 1, 0};
+                Pbase[2] = {padX, rhmin - 1};
+                Pbase[3] = {rw - 1, rhmin - 1};
+                break;
+            case ORIENTATION_BOTRIGHT:
+            case ORIENTATION_RIGHTBOT:
+                Pbase[0] = {padX, padY};
+                Pbase[1] = {rw - 1, padY};
+                Pbase[2] = {padX, rh - 1};
+                Pbase[3] = {rw - 1, rh - 1};
+                break;
+            case ORIENTATION_BOTLEFT:
+            case ORIENTATION_LEFTBOT:
+                Pbase[0] = {0, padY};
+                Pbase[1] = {rwmin - 1, padY};
+                Pbase[2] = {0, rh - 1};
+                Pbase[3] = {rwmin - 1, rh - 1};
+                break;
+            default:
+                return ::testing::AssertionFailure()
+                       << "bad requested orientation " << req;
+        }
+    }
+
+    /* The Z-order permutation set by where the file's first pixel lands. */
+    Coordinate P[4];
+    switch (firstPixelAt)
+    {
+        case ORIENTATION_TOPLEFT:
+            P[0] = Pbase[0];
+            P[1] = Pbase[1];
+            P[2] = Pbase[2];
+            P[3] = Pbase[3];
+            break;
+        case ORIENTATION_TOPRIGHT:
+            P[0] = Pbase[1];
+            P[1] = Pbase[0];
+            P[2] = Pbase[3];
+            P[3] = Pbase[2];
+            break;
+        case ORIENTATION_BOTRIGHT:
+            P[0] = Pbase[3];
+            P[1] = Pbase[2];
+            P[2] = Pbase[1];
+            P[3] = Pbase[0];
+            break;
+        case ORIENTATION_BOTLEFT:
+            P[0] = Pbase[2];
+            P[1] = Pbase[3];
+            P[2] = Pbase[0];
+            P[3] = Pbase[1];
+            break;
+        default:
+            return ::testing::AssertionFailure()
+                   << "bad firstPixelAt " << firstPixelAt;
+    }
+
+    for (int i = 0; i < 4; i++)
+    {
+        const uint64_t roff = (uint64_t)P[i].y * rw + P[i].x;
+        if (roff >= rasterSize)
+            return ::testing::AssertionFailure()
+                   << "corner " << i << " offset " << roff
+                   << " exceeds the raster size";
+        if (raster[roff] != I[i])
+            return ::testing::AssertionFailure()
+                   << "corner P" << i << " at raster (" << P[i].x << ", "
+                   << P[i].y << ") holds 0x" << std::hex << raster[roff]
+                   << ", expected 0x" << I[i] << std::dec
+                   << " (file orientation " << orientation << ", requested "
+                   << req << ")";
+    }
+    return ::testing::AssertionSuccess();
+}
+
+} // namespace
+
+TEST(ReadRGBAStrip, CornerPixelsForEveryOrientationAndPlanarConfig)
+{
+    constexpr uint32_t kW = 28, kL = 24, kRps = 16;
+    for (const uint16_t planar :
+         {(uint16_t)PLANARCONFIG_CONTIG, (uint16_t)PLANARCONFIG_SEPARATE})
+        for (uint16_t orientation = 1; orientation <= 8; orientation++)
+            for (const bool lastStrip : {false, true})
+            {
+                MemoryTiff mem;
+                ASSERT_NO_FATAL_FAILURE(writeRgbaTestFile(
+                    mem, kW, kL, kRps, false, orientation, planar));
+                ErrorCapture cap;
+                TIFF *tif = mem.open("r", cap.options());
+                ASSERT_NE(tif, nullptr);
+                const uint32_t rowStart = lastStrip ? (kL / kRps) * kRps : 0;
+                std::vector<uint32_t> raster(size_t{kW} * kRps,
+                                             kRgbaBackground);
+                ASSERT_EQ(TIFFReadRGBAStrip(tif, rowStart, raster.data()), 1)
+                    << "orientation " << orientation << " planar " << planar
+                    << (lastStrip ? " last" : " first");
+                /* TIFFReadRGBAStrip() always requests BOTLEFT and anchors
+                 * the strip at the start of the raster. */
+                const RgbaGeom geom = {kW, kL, 0, (int)rowStart,
+                                       ORIENTATION_BOTLEFT};
+                EXPECT_TRUE(checkRgbaCornerPixels(geom, raster.data(), kW, kRps,
+                                                  orientation, true))
+                    << "orientation " << orientation << " planar " << planar
+                    << (lastStrip ? " last strip" : " first strip");
+                TIFFClose(tif);
+            }
+}
+
+TEST(ReadRGBATile, CornerPixelsForEveryOrientationAndPlanarConfig)
+{
+    constexpr uint32_t kW = 28, kL = 24, kTile = 16;
+    for (const uint16_t planar :
+         {(uint16_t)PLANARCONFIG_CONTIG, (uint16_t)PLANARCONFIG_SEPARATE})
+        for (uint16_t orientation = 1; orientation <= 8; orientation++)
+            for (const bool lastTile : {false, true})
+            {
+                MemoryTiff mem;
+                ASSERT_NO_FATAL_FAILURE(writeRgbaTestFile(
+                    mem, kW, kL, kTile, true, orientation, planar));
+                ErrorCapture cap;
+                TIFF *tif = mem.open("r", cap.options());
+                ASSERT_NE(tif, nullptr);
+                const uint32_t x = lastTile ? (kW / kTile) * kTile : 0;
+                const uint32_t y = lastTile ? (kL / kTile) * kTile : 0;
+                std::vector<uint32_t> raster(size_t{kTile} * kTile,
+                                             kRgbaBackground);
+                ASSERT_EQ(TIFFReadRGBATile(tif, x, y, raster.data()), 1)
+                    << "orientation " << orientation << " planar " << planar
+                    << (lastTile ? " last" : " first");
+                /* TIFFReadRGBATile() requests BOTLEFT: a partial edge
+                 * tile sits in the lower-left part of the raster. */
+                const RgbaGeom geom = {kW, kL, (int)x, (int)y,
+                                       ORIENTATION_BOTLEFT};
+                EXPECT_TRUE(checkRgbaCornerPixels(geom, raster.data(), kTile,
+                                                  kTile, orientation, false))
+                    << "orientation " << orientation << " planar " << planar
+                    << (lastTile ? " last tile" : " first tile");
+                TIFFClose(tif);
+            }
+}

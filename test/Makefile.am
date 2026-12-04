@@ -61,7 +61,7 @@ if TIFF_TESTS
 check_PROGRAMS = \
 	\
 	test_open_options \
-	test_ycbcr_rgba_strip_read_size test_RGBAImage test_RGBAImageYCbCrOffsets testtypes test_ycbcr_tile_crop test_ycbcr_strip_crop $(STATIC_CHECK_PROGS)
+	testtypes $(STATIC_CHECK_PROGS)
 endif
 
 # This list should contain the references files
@@ -127,7 +127,6 @@ IMAGES_EXTRA_DIST = \
 	$(PNMIMAGES) \
 	$(TIFFIMAGES)
 
-
 if BUILD_STATIC
 test_hash_set_SOURCES = test_hash_set.c
 test_hash_set_LDADD = $(LIBTIFF)
@@ -145,18 +144,6 @@ test_open_options_SOURCES = test_open_options.c
 test_open_options_LDADD = $(LIBTIFF)
 if HAVE_LZW
 endif
-
-test_ycbcr_rgba_strip_read_size_SOURCES = test_ycbcr_rgba_strip_read_size.c
-test_ycbcr_rgba_strip_read_size_LDADD = $(LIBTIFF)
-test_RGBAImage_SOURCES = test_RGBAImage.c
-test_RGBAImage_LDADD = $(LIBTIFF)
-test_RGBAImageYCbCrOffsets_SOURCES = test_RGBAImageYCbCrOffsets.c
-test_RGBAImageYCbCrOffsets_LDADD = $(LIBTIFF)
-test_ycbcr_tile_crop_SOURCES = test_ycbcr_tile_crop.c
-test_ycbcr_tile_crop_LDADD = $(LIBTIFF)
-
-test_ycbcr_strip_crop_SOURCES = test_ycbcr_strip_crop.c
-test_ycbcr_strip_crop_LDADD = $(LIBTIFF)
 
 
 

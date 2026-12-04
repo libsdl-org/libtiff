@@ -122,37 +122,6 @@ set_target_properties(test_open_options PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(test_open_options PRIVATE tiff tiff_port)
 list(APPEND simple_tests test_open_options)
 
-add_executable(test_ycbcr_rgba_strip_read_size ../placeholder.h)
-target_sources(test_ycbcr_rgba_strip_read_size PRIVATE test_ycbcr_rgba_strip_read_size.c)
-set_target_properties(test_ycbcr_rgba_strip_read_size PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_ycbcr_rgba_strip_read_size PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_ycbcr_rgba_strip_read_size)
-
-add_executable(test_RGBAImage ../placeholder.h)
-target_sources(test_RGBAImage PRIVATE test_RGBAImage.c)
-set_target_properties(test_RGBAImage PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_RGBAImage PRIVATE tiff tiff_port)
-target_compile_definitions(test_RGBAImage PRIVATE SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\")
-list(APPEND simple_tests test_RGBAImage)
-
-add_executable(test_ycbcr_tile_crop ../placeholder.h)
-target_sources(test_ycbcr_tile_crop PRIVATE test_ycbcr_tile_crop.c)
-set_target_properties(test_ycbcr_tile_crop PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_ycbcr_tile_crop PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_ycbcr_tile_crop)
-
-add_executable(test_ycbcr_strip_crop ../placeholder.h)
-target_sources(test_ycbcr_strip_crop PRIVATE test_ycbcr_strip_crop.c)
-set_target_properties(test_ycbcr_strip_crop PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_ycbcr_strip_crop PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_ycbcr_strip_crop)
-
-add_executable(test_RGBAImageYCbCrOffsets ../placeholder.h)
-target_sources(test_RGBAImageYCbCrOffsets PRIVATE test_RGBAImageYCbCrOffsets.c)
-set_target_properties(test_RGBAImageYCbCrOffsets PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_RGBAImageYCbCrOffsets PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_RGBAImageYCbCrOffsets)
-
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
   tiff_target_compile_as_cxx(${target})

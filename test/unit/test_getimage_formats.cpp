@@ -44,6 +44,7 @@
 #include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
+#include <cstdlib>
 
 namespace
 {
@@ -1506,3 +1507,405 @@ TEST(ExtraSamples, AssocAlphaSeparatePlanarMatchesContig)
 }
 
 } // namespace
+
+/* ===================================================================== */
+/* ported from test/test_RGBAImageYCbCrOffsets.c                         */
+/*                                                                       */
+/* col_offset handling for packed subsampled YCbCr images in             */
+/* TIFFRGBAImageGet(): an offset inside a sampling block cannot be       */
+/* represented by the packed put routines (it used to read past the end  */
+/* of the decoded buffer, then to return shifted pixels) and must be     */
+/* rejected; a block-aligned offset is accepted and returns the same     */
+/* pixels as a read without an offset.                                   */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr uint32_t kYcoWidth = 240;
+constexpr uint32_t kYcoHeight = 224;
+
+void ycoWriteImage(MemoryTiff &mem, bool tiled, uint16_t hsub, uint16_t vsub)
+{
+    ErrorCapture cap;
+    TIFF *tif = mem.open("w", cap.options());
+    ASSERT_NE(tif, nullptr);
+    const uint32_t blocksX = (kYcoWidth + hsub - 1U) / hsub;
+    const uint32_t blocksY = (kYcoHeight + vsub - 1U) / vsub;
+    const size_t size = (size_t)blocksX * blocksY * (size_t)(hsub * vsub + 2);
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kYcoWidth);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kYcoHeight);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
+    TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, hsub, vsub);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    if (tiled)
+    {
+        TIFFSetField(tif, TIFFTAG_TILEWIDTH, kYcoWidth);
+        TIFFSetField(tif, TIFFTAG_TILELENGTH, kYcoHeight);
+    }
+    else
+    {
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kYcoHeight);
+    }
+    std::vector<unsigned char> buf(size);
+    for (size_t i = 0; i < size; i++)
+        buf[i] = (unsigned char)(i * 7 + 3);
+    if (tiled)
+        ASSERT_EQ(TIFFWriteEncodedTile(tif, 0, buf.data(), (tmsize_t)size),
+                  (tmsize_t)size);
+    else
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, buf.data(), (tmsize_t)size),
+                  (tmsize_t)size);
+    TIFFClose(tif);
+}
+
+void ycoCheckImage(MemoryTiff &mem, uint16_t hsub)
+{
+    ErrorCapture cap;
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    char emsg[1024] = "";
+    TIFFRGBAImage img;
+    ASSERT_EQ(TIFFRGBAImageBegin(&img, tif, 1, emsg), 1) << emsg;
+    img.req_orientation = ORIENTATION_TOPLEFT;
+    img.row_offset = 0;
+    std::vector<uint32_t> ref(size_t{kYcoWidth} * kYcoHeight);
+    std::vector<uint32_t> raster(size_t{kYcoWidth} * kYcoHeight);
+
+    /* Reference read without an offset. */
+    img.col_offset = 0;
+    ASSERT_EQ(TIFFRGBAImageGet(&img, ref.data(), kYcoWidth, kYcoHeight), 1)
+        << "read without col_offset failed";
+
+    /* A column offset in the middle of a sampling block is not
+     * representable and must be rejected. */
+    img.col_offset = 1;
+    EXPECT_EQ(TIFFRGBAImageGet(&img, raster.data(), kYcoWidth, kYcoHeight), 0)
+        << "unaligned col_offset was not rejected";
+
+    /* Starting at the next sampling block is fine and must still work. */
+    img.col_offset = hsub;
+    memset(raster.data(), 0, raster.size() * sizeof(uint32_t));
+    ASSERT_EQ(TIFFRGBAImageGet(&img, raster.data(), kYcoWidth, kYcoHeight), 1)
+        << "aligned col_offset was rejected";
+    for (uint32_t y = 0; y < kYcoHeight; y++)
+        for (uint32_t x = 0; x < kYcoWidth - hsub; x++)
+            ASSERT_EQ(raster[y * kYcoWidth + x], ref[y * kYcoWidth + x + hsub])
+                << "pixel (" << x << ", " << y << ") differs with col_offset "
+                << hsub;
+    TIFFRGBAImageEnd(&img);
+    TIFFClose(tif);
+}
+
+} // namespace
+
+TEST(YCbCrFormats, UnalignedColOffsetIsRejectedAlignedWorks)
+{
+    for (const auto &sub : {std::pair<uint16_t, uint16_t>{2, 2}, {2, 1}})
+        for (const bool tiled : {true, false})
+        {
+            MemoryTiff mem;
+            ASSERT_NO_FATAL_FAILURE(
+                ycoWriteImage(mem, tiled, sub.first, sub.second));
+            ASSERT_NO_FATAL_FAILURE(ycoCheckImage(mem, sub.first))
+                << (tiled ? "tiled " : "stripped ") << sub.first << "x"
+                << sub.second;
+        }
+}
+
+/* ===================================================================== */
+/* ported from test/test_ycbcr_rgba_strip_read_size.c                    */
+/*                                                                       */
+/* Packed YCbCr strip reads whose sampling-row byte size is not          */
+/* divisible by the vertical subsampling factor: the whole-image decode  */
+/* is uniform, and strip-by-strip reads reassemble to the same pixels.   */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr uint32_t kSrsWidth = 4;
+constexpr uint32_t kSrsHeight = 12;
+constexpr uint32_t kSrsRowsPerStrip = 8;
+constexpr uint16_t kSrsSubsampling = 4; /* both directions */
+constexpr uint8_t kSrsSampleValue = 0x30;
+constexpr uint32_t kSrsExpectedPixel = 0xff008500U;
+
+void srsCheck(uint16_t compression)
+{
+    static float referenceBlackWhite[6] = {0.0F,   255.0F, 128.0F,
+                                           255.0F, 128.0F, 255.0F};
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TIFF *tif = mem.open("w", cap.options());
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kSrsWidth), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kSrsHeight), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, compression), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kSrsRowsPerStrip), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, kSrsSubsampling,
+                               kSrsSubsampling),
+                  1);
+        ASSERT_EQ(
+            TIFFSetField(tif, TIFFTAG_REFERENCEBLACKWHITE, referenceBlackWhite),
+            1);
+        uint32_t row = 0, strip = 0;
+        while (row < kSrsHeight)
+        {
+            const uint32_t rows = row + kSrsRowsPerStrip > kSrsHeight
+                                      ? kSrsHeight - row
+                                      : kSrsRowsPerStrip;
+            const tmsize_t size = TIFFVStripSize(tif, rows);
+            ASSERT_GT(size, 0);
+            std::vector<uint8_t> data((size_t)size, kSrsSampleValue);
+            ASSERT_EQ(TIFFWriteEncodedStrip(tif, strip, data.data(), size),
+                      size)
+                << "strip " << strip;
+            row += rows;
+            ++strip;
+        }
+        TIFFClose(tif);
+    }
+
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    uint32_t rowsPerStrip = 0;
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip);
+    ASSERT_EQ(rowsPerStrip, kSrsRowsPerStrip);
+
+    std::vector<uint32_t> whole(size_t{kSrsWidth} * kSrsHeight, 0);
+    std::vector<uint32_t> byStrip(size_t{kSrsWidth} * kSrsHeight, 0);
+    std::vector<uint32_t> stripRaster(size_t{kSrsWidth} * rowsPerStrip, 0);
+
+    ASSERT_EQ(TIFFReadRGBAImageOriented(tif, kSrsWidth, kSrsHeight,
+                                        whole.data(), ORIENTATION_TOPLEFT, 1),
+              1);
+    for (size_t i = 0; i < whole.size(); ++i)
+        ASSERT_EQ(whole[i], kSrsExpectedPixel)
+            << "compression " << compression
+            << ": whole-image decode is non-uniform at pixel " << i;
+
+    for (uint32_t row = 0; row < kSrsHeight; row += rowsPerStrip)
+    {
+        const uint32_t rows =
+            row + rowsPerStrip > kSrsHeight ? kSrsHeight - row : rowsPerStrip;
+        memset(stripRaster.data(), 0, stripRaster.size() * sizeof(uint32_t));
+        ASSERT_EQ(TIFFReadRGBAStripExt(tif, row, stripRaster.data(), 1), 1)
+            << "strip at row " << row;
+        /* TIFFReadRGBAStrip() is bottom-up within the strip. */
+        for (uint32_t y = 0; y < rows; ++y)
+            memcpy(byStrip.data() + (size_t)(row + rows - 1U - y) * kSrsWidth,
+                   stripRaster.data() + (size_t)y * kSrsWidth,
+                   (size_t)kSrsWidth * sizeof(uint32_t));
+    }
+    for (size_t i = 0; i < whole.size(); ++i)
+    {
+        ASSERT_EQ(byStrip[i], whole[i])
+            << "compression " << compression
+            << ": whole/strip mismatch at pixel " << i;
+        ASSERT_EQ(byStrip[i], kSrsExpectedPixel)
+            << "compression " << compression
+            << ": strip decode is non-uniform at pixel " << i;
+    }
+    TIFFClose(tif);
+}
+
+} // namespace
+
+TEST(YCbCrFormats, FractionalSamplingRowStripReadsAreUniform)
+{
+    srsCheck(COMPRESSION_NONE);
+    if (TIFFIsCODECConfigured(COMPRESSION_LZW))
+        srsCheck(COMPRESSION_LZW);
+}
+
+/* ===================================================================== */
+/* ported from test/test_ycbcr_strip_crop.c and test_ycbcr_tile_crop.c   */
+/*                                                                       */
+/* Block-aligned crops of uncompressed subsampled YCbCr strips and tiles */
+/* read through TIFFRGBAImage with col/row offsets match the same region */
+/* of a full-image reference (heap OOB reads in gtStripContig and        */
+/* gtTileContig for subsampled data).                                    */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr uint32_t kCropDim = 32;
+constexpr uint32_t kCropTile = 16;
+
+void cropWriteBlocks(std::vector<unsigned char> &buf, uint32_t blocksPerRow,
+                     uint32_t blockRows, uint16_t ssH, uint16_t ssV,
+                     uint32_t seed)
+{
+    const uint32_t bsz = (uint32_t)ssH * ssV + 2;
+    unsigned char *p = buf.data();
+    for (uint32_t by = 0; by < blockRows; by++)
+        for (uint32_t bx = 0; bx < blocksPerRow; bx++)
+        {
+            const uint8_t yVal =
+                (uint8_t)((seed * 37 + (by * blocksPerRow + bx) * 7) & 0xFF);
+            for (uint32_t i = 0; i < (uint32_t)ssH * ssV; i++)
+                p[i] = yVal;
+            p[ssH * ssV] = 128;     /* Cb */
+            p[ssH * ssV + 1] = 128; /* Cr */
+            p += bsz;
+        }
+}
+
+void cropCreateImage(MemoryTiff &mem, bool tiled, uint16_t ssH, uint16_t ssV)
+{
+    ErrorCapture cap;
+    TIFF *tif = mem.open("w", cap.options());
+    ASSERT_NE(tif, nullptr);
+    const uint32_t rps = (uint32_t)ssV * 2;
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kCropDim);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kCropDim);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+    if (tiled)
+    {
+        TIFFSetField(tif, TIFFTAG_TILEWIDTH, kCropTile);
+        TIFFSetField(tif, TIFFTAG_TILELENGTH, kCropTile);
+        TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, ssH, ssV);
+        const tmsize_t tsz = TIFFTileSize(tif);
+        ASSERT_GT(tsz, 0);
+        std::vector<unsigned char> buf((size_t)tsz);
+        const uint32_t ntX = (kCropDim + kCropTile - 1) / kCropTile;
+        const uint32_t ntY = (kCropDim + kCropTile - 1) / kCropTile;
+        for (uint32_t ty = 0; ty < ntY; ty++)
+            for (uint32_t tx = 0; tx < ntX; tx++)
+            {
+                memset(buf.data(), 0, buf.size());
+                cropWriteBlocks(buf, kCropTile / ssH, kCropTile / ssV, ssH, ssV,
+                                ty * ntX + tx);
+                ASSERT_GE(
+                    TIFFWriteEncodedTile(tif, ty * ntX + tx, buf.data(), tsz),
+                    0)
+                    << "tile " << ty * ntX + tx;
+            }
+    }
+    else
+    {
+        TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rps);
+        TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, ssH, ssV);
+        const tmsize_t ssz = TIFFStripSize(tif);
+        ASSERT_GT(ssz, 0);
+        std::vector<unsigned char> buf((size_t)ssz);
+        const uint32_t nstrips = (kCropDim + rps - 1) / rps;
+        for (uint32_t s = 0; s < nstrips; s++)
+        {
+            memset(buf.data(), 0, buf.size());
+            cropWriteBlocks(buf, kCropDim / ssH, rps / ssV, ssH, ssV, s);
+            ASSERT_GE(TIFFWriteEncodedStrip(tif, s, buf.data(), ssz), 0)
+                << "strip " << s;
+        }
+    }
+    TIFFClose(tif);
+}
+
+void cropRead(MemoryTiff &mem, uint32_t rw, uint32_t rh, uint32_t x, uint32_t y,
+              std::vector<uint32_t> &out)
+{
+    ErrorCapture cap;
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    char emsg[1024] = {0};
+    TIFFRGBAImage img;
+    ASSERT_EQ(TIFFRGBAImageBegin(&img, tif, 0, emsg), 1) << emsg;
+    img.col_offset = (int)x;
+    img.row_offset = (int)y;
+    out.assign(size_t{rw} * rh, 0);
+    const int ok = TIFFRGBAImageGet(&img, out.data(), rw, rh);
+    TIFFRGBAImageEnd(&img);
+    TIFFClose(tif);
+    ASSERT_EQ(ok, 1) << "crop (" << x << ", " << y << ") " << rw << "x" << rh;
+}
+
+/* Compare a crop against the same region of the full-image reference,
+ * allowing +/-1 rounding differences in the YCbCr->RGB conversion.  Both
+ * rasters are bottom-up, and the crop spans to the bottom-right corner,
+ * so crop row r corresponds to full row r with only a column shift. */
+void cropCompare(const std::vector<uint32_t> &crop,
+                 const std::vector<uint32_t> &full, uint32_t cw, uint32_t ch,
+                 uint32_t ox)
+{
+    for (uint32_t r = 0; r < ch; r++)
+        for (uint32_t c = 0; c < cw; c++)
+        {
+            const uint32_t cropPx = crop[r * cw + c];
+            const uint32_t fullPx = full[r * kCropDim + c + ox];
+            const int dr = abs((int)(cropPx & 0xFF) - (int)(fullPx & 0xFF));
+            const int dg =
+                abs((int)((cropPx >> 8) & 0xFF) - (int)((fullPx >> 8) & 0xFF));
+            const int db = abs((int)((cropPx >> 16) & 0xFF) -
+                               (int)((fullPx >> 16) & 0xFF));
+            ASSERT_TRUE(dr <= 1 && dg <= 1 && db <= 1)
+                << "pixel (" << c << ", " << r << ") mismatch: crop 0x"
+                << std::hex << cropPx << " full 0x" << fullPx;
+        }
+}
+
+void cropCheckSubsampling(bool tiled, uint16_t ssH, uint16_t ssV)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(cropCreateImage(mem, tiled, ssH, ssV));
+    std::vector<uint32_t> full;
+    ASSERT_NO_FATAL_FAILURE(cropRead(mem, kCropDim, kCropDim, 0, 0, full));
+    const uint32_t offX[2] = {0, tiled ? kCropTile : (uint32_t)ssH * 2};
+    const uint32_t offY[2] = {0, tiled ? kCropTile : (uint32_t)ssV * 2};
+    for (int iy = 0; iy < 2; iy++)
+        for (int ix = 0; ix < 2; ix++)
+        {
+            const uint32_t ox = offX[ix];
+            const uint32_t oy = offY[iy];
+            const uint32_t cw = kCropDim - ox;
+            const uint32_t ch = kCropDim - oy;
+            std::vector<uint32_t> crop;
+            ASSERT_NO_FATAL_FAILURE(cropRead(mem, cw, ch, ox, oy, crop));
+            ASSERT_NO_FATAL_FAILURE(cropCompare(crop, full, cw, ch, ox))
+                << "crop (" << ox << ", " << oy << ") " << cw << "x" << ch;
+        }
+}
+
+} // namespace
+
+TEST(YCbCrFormats, BlockAlignedStripCropsMatchTheFullImage)
+{
+    for (const auto &sub : {std::pair<uint16_t, uint16_t>{1, 1},
+                            {1, 2},
+                            {2, 1},
+                            {2, 2},
+                            {4, 1},
+                            {4, 2},
+                            {4, 4}})
+        ASSERT_NO_FATAL_FAILURE(
+            cropCheckSubsampling(false, sub.first, sub.second))
+            << sub.first << "x" << sub.second;
+}
+
+TEST(YCbCrFormats, BlockAlignedTileCropsMatchTheFullImage)
+{
+    for (const auto &sub : {std::pair<uint16_t, uint16_t>{1, 1},
+                            {1, 2},
+                            {2, 1},
+                            {2, 2},
+                            {4, 1},
+                            {4, 2},
+                            {4, 4}})
+        ASSERT_NO_FATAL_FAILURE(
+            cropCheckSubsampling(true, sub.first, sub.second))
+            << sub.first << "x" << sub.second;
+}
