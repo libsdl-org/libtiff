@@ -795,6 +795,42 @@ TEST_F(Luv, HandBuiltSgiLog24StripDecodes)
     EXPECT_TRUE(capture.errors().empty());
 }
 
+TEST_F(Luv, SgiLog24SixteenBitLuminanceIgnoresChroma)
+{
+    /* The 24-bit code is Le' (10 bits) above Ce (14 bits), and 16-bit
+     * decoding maps L to exactly 4 * Le' + 13314 whatever the chroma
+     * index.  Previously the decoder masked (code >> 12) with 0xffd
+     * rather than 0xffc, so bit 12 of the code (bit 12 of Ce) leaked into
+     * the low bit of L. */
+    struct Pixel
+    {
+        uint32_t le;
+        uint32_t ce;
+    };
+    const Pixel pixels[] = {
+        {0, 0x0000},   {0, 0x1000},   {0, 0x2000},    {0, 0x3000},
+        {512, 0x1000}, {512, 0x2FFF}, {1023, 0x1000}, {1023, 0x3F00},
+    };
+    constexpr uint32_t kWidth = sizeof(pixels) / sizeof(pixels[0]);
+    std::vector<uint8_t> strip;
+    for (const Pixel &p : pixels)
+    {
+        const uint32_t code = p.le << 14 | p.ce;
+        strip.push_back(static_cast<uint8_t>(code >> 16));
+        strip.push_back(static_cast<uint8_t>(code >> 8));
+        strip.push_back(static_cast<uint8_t>(code));
+    }
+    MemoryTiff mem;
+    buildSgiLogFile(mem, COMPRESSION_SGILOG24, strip, kWidth, 1);
+    const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
+    ASSERT_EQ(out.size(), kWidth * 3);
+    for (uint32_t x = 0; x < kWidth; x++)
+    {
+        EXPECT_EQ(out[x * 3], static_cast<int16_t>(4 * pixels[x].le + 13314))
+            << "pixel " << x;
+    }
+}
+
 TEST_F(Luv, SgiLog24SixteenBitLuminanceMapping)
 {
     /* The 16-bit <-> 24-bit luminance conversions are asymmetric: the

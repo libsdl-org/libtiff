@@ -1956,10 +1956,11 @@ static void Luv24toXYZ(LogLuvState *sp, uint8_t *op, tmsize_t n)
  *
  * Requires n complete pixels of aligned codec staging and disjoint caller
  * storage for n pixels in the selected native format. Expands each code into
- * three native int16_t values: L rebased from the 10-bit log luminance, and
- * u and v as u' and v' scaled by 2^15. Invalid chromaticity indices decode
- * as the neutral point. Unaligned output is allowed. Touches no shared
- * state. No allocation, I/O, diagnostics or status result.
+ * three native int16_t values: L as 4 * Le' + 13314 from the 10-bit log
+ * luminance Le' alone (the chroma bits do not affect it), and u and v as u' and
+ * v' scaled by 2^15. Invalid chromaticity indices decode as the neutral point.
+ * Unaligned output is allowed. Touches no shared state. No allocation, I/O,
+ * diagnostics or status result.
  *
  * @param[in] sp Borrowed live codec state whose aligned translation storage
  * holds n staged pixels; encode_meth is not used.
@@ -1978,7 +1979,7 @@ static void Luv24toLuv48(LogLuvState *sp, uint8_t *op, tmsize_t n)
         int16_t luv1;
         int16_t luv2;
 
-        luv0 = (int16_t)((*luv >> 12 & 0xffd) + 13314);
+        luv0 = (int16_t)((*luv >> 12 & 0xffc) + 13314);
         if (uv_decode(&u, &v, *luv & 0x3fff) < 0)
         {
             u = U_NEU;
