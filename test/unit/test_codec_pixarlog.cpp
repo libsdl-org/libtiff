@@ -10,7 +10,7 @@
  * vary between zlib builds); decoded pixel values and directory
  * metadata are pinned instead.  Where behaviour is surprising or a
  * filed issue is involved, it is pinned with a comment citing the
- * issue (#1014, #1015) rather than asserting what might be preferable.
+ * issue rather than asserting what might be preferable.
  *
  * The conversion is lossless for 8-bit data and lossy for 16-bit and
  * float data; the tolerances asserted below are empirical, measured on
@@ -571,62 +571,169 @@ TEST_P(PixarLogFormat, EightBitRoundTripPinsCrossEndianEncode)
     TIFFClose(r);
 }
 
-TEST_F(PixarLog, AbgrReadOfRgbFileIsAlwaysRejected)
+namespace
 {
-    /* Pins #1015: for PIXARLOGDATAFMT_8BITABGR the decoder counts
-     * nsamples in output bytes (4 per pixel) but limits them against a
-     * bound computed in decoded samples (3 per pixel), so the
-     * "Output buffer too small" guard fires for every buffer size and
-     * three-sample (RGB) PixarLog data cannot be read as ABGR at all.
-     * If these reads start succeeding, #1015 has been fixed: replace
-     * this pin with value checks (alpha 0, BGR order). */
-    constexpr uint32_t kWidth = 8;
-    constexpr uint32_t kLength = 4;
-    std::vector<uint8_t> pixels(kWidth * kLength * 3);
+
+// Write an 8-bit RGB (three-sample) single-strip PixarLog image of
+// kAbgrWidth x kAbgrLength pixels whose sample i is (i * 7) & 0xFF.
+constexpr uint32_t kAbgrWidth = 8;
+constexpr uint32_t kAbgrLength = 4;
+
+std::vector<uint8_t> writeRgb8(MemoryTiff &mem)
+{
+    std::vector<uint8_t> pixels(kAbgrWidth * kAbgrLength * 3);
     for (size_t i = 0; i < pixels.size(); i++)
     {
         pixels[i] = static_cast<uint8_t>((i * 7) & 0xFF);
     }
-
-    MemoryTiff mem;
     TIFF *w = mem.open("w");
-    ASSERT_NE(w, nullptr);
-    setFields(w, kWidth, kLength, 3, 8, kLength);
-    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(),
+    EXPECT_NE(w, nullptr);
+    if (w == nullptr)
+    {
+        return pixels;
+    }
+    setFields(w, kAbgrWidth, kAbgrLength, 3, 8, kAbgrLength);
+    EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(),
                                     static_cast<tmsize_t>(pixels.size())),
               static_cast<tmsize_t>(pixels.size()));
     TIFFClose(w);
+    return pixels;
+}
 
-    /* The whole expanded image (W*H*4) and one expanded row (W*4) are
-     * both rejected.  TIFFReadEncodedStrip() clamps the decode to the
-     * strip size (W*H*3: the directory still claims three 8-bit
-     * samples), so the failed decode zero-fills only that much of the
-     * buffer and leaves any excess untouched. */
-    for (const size_t occ : {static_cast<size_t>(kWidth) * kLength * 4,
-                             static_cast<size_t>(kWidth) * 4})
+// Expect the first rows of out to hold pixels (RGB) expanded to ABGR
+// with a zero alpha byte.
+void expectAbgrRows(const std::vector<uint8_t> &out,
+                    const std::vector<uint8_t> &pixels, uint32_t rows)
+{
+    ASSERT_GE(out.size(), static_cast<size_t>(rows) * kAbgrWidth * 4);
+    for (size_t pixel = 0; pixel < static_cast<size_t>(rows) * kAbgrWidth;
+         pixel++)
     {
-        SCOPED_TRACE(occ);
+        EXPECT_EQ(out[pixel * 4 + 0], 0) << pixel;
+        EXPECT_EQ(out[pixel * 4 + 1], pixels[pixel * 3 + 2]) << pixel;
+        EXPECT_EQ(out[pixel * 4 + 2], pixels[pixel * 3 + 1]) << pixel;
+        EXPECT_EQ(out[pixel * 4 + 3], pixels[pixel * 3 + 0]) << pixel;
+    }
+}
+
+} // namespace
+
+TEST_F(PixarLog, AbgrReadOfRgbFileExpandsToAbgr)
+{
+    /* #1015: three-sample (RGB) data read as PIXARLOGDATAFMT_8BITABGR
+     * is expanded to four bytes per pixel: a zero alpha byte, then
+     * blue, green and red.  TIFFReadFromUserBuffer() passes the output
+     * size to the codec unchanged, so a buffer of exactly the expanded
+     * strip size decodes the whole strip.  Each buffer is allocated at
+     * exactly the size passed, so a write past it is caught by ASan. */
+    MemoryTiff mem;
+    const std::vector<uint8_t> pixels = writeRgb8(mem);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(
+        TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_8BITABGR), 1);
+    std::vector<uint8_t> raw(static_cast<size_t>(TIFFRawStripSize(r, 0)));
+    ASSERT_EQ(
+        TIFFReadRawStrip(r, 0, raw.data(), static_cast<tmsize_t>(raw.size())),
+        static_cast<tmsize_t>(raw.size()));
+
+    /* Whole strip, and fewer whole rows than the strip holds. */
+    for (const uint32_t rows : {kAbgrLength, kAbgrLength - 1, 1u})
+    {
+        SCOPED_TRACE(rows);
+        std::vector<uint8_t> in(raw);
+        std::vector<uint8_t> out(static_cast<size_t>(rows) * kAbgrWidth * 4,
+                                 0xAA);
+        ASSERT_EQ(TIFFReadFromUserBuffer(
+                      r, 0, in.data(), static_cast<tmsize_t>(in.size()),
+                      out.data(), static_cast<tmsize_t>(out.size())),
+                  1);
+        expectAbgrRows(out, pixels, rows);
+    }
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, AbgrReadOfRgbFileRejectsBadOutputSizes)
+{
+    /* #1015, next to the #824/#828 out-of-bounds guard: an output size
+     * that is not a whole number of expanded (four bytes per pixel)
+     * rows, or that asks for more rows than the strip holds, is
+     * rejected with the requested output zero-filled.  Each buffer is
+     * allocated at exactly the size passed, so a write past it is
+     * caught by ASan. */
+    MemoryTiff mem;
+    writeRgb8(mem);
+
+    struct Case
+    {
+        size_t occ;
+        const char *message;
+    };
+    const size_t expanded = static_cast<size_t>(kAbgrWidth) * kAbgrLength * 4;
+    const size_t row = static_cast<size_t>(kAbgrWidth) * 4;
+    for (const Case &c : {
+             Case{row - 1, "Output buffer too small"},
+             Case{expanded - 1, "Fractional scanline"},
+             Case{expanded + 1, "Fractional scanline"},
+             Case{expanded + row, "avail_out > sp->tbuf_size"},
+         })
+    {
+        SCOPED_TRACE(c.occ);
         ErrorCapture capture;
         TIFF *r = mem.open("r", capture.options());
         ASSERT_NE(r, nullptr);
         ASSERT_EQ(
             TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_8BITABGR),
             1);
-        const size_t stripSize = static_cast<size_t>(TIFFStripSize(r));
-        EXPECT_EQ(stripSize, static_cast<size_t>(kWidth) * kLength * 3);
-        std::vector<uint8_t> out(occ, 0xAA);
-        EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
-                                       static_cast<tmsize_t>(out.size())),
-                  static_cast<tmsize_t>(-1));
+        std::vector<uint8_t> raw(static_cast<size_t>(TIFFRawStripSize(r, 0)));
+        ASSERT_EQ(TIFFReadRawStrip(r, 0, raw.data(),
+                                   static_cast<tmsize_t>(raw.size())),
+                  static_cast<tmsize_t>(raw.size()));
+        std::vector<uint8_t> out(c.occ, 0xAA);
+        EXPECT_EQ(TIFFReadFromUserBuffer(
+                      r, 0, raw.data(), static_cast<tmsize_t>(raw.size()),
+                      out.data(), static_cast<tmsize_t>(out.size())),
+                  0);
         ASSERT_FALSE(capture.errors().empty());
-        EXPECT_TRUE(isDiag(capture.errors()[0], "PixarLogDecode",
-                           {"Output buffer too small"}));
+        EXPECT_TRUE(isDiag(capture.errors()[0], "PixarLogDecode", {c.message}));
         for (size_t i = 0; i < out.size(); i++)
         {
-            EXPECT_EQ(out[i], i < stripSize ? 0 : 0xAA) << i;
+            EXPECT_EQ(out[i], 0) << i;
         }
         TIFFClose(r);
     }
+}
+
+TEST_F(PixarLog, AbgrReadEncodedStripOfRgbFileIsLimitedToStripSize)
+{
+    /* TIFFReadEncodedStrip() limits the decode to the strip size, which
+     * the directory still computes at three bytes per pixel (W*H*3).
+     * With a whole-image expanded buffer (W*H*4), that is 3 of the 4
+     * rows here: they decode correctly and the rest of the buffer is
+     * left untouched.  A strip size that is not a whole number of
+     * expanded rows is rejected.  To read whole expanded strips, use
+     * TIFFReadFromUserBuffer() as above. */
+    MemoryTiff mem;
+    const std::vector<uint8_t> pixels = writeRgb8(mem);
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(
+        TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_8BITABGR), 1);
+    const size_t stripSize = static_cast<size_t>(TIFFStripSize(r));
+    ASSERT_EQ(stripSize, static_cast<size_t>(kAbgrWidth) * kAbgrLength * 3);
+    std::vector<uint8_t> out(static_cast<size_t>(kAbgrWidth) * kAbgrLength * 4,
+                             0xAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(stripSize));
+    expectAbgrRows(out, pixels, 3);
+    for (size_t i = stripSize; i < out.size(); i++)
+    {
+        EXPECT_EQ(out[i], 0xAA) << i;
+    }
+    TIFFClose(r);
 }
 
 TEST_F(PixarLog, AbgrReadOfRgbaFileReversesChannelOrder)

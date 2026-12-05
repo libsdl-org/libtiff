@@ -1332,10 +1332,12 @@ static int PixarLogPreDecode(TIFF *tif, uint16_t s)
  * needed, accumulates prediction and converts to the selected output
  * format. A partial final sample row is warned/truncated and its unproduced
  * output tail zeroed. Error paths generally clear requested output and
- * diagnose after dependency state can change. The current three-channel
- * ABGR size comparison rejects ordinary positive expanded requests; do not
- * infer usable RGB-to-ABGR support from the format flag alone. No ownership
- * transfer; dependency allocations can occur, no direct client I/O.
+ * diagnose after dependency state can change. For three-channel ABGR
+ * output, occ must be a positive whole number of expanded rows (four bytes
+ * per pixel), and that many rows of three-sample codes are decoded; note
+ * that TIFFReadEncodedStrip() limits occ to the three-byte-per-pixel strip
+ * size. No ownership transfer; dependency allocations can occur, no direct
+ * client I/O.
  *
  * @param[in,out] tif Non-NULL live PixarLog handle with valid
  * state/geometry; serialise handle operations.
@@ -1394,7 +1396,6 @@ static int PixarLogDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
         /* row_width × 4: fits tmsize_t (row_width is uint32) */
         tmsize_t required = (tmsize_t)row_width * 4;
         tmsize_t max_rows;
-        tmsize_t max_nsamples;
 
         /*
          * Ensure at least one expanded output row fits.
@@ -1422,19 +1423,15 @@ static int PixarLogDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
 
         /*
          * PixarLogDecode() may process multiple rows per call
-         * (e.g. strip decoding). Limit nsamples so the total
-         * output written by the loop below never exceeds occ.
+         * (e.g. strip decoding). nsamples was set from occ, which counts
+         * output bytes (four per pixel), but it must count decoded
+         * samples (three per pixel). Decode exactly the whole expanded
+         * rows that fit in occ, so the loop below, which writes
+         * `required` bytes per row of llen samples, writes max_rows *
+         * required == occ bytes and never more.
          */
         max_rows = occ / required;
-        max_nsamples = max_rows * llen;
-
-        if (nsamples > max_nsamples)
-        {
-            TIFFErrorExtR(tif, module,
-                          "Output buffer too small for PixarLog ABGR data");
-            memset(op, 0, (size_t)occ);
-            return (0);
-        }
+        nsamples = max_rows * llen;
     }
 
     (void)s;
