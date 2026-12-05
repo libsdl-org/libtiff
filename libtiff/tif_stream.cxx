@@ -102,10 +102,12 @@ extern "C"
      * @ingroup libtiff_private_streams
      *
      * Reads at the current get position, which advances by the transferred
-     * bytes. Stream fail/eof state may change, and a failed/short read may
-     * modify part of buf. Does not emit a library diagnostic or take buffer
-     * ownership. Stream exceptions propagate without cleanup or status
-     * conversion.
+     * bytes. A short read, which sets eofbit and failbit, clears both again
+     * so that, like read(2), later seeks still succeed; badbit is kept, and
+     * a stream that was already failed before the call is left failed. A
+     * failed/short read may modify part of buf. Does not emit a library
+     * diagnostic or take buffer ownership. Stream exceptions propagate
+     * without cleanup or status conversion.
      *
      * @param[in,out] fd Live tiffis_data context.
      * @param[out] buf Destination with at least size writable bytes.
@@ -334,9 +336,20 @@ extern "C"
             return static_cast<tmsize_t>(-1);
         }
 
+        const bool was_failed = data->stream->fail();
         data->stream->read((char *)buf, request_size);
+        const tmsize_t count = static_cast<tmsize_t>(data->stream->gcount());
 
-        return static_cast<tmsize_t>(data->stream->gcount());
+        // A short read sets eofbit and failbit, which would make every later
+        // seekg() fail.  Like read(2), report the short count and leave the
+        // handle usable.  Keep badbit, which indicates a real I/O error, and
+        // leave a failure that was already set by the caller alone.
+        if (!was_failed && data->stream->fail() && !data->stream->bad())
+        {
+            data->stream->clear();
+        }
+
+        return count;
     }
 
     static tmsize_t _tiffosWriteProc(thandle_t fd, void *buf, tmsize_t size)

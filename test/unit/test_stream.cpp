@@ -28,7 +28,9 @@
 #include <fcntl.h>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -42,6 +44,7 @@ namespace
 
 using tifftest::GlobalDiagnostics;
 using tifftest::isDiag;
+using tifftest::MemoryTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
 using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
@@ -571,14 +574,168 @@ TEST(StreamRead, TransientFailureIsRecoverableAfterClear)
               static_cast<tmsize_t>(-1));
     EXPECT_FALSE(GlobalDiagnostics::errors().empty());
 
-    /* The stream procedures never clear() the stream themselves (they
-     * only clear temporarily inside the size and ostream-seek
-     * workarounds), so recovery is the caller's: after clearing the
-     * state externally, the same handle works again. */
+    /* The stream procedures do not clear a failure set by the caller (the
+     * read procedure only clears the eofbit and failbit set by its own
+     * short read, see ShortReadLeavesHandleUsable), so recovery is the
+     * caller's: after clearing the state externally, the same handle works
+     * again. */
     is.clear();
     EXPECT_EQ(TIFFReadRawStrip(tif.get(), 0, buf.data(), kWidth),
               static_cast<tmsize_t>(kWidth));
     EXPECT_EQ(buf, std::vector<uint8_t>(kWidth, 0x2A));
+}
+
+/* Regression test for issue #1000: a short read at the end of the stream set
+ * eofbit and failbit and left them set, so every later seek failed and the
+ * handle became unusable.  A failed EXIF directory read at the last byte of
+ * the file must leave the main IFDs reachable, as with TIFFOpen(). */
+TEST(StreamRead, ShortReadLeavesHandleUsable)
+{
+    GlobalDiagnostics diag;
+    /* The ostream adapter cannot read back the first directory to link
+     * the second one, so write the two-directory file in memory. */
+    MemoryTiff mem;
+    {
+        TiffPtr wr = adopt(mem.open("w"));
+        ASSERT_NE(wr, nullptr);
+        writeImage(wr.get(), 0x10);
+        ASSERT_EQ(TIFFWriteDirectory(wr.get()), 1);
+        writeImage(wr.get(), 0x20);
+    }
+    const std::string bytes(mem.data().begin(), mem.data().end());
+    ASSERT_TRUE(GlobalDiagnostics::errors().empty());
+
+    std::istringstream is(bytes);
+    TiffPtr tif = adopt(TIFFStreamOpen("short-read.tif", &is));
+    ASSERT_NE(tif, nullptr);
+
+    /* The directory count at the last byte cannot be read in full. */
+    EXPECT_EQ(TIFFReadEXIFDirectory(tif.get(), bytes.size() - 1), 0);
+    EXPECT_TRUE(
+        GlobalDiagnostics::errorsContain("Can not read TIFF directory count"));
+    /* The short read is reported to libtiff, not left in the stream. */
+    EXPECT_TRUE(is.good());
+
+    GlobalDiagnostics::errors().clear();
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1);
+    EXPECT_EQ(readRow(tif.get()), std::vector<uint8_t>(kWidth, 0x10));
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 1), 1);
+    EXPECT_EQ(readRow(tif.get()), std::vector<uint8_t>(kWidth, 0x20));
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
+}
+
+TEST(StreamRead, ReadProcReportsShortCountAtEnd)
+{
+    GlobalDiagnostics diag;
+    const std::string bytes = writeTiffToString(0x30);
+    std::istringstream is(bytes);
+    TiffPtr tif = adopt(TIFFStreamOpen("short-count.tif", &is));
+    ASSERT_NE(tif, nullptr);
+
+    TIFFReadWriteProc readProc = TIFFGetReadProc(tif.get());
+    TIFFSeekProc seek = TIFFGetSeekProc(tif.get());
+    thandle_t fd = TIFFClientdata(tif.get());
+
+    /* Like read(2): the short count is returned, the stream stays usable,
+     * and a read at the end returns zero. */
+    char buf[16];
+    ASSERT_EQ(seek(fd, bytes.size() - 2, SEEK_SET), bytes.size() - 2);
+    EXPECT_EQ(readProc(fd, buf, sizeof(buf)), 2);
+    EXPECT_TRUE(is.good());
+    EXPECT_EQ(readProc(fd, buf, sizeof(buf)), 0);
+    EXPECT_TRUE(is.good());
+    EXPECT_EQ(seek(fd, 0, SEEK_SET), 0u);
+    EXPECT_EQ(readProc(fd, buf, 2), 2);
+    EXPECT_EQ(std::string(buf, 2), bytes.substr(0, 2));
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
+}
+
+TEST(StreamRead, ReadProcKeepsCallerFailure)
+{
+    GlobalDiagnostics diag;
+    const std::string bytes = writeTiffToString(0x31);
+    std::istringstream is(bytes);
+    TiffPtr tif = adopt(TIFFStreamOpen("caller-fail.tif", &is));
+    ASSERT_NE(tif, nullptr);
+
+    /* A failure set by the caller before the read is not cleared by it. */
+    TIFFReadWriteProc readProc = TIFFGetReadProc(tif.get());
+    is.setstate(std::ios::failbit);
+    char buf[4];
+    EXPECT_EQ(readProc(TIFFClientdata(tif.get()), buf, sizeof(buf)), 0);
+    EXPECT_TRUE(is.fail());
+    EXPECT_FALSE(is.bad());
+}
+
+/* A read-only stream buffer over a string that reports an I/O error, by
+ * throwing, instead of end-of-file once its data is exhausted.  istream
+ * catches the exception and sets badbit. */
+class FailingBuf : public std::streambuf
+{
+  public:
+    explicit FailingBuf(std::string data) : data_(std::move(data))
+    {
+        setg(&data_[0], &data_[0], &data_[0] + data_.size());
+    }
+
+  protected:
+    int_type underflow() override { throw std::runtime_error("I/O error"); }
+
+    pos_type seekoff(off_type off, std::ios_base::seekdir dir,
+                     std::ios_base::openmode) override
+    {
+        off_type base = 0;
+        if (dir == std::ios_base::cur)
+        {
+            base = gptr() - eback();
+        }
+        else if (dir == std::ios_base::end)
+        {
+            base = static_cast<off_type>(data_.size());
+        }
+        return seekpos(pos_type(base + off), std::ios_base::in);
+    }
+
+    pos_type seekpos(pos_type pos, std::ios_base::openmode) override
+    {
+        const off_type p = pos;
+        if (p < 0 || p > static_cast<off_type>(data_.size()))
+        {
+            return pos_type(off_type(-1));
+        }
+        setg(eback(), eback() + p, egptr());
+        return pos;
+    }
+
+  private:
+    std::string data_;
+};
+
+TEST(StreamRead, ReadProcKeepsBadBit)
+{
+    GlobalDiagnostics diag;
+    const std::string bytes = writeTiffToString(0x32);
+    FailingBuf buf(bytes);
+    std::istream is(&buf);
+    TiffPtr tif = adopt(TIFFStreamOpen("bad.tif", &is));
+    ASSERT_NE(tif, nullptr);
+
+    TIFFReadWriteProc readProc = TIFFGetReadProc(tif.get());
+    TIFFSeekProc seek = TIFFGetSeekProc(tif.get());
+    thandle_t fd = TIFFClientdata(tif.get());
+
+    /* A read that runs into an I/O error sets badbit, which the read
+     * procedure keeps: unlike a short read at end-of-file, the handle
+     * stays failed. */
+    char out[16];
+    ASSERT_EQ(seek(fd, bytes.size() - 2, SEEK_SET), bytes.size() - 2);
+    /* How much of the data before the error is counted depends on the
+     * standard library. */
+    const tmsize_t n = readProc(fd, out, sizeof(out));
+    EXPECT_GE(n, 0);
+    EXPECT_LE(n, 2);
+    EXPECT_TRUE(is.bad());
+    EXPECT_EQ(seek(fd, 0, SEEK_SET), static_cast<uint64_t>(-1));
 }
 
 TEST(StreamRead, SeekProcReturnsBaseRelativePositions)
