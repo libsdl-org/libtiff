@@ -118,6 +118,9 @@ Bug fixes:
 * TIFFLinkDirectory(), TIFFWriteCustomDirectory(): fail if seeking to the end of
   the file fails (:issue:`944`)
 
+* TIFFCheckpointDirectory(), TIFFAppendToStrip(): fail if seeking to the end of
+  the file fails, without storing a bad strip offset (:issue:`1001`)
+
 * _TIFFRewriteField(): stop the search at the end of the directory, instead of
   patching bytes after it when the tag is absent (:issue:`970`)
 
