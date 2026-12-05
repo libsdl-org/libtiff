@@ -1639,6 +1639,120 @@ TEST(MixedReadWrite, PendingStripIsFlushedBeforeTheRead)
     ASSERT_NO_FATAL_FAILURE(runMixedReadWrite(false));
 }
 
+/* Issue #988: TIFFReadBufferSetup() and TIFFReadFromUserBuffer() replace or
+ * borrow the raw data buffer without going through TIFFCheckRead(), so they
+ * must flush a pending TIFFWriteScanline() themselves.  Without the flush,
+ * LZW's postencode at close wrote into the freed buffer (a use-after-free
+ * under ASan), and with either codec the pending row was lost. */
+
+namespace
+{
+
+constexpr int kPendingWidth = 256;
+
+enum class PendingCall
+{
+    ReadBufferSetup,
+    ReadFromUserBuffer
+};
+
+void runPendingWrite(uint16_t compression, PendingCall call)
+{
+    std::vector<uint8_t> row0(kPendingWidth, 0x10);
+    std::vector<uint8_t> row1(kPendingWidth, 0x20);
+    const std::vector<uint8_t> newRow0(kPendingWidth, 0xA5);
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kPendingWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, compression), 1);
+        ASSERT_EQ(TIFFWriteScanline(t, row0.data(), 0, 0), 1);
+        ASSERT_EQ(TIFFWriteScanline(t, row1.data(), 1, 0), 1);
+    }
+
+    /* The raw bytes of strip 1, for TIFFReadFromUserBuffer(). */
+    std::vector<uint8_t> raw1;
+    {
+        TiffPtr tif = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        const uint64_t count = TIFFGetStrileByteCount(tif.get(), 1);
+        ASSERT_GT(count, 0u);
+        raw1.resize((size_t)count);
+        ASSERT_EQ(
+            TIFFReadRawStrip(tif.get(), 1, raw1.data(), (tmsize_t)raw1.size()),
+            (tmsize_t)raw1.size());
+    }
+
+    {
+        TiffPtr tif = adopt(mem.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        /* Stays pending in the raw buffer until the strip is flushed. */
+        ASSERT_EQ(
+            TIFFWriteScanline(t, const_cast<uint8_t *>(newRow0.data()), 0, 0),
+            1);
+        if (call == PendingCall::ReadBufferSetup)
+        {
+            ASSERT_EQ(TIFFReadBufferSetup(t, nullptr, 64 * 1024), 1);
+        }
+        else
+        {
+            std::vector<uint8_t> out(kPendingWidth, 0);
+            ASSERT_EQ(TIFFReadFromUserBuffer(t, 1, raw1.data(),
+                                             (tmsize_t)raw1.size(), out.data(),
+                                             (tmsize_t)out.size()),
+                      1);
+            EXPECT_EQ(out, row1) << "strip 1 decoded wrongly";
+        }
+        EXPECT_EQ(TIFFFlush(t), 1);
+    }
+    EXPECT_TRUE(cap.errors().empty())
+        << "unexpected error: " << cap.errors()[0];
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> buf(kPendingWidth, 0);
+    ASSERT_EQ(TIFFReadScanline(tif.get(), buf.data(), 0, 0), 1);
+    EXPECT_EQ(buf, newRow0) << "the pending row 0 was not written out";
+    ASSERT_EQ(TIFFReadScanline(tif.get(), buf.data(), 1, 0), 1);
+    EXPECT_EQ(buf, row1) << "row 1 was changed";
+}
+
+} // namespace
+
+TEST(MixedReadWrite, BufferCallsFlushThePendingWrite)
+{
+    std::vector<uint16_t> schemes = {COMPRESSION_NONE};
+    if (TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        schemes.push_back(COMPRESSION_LZW);
+    }
+    for (const uint16_t scheme : schemes)
+    {
+        SCOPED_TRACE(scheme == COMPRESSION_LZW ? "LZW" : "none");
+        {
+            SCOPED_TRACE("TIFFReadBufferSetup");
+            ASSERT_NO_FATAL_FAILURE(
+                runPendingWrite(scheme, PendingCall::ReadBufferSetup));
+        }
+        SCOPED_TRACE("TIFFReadFromUserBuffer");
+        ASSERT_NO_FATAL_FAILURE(
+            runPendingWrite(scheme, PendingCall::ReadFromUserBuffer));
+    }
+}
+
 /* ported from test/test_write_buffer_size.c
  *
  * Caller-supplied raw data buffers for TIFFWriteBufferSetup().  The setup

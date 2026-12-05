@@ -1928,6 +1928,39 @@ int TIFFFillTile(TIFF *tif, uint32_t tile)
     return (TIFFStartTile(tif, tile));
 }
 
+/**
+ * @brief Finish a pending scanline write before the raw buffer is reused.
+ * @ingroup libtiff_private_image_transfers
+ *
+ * A scanline write can leave the encoder holding pointers into the raw data
+ * buffer until TIFFFlushData() calls its postencode routine.  A read, or a
+ * call that replaces or borrows the raw buffer, would invalidate those
+ * pointers or lose the pending data.  If a write is pending (TIFF_BUF4WRITE),
+ * this encodes and writes it with TIFFFlushData(), clears TIFF_BUF4WRITE and
+ * forgets the current strip and tile, so that the next read reloads its
+ * strile and runs predecode instead of continuing from the encoder's
+ * row/strile state.  Otherwise it does nothing.  No ownership transfer;
+ * errors dispatch diagnostics.
+ *
+ * @param[in,out] tif Non-NULL live handle; serialise access externally.
+ * @return One if no write was pending or it was flushed; zero if the flush
+ * failed, in which case TIFF_BUF4WRITE stays set.
+ */
+static int TIFFFlushPendingWrite(TIFF *tif)
+{
+    if (tif->tif_flags & TIFF_BUF4WRITE)
+    {
+        if (!TIFFFlushData(tif))
+        {
+            return (0);
+        }
+        tif->tif_flags &= ~TIFF_BUF4WRITE;
+        tif->tif_dir.td_curstrip = NOSTRIP;
+        tif->tif_dir.td_curtile = NOTILE;
+    }
+    return (1);
+}
+
 /*
  * Setup the raw data buffer in preparation for
  * reading a strip of raw data.  If the buffer
@@ -1946,6 +1979,11 @@ int TIFFReadBufferSetup(TIFF *tif, void *bp, tmsize_t size)
         TIFFErrorExtR(tif, module,
                       "Compression scheme does not support access to raw "
                       "uncompressed data");
+        return (0);
+    }
+    /* The pending write may still point into the buffer replaced below. */
+    if (!TIFFFlushPendingWrite(tif))
+    {
         return (0);
     }
     tif->tif_flags &= ~TIFF_BUFFERMMAP;
@@ -2178,9 +2216,9 @@ static int TIFFStartTile(TIFF *tif, uint32_t tile)
  *
  * Checks O_WRONLY rejection and whether tiles matches isTiled(). If a
  * scanline write is pending (TIFF_BUF4WRITE), finishes it with
- * TIFFFlushData() before a read can resize the raw buffer the encoder still
- * points into, then clears TIFF_BUF4WRITE and forgets the current strip and
- * tile so the next read reloads its strile and runs predecode. Flushing can
+ * TIFFFlushPendingWrite() before a read can resize the raw buffer the encoder
+ * still points into, which also forgets the current strip and tile so the
+ * next read reloads its strile and runs predecode. Flushing can
  * encode and write data; otherwise no allocation, pixel/codec validation,
  * file I/O, or ownership transfer. Errors dispatch diagnostics.
  *
@@ -2206,27 +2244,7 @@ static int TIFFCheckRead(TIFF *tif, int tiles)
         return (0);
     }
 
-    /*
-     * A scanline write can leave the encoder holding pointers into the raw
-     * data buffer until TIFFFlushData() calls its postencode routine.  A
-     * subsequent read may resize that buffer while loading a strile.  Finish
-     * the pending write before the read can invalidate those pointers.
-     *
-     * Also invalidate the current strile.  In particular, a read of the next
-     * row in the same strip must reload the strip and run predecode instead of
-     * continuing from the encoder's row/strile state.
-     */
-    if (tif->tif_flags & TIFF_BUF4WRITE)
-    {
-        if (!TIFFFlushData(tif))
-        {
-            return (0);
-        }
-        tif->tif_flags &= ~TIFF_BUF4WRITE;
-        tif->tif_dir.td_curstrip = NOSTRIP;
-        tif->tif_dir.td_curtile = NOTILE;
-    }
-    return (1);
+    return (TIFFFlushPendingWrite(tif));
 }
 
 /* Use the provided input buffer (inbuf, insize) and decompress it into
@@ -2244,9 +2262,9 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
     static const char module[] = "TIFFReadFromUserBuffer";
     TIFFDirectory *td = &tif->tif_dir;
     int ret = 1;
-    uint32_t old_tif_flags = tif->tif_flags;
-    tmsize_t old_rawdatasize = tif->tif_rawdatasize;
-    void *old_rawdata = tif->tif_rawdata;
+    uint32_t old_tif_flags;
+    tmsize_t old_rawdatasize;
+    void *old_rawdata;
 
     if (outsize < 0)
     {
@@ -2271,6 +2289,18 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
         TIFFErrorExtR(tif, module, "Invalid input buffer size");
         return 0;
     }
+
+    /*
+     * The raw buffer, its cursor and the current strile are replaced below;
+     * finish a pending write that still depends on them.
+     */
+    if (!TIFFFlushPendingWrite(tif))
+    {
+        return 0;
+    }
+    old_tif_flags = tif->tif_flags;
+    old_rawdatasize = tif->tif_rawdatasize;
+    old_rawdata = tif->tif_rawdata;
 
     tif->tif_flags &= ~TIFF_MYBUFFER;
     tif->tif_flags |= TIFF_BUFFERMMAP;
