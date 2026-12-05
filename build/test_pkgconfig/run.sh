@@ -66,6 +66,16 @@ export PKG_CONFIG_PATH
 
 cflags=$("$PKG_CONFIG" --cflags libtiff-4)
 libs=$("$PKG_CONFIG" $pc_opts --libs libtiff-4)
+if [ "$mode" = full-static ] &&
+    "$PKG_CONFIG" --print-requires-private libtiff-4 | grep -q '^Lerc' &&
+    ! "$PKG_CONFIG" --atleast-version=4.1 Lerc; then
+    # libLerc is C++.  Before LERC 4.1, Lerc.pc does not name the C++
+    # runtime in Libs.private, so a C program cannot link the static
+    # library from pkg-config alone (Ubuntu 26.04 ships LERC 4.0).  That
+    # is a gap in Lerc.pc, not in libtiff-4.pc; add the runtime here.
+    echo "Lerc $("$PKG_CONFIG" --modversion Lerc) predates LERC 4.1: adding -lstdc++ -lm"
+    libs="$libs -lstdc++ -lm"
+fi
 if [ "$mode" = shared ]; then
     # Find the shared libtiff at run time without installing it.
     libdir=$("$PKG_CONFIG" --variable=libdir libtiff-4)
