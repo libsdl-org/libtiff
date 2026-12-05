@@ -9,22 +9,24 @@ Unit Tests and Coverage
 Overview
 --------
 
-In addition to the existing regression tests in ``test/``, LibTIFF has a
-unit test suite, written in C++ with `GoogleTest
-<https://github.com/google/googletest>`_, in ``test/unit/``.  It contains
-two kinds of test:
+LibTIFF's test suite is written in C++ with `GoogleTest
+<https://github.com/google/googletest>`_, in ``test/unit/``.  It is the
+whole of the automated test suite: the earlier shell-script and plain-C
+regression tests under ``test/`` have been converted into these suites,
+and ``test/`` itself now only distributes the test images and reference
+files they read.  There are three kinds of test:
 
 - *black-box* tests, which use only the public API declared in
   ``tiffio.h`` and link the regular library, and pin the form and
-  behaviour of the exported interface; and
+  behaviour of the exported interface;
 - *white-box* tests, which exercise library internals directly, including
-  functions which are not part of the public API.
+  functions which are not part of the public API; and
+- *tool* tests, which run the command-line tools as child processes and
+  check their output and exit status (see `Command-line tool tests`_).
 
-The unit tests are intended to complement rather than replace the
-tool-based regression tests.
-
-The unit tests are optional.  They require a system installation of
-GoogleTest; they are skipped automatically when it is not available.
+The unit tests are optional for local builds.  They require a system
+installation of GoogleTest; they are skipped automatically when it is not
+available.  CI builds them in every test job.
 
 
 Enabling and running the tests
@@ -237,6 +239,39 @@ To promote a function:
 
 ``_TIFFReadDirEntryCheckedRational`` in ``tif_dirread.c`` is an example.
 
+Command-line tool tests
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Each supported tool has a suite (``test_tool_<name>.cpp``, built as
+``unit_tool_<name>``) which runs the tool as a child process through
+``test/unit/tool_runner.h`` and checks its output, diagnostics and exit
+status.  ``runTool()`` runs a tool with the given arguments and returns a
+``ToolResult`` holding the exit code and the captured standard output and
+standard error (text mode folds CRLF, ``runToolRaw()`` keeps the bytes);
+``toolPath()`` composes the executable path from the
+``TIFFTEST_TOOLS_DIR`` compile definition, which both build systems set.
+The tool suites therefore require the tools to be built (CMake
+``tiff-tools``, Automake ``TIFF_TOOLS``), and their build-file entries
+differ from the plain black-box pattern: follow an existing
+``unit_tool_*`` entry when adding one.
+
+``test/unit/tiff_image_compare.h`` supports these suites with the image
+corpus and output checks: ``imagePath()`` and ``refPath()`` locate the
+distributed test images and reference files (through
+``TIFFTEST_IMAGES_DIR`` and ``TIFFTEST_REFS_DIR``), ``decodeRGBA()``
+decodes an output file, ``structurallySound()`` checks that every
+directory of a file decodes, ``imagesIdentical()`` and ``imagesClose()``
+compare decoded images exactly or within a pinned tolerance, and
+``directoryCount()`` counts directories.  Output files follow the
+``<suite>_<test>_...`` naming convention so that parallel test runs do
+not collide, and are removed when each test ends.
+
+Valgrind
+~~~~~~~~
+
+In an Autotools build, ``make memcheck`` (in ``test/``) runs the suites
+under valgrind via ``LOG_COMPILER``, with ``--trace-children=yes`` so the
+tool child processes are checked too.
 
 Test fixtures
 ~~~~~~~~~~~~~
