@@ -238,7 +238,7 @@ static int TIFFOverviewHowMany64(uint64_t value, uint64_t divisor,
 /*      Create a new directory, without any image data for an overview. */
 /*      Returns offset of newly created overview directory, but the     */
 /*      current directory is reset to be the one in used when this      */
-/*      function is called.                                             */
+/*      function is called.  Returns 0 on failure.                      */
 /************************************************************************/
 
 uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
@@ -341,7 +341,13 @@ uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
         return 0;
     }
 
-    TIFFSetSubDirectory(hTIFF, nBaseDirOffset);
+    if (!TIFFSetSubDirectory(hTIFF, nBaseDirOffset))
+    {
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFF_WriteOverview",
+                     "Can't restore the base directory of `%s'.",
+                     TIFFFileName(hTIFF));
+        return 0;
+    }
 
     return (uint32_t)nOffset;
 }
@@ -1506,6 +1512,10 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
             (int)nOBlockXSize, (int)nOBlockYSize, bTiled, nCompressFlag,
             nPhotometric, nSampleFormat, panRedMap, panGreenMap, panBlueMap,
             bUseSubIFDs, nHorSubsampling, nVerSubsampling);
+        if (nDirOffset == 0)
+        {
+            goto cleanup;
+        }
 
         papoRawBIs[i] = TIFFCreateOvrCache(hTIFF, nDirOffset);
         if (papoRawBIs[i] == NULL)
