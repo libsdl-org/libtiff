@@ -231,7 +231,7 @@ TEST_F(TiffSplit, NoArgumentsShowsUsageOnStderrAndFails)
     EXPECT_TRUE(contains(result.errors, "usage: tiffsplit [option] "
                                         "input.tif [prefix]"))
         << "stderr was: " << result.errors;
-    EXPECT_TRUE(contains(result.errors, "-M size")) /* the only option */
+    EXPECT_TRUE(contains(result.errors, "-M size"))
         << "stderr was: " << result.errors;
 }
 
@@ -247,24 +247,39 @@ TEST_F(TiffSplit, TooManyArgumentsShowUsageAndFail)
     EXPECT_FALSE(contains(result.errors, "Could not open"));
 }
 
-TEST_F(TiffSplit, UnknownOptionShowsUsageOnStdoutAndExitsZero)
+TEST_F(TiffSplit, UnknownOptionShowsUsageOnStderrAndFails)
 {
-    /* Surprise: an unrecognised option is treated as a help request:
-     * getopt's '?' return routes to usage(EXIT_SUCCESS), so the usage
-     * text goes to stdout and the tool exits 0 rather than failing
-     * (tools/tiffsplit.c, the '?' case in main()). */
+    /* Regression test for #1020: an unrecognised option used to be
+     * treated as a help request, with the usage text on stdout and exit
+     * status 0. */
     const ToolResult unknown = runTool("tiffsplit", {"-X"});
-    EXPECT_EQ(unknown.exitCode, 0);
+    EXPECT_EQ(unknown.exitCode, 1);
     EXPECT_FALSE(unknown.signalled);
-    EXPECT_TRUE(contains(unknown.output, "usage: tiffsplit"))
-        << "stdout was: " << unknown.output;
+    EXPECT_TRUE(unknown.output.empty()) << "stdout was: " << unknown.output;
+    EXPECT_TRUE(contains(unknown.errors, "usage: tiffsplit"))
+        << "stderr was: " << unknown.errors;
 
-    /* A -M with no value takes the same path: exit 0. */
+    /* A -M with no value takes the same path. */
     const ToolResult missingValue = runTool("tiffsplit", {"-M"});
-    EXPECT_EQ(missingValue.exitCode, 0);
+    EXPECT_EQ(missingValue.exitCode, 1);
     EXPECT_FALSE(missingValue.signalled);
-    EXPECT_TRUE(contains(missingValue.output, "usage: tiffsplit"))
+    EXPECT_TRUE(missingValue.output.empty())
         << "stdout was: " << missingValue.output;
+    EXPECT_TRUE(contains(missingValue.errors, "usage: tiffsplit"))
+        << "stderr was: " << missingValue.errors;
+}
+
+TEST_F(TiffSplit, HelpOptionPrintsUsageOnStdoutAndSucceeds)
+{
+    const ToolResult result = runTool("tiffsplit", {"-h"});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_FALSE(result.signalled);
+    EXPECT_TRUE(result.errors.empty()) << "stderr was: " << result.errors;
+    EXPECT_TRUE(contains(result.output, "usage: tiffsplit [option] "
+                                        "input.tif [prefix]"))
+        << "stdout was: " << result.output;
+    EXPECT_TRUE(contains(result.output, "-M size"))
+        << "stdout was: " << result.output;
 }
 
 TEST_F(TiffSplit, MissingInputFileFailsWithOpenError)

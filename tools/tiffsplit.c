@@ -119,10 +119,13 @@ int main(int argc, char *argv[])
 #endif
     int c;
 
-    while ((c = getopt(argc, argv, "M:")) != -1)
+    while ((c = getopt(argc, argv, "hM:")) != -1)
     {
         switch (c)
         {
+            case 'h':
+                usage(EXIT_SUCCESS);
+                break;
             case 'M':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
                 {
@@ -130,7 +133,7 @@ int main(int argc, char *argv[])
                 }
                 break;
             case '?':
-                usage(EXIT_SUCCESS);
+                usage(EXIT_FAILURE);
                 break;
             default:
                 break;
@@ -449,6 +452,7 @@ static void usage(int code)
     fprintf(out, "Split a multi-image TIFF into single-image TIFF files\n\n");
     fprintf(out, "usage: tiffsplit [option] input.tif [prefix]\n");
     fprintf(out, "where option is:\n");
+    fprintf(out, " -h            display this help and exit\n");
     fprintf(out, " -M size       set the memory allocation limit in MiB. 0 to "
                  "disable limit.\n");
     exit(code);
