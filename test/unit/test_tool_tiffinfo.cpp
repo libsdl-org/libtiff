@@ -1052,6 +1052,10 @@ TEST(TiffinfoReader, FullFlagsOnSixteenBitGreyscale)
 
 TEST(TiffinfoReader, SubIfdChainsAreTraversed)
 {
+    /* The fixture's directories are LZW-compressed, and tiffinfo fails
+     * on a directory whose codec is not configured. */
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+        GTEST_SKIP() << "LZW codec not configured";
     const ToolResult result =
         runTiffinfo({tifftest::imagePath("tiff_with_subifd_chain.tif")});
     EXPECT_EQ(result.exitCode, 0) << result.errors;
