@@ -1396,63 +1396,65 @@ TEST(AppendToStrip, RawWritesAppendToTheOpenStrip)
  * again on the same handle.  Reading tears down the encoder state of the
  * WebP, ZSTD, Deflate, LZMA and LERC codecs; the second write must fail
  * cleanly instead of using it (it used to crash or hit an assertion). */
-TEST(WriteAfterReadSameStrip, SecondWriteFailsCleanly)
+struct WarsCodec
+{
+    uint16_t compression;
+    const char *name;
+};
+
+/* One parameter instance per codec, so a codec missing from the build
+ * reports SKIPPED instead of silently passing. */
+class WriteAfterReadSameStrip : public ::testing::TestWithParam<WarsCodec>
+{
+};
+
+TEST_P(WriteAfterReadSameStrip, SecondWriteFailsCleanly)
 {
     constexpr int kW = 16;
     constexpr int kH = 16;
     constexpr int kRps = 8;
     constexpr int kSpp = 4;
-    struct Codec
-    {
-        uint16_t compression;
-        const char *name;
-    };
-    const Codec kCodecs[] = {
-        {COMPRESSION_WEBP, "WebP"},
-        {COMPRESSION_ZSTD, "ZSTD"},
-        {COMPRESSION_ADOBE_DEFLATE, "Deflate"},
-        {COMPRESSION_LZMA, "LZMA"},
-        {COMPRESSION_LERC, "LERC"},
-    };
-    bool anyConfigured = false;
-    for (const Codec &c : kCodecs)
-    {
-        if (!TIFFIsCODECConfigured(c.compression))
-            continue;
-        anyConfigured = true;
-        SCOPED_TRACE(c.name);
-        MemoryTiff mem;
-        ErrorCapture cap;
-        unsigned char line[kW * kSpp];
-        unsigned char strip[kW * kRps * kSpp];
-        TiffPtr tif = adopt(mem.open("w", cap.options()));
-        ASSERT_NE(tif, nullptr);
-        TIFF *t = tif.get();
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kW), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kH), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, kSpp), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
-                  1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kRps), 1);
-        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
-        memset(line, 0xAB, sizeof(line));
-        /* Strip 0, then strip 1 in full: starting strip 1 flushes strip
-         * 0, and the read below flushes strip 1 (LERC can only encode a
-         * complete strip). */
-        for (int row = 0; row < kH; row++)
-            ASSERT_EQ(TIFFWriteScanline(t, line, (uint32_t)row, 0), 1)
-                << "row " << row;
-        ASSERT_EQ(TIFFReadEncodedStrip(t, 0, strip, sizeof(strip)),
-                  (tmsize_t)sizeof(strip));
-        /* Used to crash (NULL buffer) or hit an assertion. */
-        EXPECT_NE(TIFFWriteScanline(t, line, 0, 0), 1)
-            << "a write after reading the same strip should fail";
-    }
-    if (!anyConfigured)
-        GTEST_SKIP() << "none of WebP/ZSTD/Deflate/LZMA/LERC codecs configured";
+    const WarsCodec &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+        GTEST_SKIP() << c.name << " codec not configured";
+    MemoryTiff mem;
+    ErrorCapture cap;
+    unsigned char line[kW * kSpp];
+    unsigned char strip[kW * kRps * kSpp];
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kW), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kH), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, kSpp), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kRps), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
+    memset(line, 0xAB, sizeof(line));
+    /* Strip 0, then strip 1 in full: starting strip 1 flushes strip
+     * 0, and the read below flushes strip 1 (LERC can only encode a
+     * complete strip). */
+    for (int row = 0; row < kH; row++)
+        ASSERT_EQ(TIFFWriteScanline(t, line, (uint32_t)row, 0), 1)
+            << "row " << row;
+    ASSERT_EQ(TIFFReadEncodedStrip(t, 0, strip, sizeof(strip)),
+              (tmsize_t)sizeof(strip));
+    /* Used to crash (NULL buffer) or hit an assertion. */
+    EXPECT_NE(TIFFWriteScanline(t, line, 0, 0), 1)
+        << "a write after reading the same strip should fail";
 }
+
+INSTANTIATE_TEST_SUITE_P(Codecs, WriteAfterReadSameStrip,
+                         ::testing::Values(WarsCodec{COMPRESSION_WEBP, "WebP"},
+                                           WarsCodec{COMPRESSION_ZSTD, "ZSTD"},
+                                           WarsCodec{COMPRESSION_ADOBE_DEFLATE,
+                                                     "Deflate"},
+                                           WarsCodec{COMPRESSION_LZMA, "LZMA"},
+                                           WarsCodec{COMPRESSION_LERC, "LERC"}),
+                         [](const ::testing::TestParamInfo<WarsCodec> &info)
+                         { return std::string(info.param.name); });
 
 /* ported from test/test_mixed_read_write.c
  *
@@ -2754,19 +2756,29 @@ void runClearCase(const ClearCase &c)
 
 } // namespace
 
-TEST(ClearUnwrittenBuffer, TruncatedStripsClearTheUnwrittenTail)
+/* One parameter instance per table entry, so a codec missing from the
+ * build reports its cases SKIPPED instead of silently passing. */
+class ClearUnwrittenBuffer : public ::testing::TestWithParam<ClearCase>
 {
-    bool tested = false;
-    for (const ClearCase &c : kClearCases)
-    {
-        if (!TIFFIsCODECConfigured(c.compression))
-            continue;
-        tested = true;
-        SCOPED_TRACE(c.name);
-        ASSERT_NO_FATAL_FAILURE(runClearCase(c));
-    }
-    if (!tested)
-        GTEST_SKIP() << "no covered codec configured";
+};
+
+TEST_P(ClearUnwrittenBuffer, TruncatedStripsClearTheUnwrittenTail)
+{
+    const ClearCase &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+        GTEST_SKIP() << c.name << ": codec not configured";
+    ASSERT_NO_FATAL_FAILURE(runClearCase(c));
 }
+
+INSTANTIATE_TEST_SUITE_P(Cases, ClearUnwrittenBuffer,
+                         ::testing::ValuesIn(kClearCases),
+                         [](const ::testing::TestParamInfo<ClearCase> &info)
+                         {
+                             std::string name = info.param.name;
+                             for (char &ch : name)
+                                 if (ch == '-')
+                                     ch = '_';
+                             return name;
+                         });
 
 } // namespace
