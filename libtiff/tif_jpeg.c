@@ -2980,12 +2980,13 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
               * supplied rows. For twelve-bit data, allocates a temporary row
               * of short samples, reads each row into it and packs it into
               * buf as twelve-bit pairs; the temporary row is freed before
-              * return. Rows are read only when that temporary row exists: if
-              * its allocation fails (or the precision is not twelve), the
-              * loop still advances td_row without reading or writing, and the
-              * function can still return one. Dependency row failure clears
-              * the whole cc-byte output; state from earlier rows remains.
-              * Normal completion commits raw cursors and may finish
+              * return. If that allocation fails, an error is reported, the
+              * whole cc-byte output is cleared and zero is returned. Rows are
+              * read only when the temporary row exists: if the precision is
+              * not twelve, the loop still advances td_row without reading or
+              * writing, and the function can still return one. Dependency row
+              * failure clears the whole cc-byte output; state from earlier rows
+              * remains. Normal completion commits raw cursors and may finish
               * decompression. A negative finish result is accepted by the
               * Boolean completion expression, so success is not proof of an
               * error-free finish. No ownership transfer.
@@ -3056,6 +3057,13 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                 tif, (tmsize_t)((size_t)sizeof(short) *
                                 (size_t)sp->cinfo.d.output_width *
                                 (size_t)sp->cinfo.d.num_components));
+            if (line_work_buf == NULL)
+            {
+                TIFFErrorExtR(tif, "JPEGDecode",
+                              "Cannot allocate 12-bit line buffer");
+                memset(buf, 0, (size_t)cc);
+                return (0);
+            }
         }
 
         do

@@ -1247,9 +1247,55 @@ TEST_F(Jpeg, Jpeg12RawReadKeepsAllBits)
     ASSERT_NO_FATAL_FAILURE(checkJpeg12Strip(tif.get(), 0, kLength));
 }
 
+TEST_F(Jpeg, Jpeg12LineBufferAllocationFailureFailsRead)
+{
+    /* #982: 12-bit decoding reads each row into a temporary buffer of
+     * 2 * width * samples bytes.  If that allocation fails, the read must
+     * fail and clear the caller's buffer, rather than report the strip as
+     * decoded and leave the buffer unwritten. */
+    constexpr uint32_t kWidth = 4100; /* line buffer: 8200 bytes */
+    constexpr uint32_t kLength = 2;
+    MemoryTiff mem;
+    tmsize_t stripSize = 0;
+    {
+        ErrorCapture cap;
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kLength), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 12), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_JPEG), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kLength), 1);
+        stripSize = TIFFStripSize(t);
+        ASSERT_EQ(stripSize, static_cast<tmsize_t>(kWidth * kLength * 3 / 2));
+        std::vector<unsigned char> buf(static_cast<size_t>(stripSize), 0);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, buf.data(), stripSize),
+                  stripSize);
+    }
+
+    ErrorCapture cap;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 8000);
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<unsigned char> buf(static_cast<size_t>(stripSize), 0xAB);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf.data(), stripSize),
+              static_cast<tmsize_t>(-1));
+    EXPECT_TRUE(cap.errorsContain("Cannot allocate 12-bit line buffer"));
+    EXPECT_EQ(std::count(buf.begin(), buf.end(), 0), stripSize);
+}
+
 #else /* !TIFFTEST_HAVE_JPEG12 */
 
 TEST_F(Jpeg, Jpeg12McuPaddingReadsBackUnchanged)
+{
+    GTEST_SKIP() << "12-bit JPEG not built";
+}
+
+TEST_F(Jpeg, Jpeg12LineBufferAllocationFailureFailsRead)
 {
     GTEST_SKIP() << "12-bit JPEG not built";
 }
