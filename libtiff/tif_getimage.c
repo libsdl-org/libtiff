@@ -85,6 +85,8 @@ static const char photoTag[] = "PhotometricInterpretation";
  */
 #define EMSG_BUF_SIZE 1024
 
+static int checkYCbCrSupport(TIFF *tif, char emsg[EMSG_BUF_SIZE]);
+
 /*
  * Color conversion constants. We will define display types here.
  */
@@ -231,12 +233,10 @@ int TIFFRGBAImageOK(TIFF *tif, char emsg[EMSG_BUF_SIZE])
              */
             break;
         case PHOTOMETRIC_YCBCR:
-            /*
-             * TODO: if at all meaningful and useful, make more complete
-             * support check here, or better still, refactor to let supporting
-             * code decide whether there is support and what meaningful
-             * error to return
-             */
+            if (!checkYCbCrSupport(tif, emsg))
+            {
+                return 0;
+            }
             break;
         case PHOTOMETRIC_RGB:
             if (colorchannels < 3)
@@ -555,7 +555,7 @@ int TIFFRGBAImageBegin(TIFFRGBAImage *img, TIFF *tif, int stop,
             }
             break;
         case PHOTOMETRIC_YCBCR:
-            /* It would probably be nice to have a reality check here. */
+            /* The layout was checked by TIFFRGBAImageOK() above. */
             if (planarconfig == PLANARCONFIG_CONTIG)
             {
                 /* can rely on libjpeg to convert to RGB */
@@ -578,12 +578,6 @@ int TIFFRGBAImageBegin(TIFFRGBAImage *img, TIFF *tif, int stop,
                         break;
                 }
             }
-            /*
-             * TODO: if at all meaningful and useful, make more complete
-             * support check here, or better still, refactor to let supporting
-             * code decide whether there is support and what meaningful
-             * error to return
-             */
             break;
         case PHOTOMETRIC_RGB:
             if (colorchannels < 3)
@@ -5026,6 +5020,133 @@ static int buildMap(TIFFRGBAImage *img)
     return 1;
 }
 
+/**
+ * @brief Select the contiguous put routine for a YCbCr subsampling.
+ * @ingroup libtiff_private_rgba
+ *
+ * The 6.0 specification says that subsampling factors must be 1, 2 or 4,
+ * and that vertical subsampling must not exceed horizontal subsampling, so
+ * the supported pairs are enumerated.  The (1, 2) case is also supported
+ * to accommodate some OJPEG files.  This table is the single definition of
+ * the supported contiguous subsamplings, shared by checkYCbCrSupport() and
+ * PickContigCase().  Pure lookup; no allocation, I/O or diagnostics.
+ *
+ * @param[in] hor Horizontal subsampling factor.
+ * @param[in] ver Vertical subsampling factor.
+ * @return Borrowed static 8-bit contiguous put routine, or NULL if the
+ * subsampling is not supported.
+ */
+static tileContigRoutine ycbcrContigPutRoutine(uint16_t hor, uint16_t ver)
+{
+    switch (((uint32_t)hor << 4) | ver)
+    {
+        case 0x44:
+            return putcontig8bitYCbCr44tile;
+        case 0x42:
+            return putcontig8bitYCbCr42tile;
+        case 0x41:
+            return putcontig8bitYCbCr41tile;
+        case 0x22:
+            return putcontig8bitYCbCr22tile;
+        case 0x21:
+            return putcontig8bitYCbCr21tile;
+        case 0x12:
+            return putcontig8bitYCbCr12tile;
+        case 0x11:
+            return putcontig8bitYCbCr11tile;
+        default:
+            return NULL;
+    }
+}
+
+/**
+ * @brief Select the separate-plane put routine for a YCbCr subsampling.
+ * @ingroup libtiff_private_rgba
+ *
+ * Only unsubsampled (1, 1) separate-plane data is supported.  This is the
+ * single definition of the supported separate-plane subsamplings, shared by
+ * checkYCbCrSupport() and PickSeparateCase().  Pure lookup; no allocation,
+ * I/O or diagnostics.
+ *
+ * @param[in] hor Horizontal subsampling factor.
+ * @param[in] ver Vertical subsampling factor.
+ * @return Borrowed static 8-bit separate-plane put routine, or NULL if the
+ * subsampling is not supported.
+ */
+static tileSeparateRoutine ycbcrSeparatePutRoutine(uint16_t hor, uint16_t ver)
+{
+    if (hor == 1 && ver == 1)
+    {
+        return putseparate8bitYCbCr11tile;
+    }
+    return NULL;
+}
+
+/**
+ * @brief Check whether the RGBA interface can convert a YCbCr image.
+ * @ingroup libtiff_private_rgba
+ *
+ * Called by TIFFRGBAImageOK(), and so also by TIFFRGBAImageBegin(), so
+ * that OK predicts the put routine selection made by PickContigCase() and
+ * PickSeparateCase().  Contiguous JPEG-compressed data is
+ * accepted without further checks, because Begin has libjpeg convert it to
+ * RGB.  Otherwise the image must have 8-bit samples and three samples per
+ * pixel, its subsampling must have a put routine for its planar
+ * configuration, and, for contiguous data, the image must be at least as
+ * large as one subsampling block.  The YCbCr coefficient and
+ * ReferenceBlackWhite values are validated later, when the conversion
+ * tables are built.  Reads directory fields only; no allocation, I/O or
+ * diagnostics through the error handler.
+ *
+ * @param[in] tif Non-NULL open handle whose current directory has YCbCr
+ * photometric interpretation.
+ * @param[out] emsg Writable buffer of at least EMSG_BUF_SIZE bytes; on
+ * rejection it receives a null-terminated reason.
+ * @return One if the layout is supported, zero otherwise.
+ */
+static int checkYCbCrSupport(TIFF *tif, char emsg[EMSG_BUF_SIZE])
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    uint16_t hor;
+    uint16_t ver;
+    int isContig;
+
+    if (td->td_planarconfig == PLANARCONFIG_CONTIG &&
+        td->td_compression == COMPRESSION_JPEG)
+    {
+        return 1;
+    }
+    if (td->td_bitspersample != 8 || td->td_samplesperpixel != 3)
+    {
+        snprintf(emsg, EMSG_BUF_SIZE,
+                 "Sorry, can not handle YCbCr image with %s=%" PRIu16
+                 " and %s=%" PRIu16,
+                 "Bits/sample", td->td_bitspersample, "Samples/pixel",
+                 td->td_samplesperpixel);
+        return 0;
+    }
+    TIFFGetFieldDefaulted(tif, TIFFTAG_YCBCRSUBSAMPLING, &hor, &ver);
+    isContig = td->td_planarconfig != PLANARCONFIG_SEPARATE;
+    if (isContig ? ycbcrContigPutRoutine(hor, ver) == NULL
+                 : ycbcrSeparatePutRoutine(hor, ver) == NULL)
+    {
+        snprintf(emsg, EMSG_BUF_SIZE,
+                 "Sorry, can not handle YCbCr image with subsampling "
+                 "(%" PRIu16 ",%" PRIu16 ") and %s=%" PRIu16,
+                 hor, ver, "Planarconfiguration", td->td_planarconfig);
+        return 0;
+    }
+    if (isContig && (td->td_imagewidth < hor || td->td_imagelength < ver))
+    {
+        snprintf(emsg, EMSG_BUF_SIZE,
+                 "YCbCr subsampling (%" PRIu16 ",%" PRIu16
+                 ") incompatible with image size %" PRIu32 "x%" PRIu32,
+                 hor, ver, td->td_imagewidth, td->td_imagelength);
+        return 0;
+    }
+    return 1;
+}
+
 /*
  * Select the appropriate conversion routine for packed data.
  */
@@ -5177,22 +5298,15 @@ static int PickContigCase(TIFFRGBAImage *img)
             {
                 if (initYCbCrConversion(img) != 0)
                 {
-                    /*
-                     * The 6.0 spec says that subsampling must be
-                     * one of 1, 2, or 4, and that vertical subsampling
-                     * must always be <= horizontal subsampling; so
-                     * there are only a few possibilities and we just
-                     * enumerate the cases.
-                     * Joris: added support for the [1,2] case, nonetheless, to
-                     * accommodate some OJPEG files
-                     */
                     uint16_t SubsamplingHor;
                     uint16_t SubsamplingVer;
                     TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING,
                                           &SubsamplingHor, &SubsamplingVer);
                     /* Validate that the image dimensions are compatible with
                     the subsampling block. All putcontig8bitYCbCrXYtile routines
-                    assume width >= X and height >= Y. */
+                    assume width >= X and height >= Y. checkYCbCrSupport()
+                    has already rejected such images via TIFFRGBAImageOK();
+                    this check is retained as a safeguard. */
                     if (img->width < SubsamplingHor ||
                         img->height < SubsamplingVer)
                     {
@@ -5203,32 +5317,8 @@ static int PickContigCase(TIFFRGBAImage *img)
                                       img->width, img->height);
                         return 0;
                     }
-                    switch ((SubsamplingHor << 4) | SubsamplingVer)
-                    {
-                        case 0x44:
-                            img->put.contig = putcontig8bitYCbCr44tile;
-                            break;
-                        case 0x42:
-                            img->put.contig = putcontig8bitYCbCr42tile;
-                            break;
-                        case 0x41:
-                            img->put.contig = putcontig8bitYCbCr41tile;
-                            break;
-                        case 0x22:
-                            img->put.contig = putcontig8bitYCbCr22tile;
-                            break;
-                        case 0x21:
-                            img->put.contig = putcontig8bitYCbCr21tile;
-                            break;
-                        case 0x12:
-                            img->put.contig = putcontig8bitYCbCr12tile;
-                            break;
-                        case 0x11:
-                            img->put.contig = putcontig8bitYCbCr11tile;
-                            break;
-                        default:
-                            break;
-                    }
+                    img->put.contig =
+                        ycbcrContigPutRoutine(SubsamplingHor, SubsamplingVer);
                 }
             }
             break;
@@ -5341,15 +5431,7 @@ static int PickSeparateCase(TIFFRGBAImage *img)
                     uint16_t hs, vs;
                     TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING,
                                           &hs, &vs);
-                    switch ((hs << 4) | vs)
-                    {
-                        case 0x11:
-                            img->put.separate = putseparate8bitYCbCr11tile;
-                            break;
-                            /* TODO: add other cases here */
-                        default:
-                            break;
-                    }
+                    img->put.separate = ycbcrSeparatePutRoutine(hs, vs);
                 }
             }
             break;

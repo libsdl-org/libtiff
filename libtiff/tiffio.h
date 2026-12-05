@@ -3577,7 +3577,9 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @ingroup libtiff_public_rgba
      *
      * Examines compression availability, bit/sample formats, photometric
-     * interpretation, and selected channel/layout constraints. A positive
+     * interpretation, and selected channel/layout constraints, including
+     * the YCbCr sample depth, subsampling and planar configuration and
+     * whether the image is at least one subsampling block in size. A positive
      * result does not guarantee that Begin/Get will support the complete
      * conversion or allocate successfully. No pixel reads, allocation, or
      * conversion state. Borrows the handle without ownership transfer; tag
