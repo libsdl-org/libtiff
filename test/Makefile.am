@@ -2,32 +2,33 @@
 #
 # Copyright (C) 2004, Andrey Kiselev <dron@ak4719.spb.edu>
 #
-# Permission to use, copy, modify, distribute, and sell this software and 
+# Permission to use, copy, modify, distribute, and sell this software and
 # its documentation for any purpose is hereby granted without fee, provided
 # that (i) the above copyright notices and this permission notice appear in
 # all copies of the software and related documentation, and (ii) the names of
 # Sam Leffler and Silicon Graphics may not be used in any advertising or
 # publicity relating to the software without the specific, prior written
 # permission of Sam Leffler and Silicon Graphics.
-# 
-# THE SOFTWARE IS PROVIDED "AS-IS" AND WITHOUT WARRANTY OF ANY KIND, 
-# EXPRESS, IMPLIED OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY 
-# WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.  
-# 
+#
+# THE SOFTWARE IS PROVIDED "AS-IS" AND WITHOUT WARRANTY OF ANY KIND,
+# EXPRESS, IMPLIED OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY
+# WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+#
 # IN NO EVENT SHALL SAM LEFFLER OR SILICON GRAPHICS BE LIABLE FOR
 # ANY SPECIAL, INCIDENTAL, INDIRECT OR CONSEQUENTIAL DAMAGES OF ANY KIND,
 # OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
-# WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF 
-# LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE 
+# WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF
+# LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
 # OF THIS SOFTWARE.
 
 # Process this file with automake to produce Makefile.in.
+#
+# The tests themselves live in the 'unit' subdirectory; this directory
+# only distributes the test images and reference files they read.
 
 AUTOMAKE_OPTIONS = 1.11 color-tests parallel-tests foreign
 
 SUBDIRS = . unit
-
-LIBTIFF = $(top_builddir)/libtiff/libtiff.la
 
 # Environment parameters to be used during tests
 TESTS_ENVIRONMENT = \
@@ -37,25 +38,7 @@ TESTS_ENVIRONMENT = \
 EXTRA_DIST = \
 	$(REFFILES) \
 	$(IMAGES_EXTRA_DIST) \
-	CMakeLists.txt \
-	TiffTestCommon.cmake \
-	TiffTest.cmake
-
-# All of the tests to execute via 'make check'
-if TIFF_TESTS
-TESTS = $(check_PROGRAMS)
-endif
-
-# Tests which are expected to fail
-XFAIL_TESTS =
-
-# Extra files which should be cleaned by 'make clean'
-CLEANFILES = test_packbits.tif o-*
-
-# Executable programs which need to be built in order to support tests
-if TIFF_TESTS
-check_PROGRAMS =
-endif
+	CMakeLists.txt
 
 # This list should contain the references files
 # from the 'refs' subdirectory
@@ -120,11 +103,6 @@ IMAGES_EXTRA_DIST = \
 	$(PNMIMAGES) \
 	$(TIFFIMAGES)
 
-
-
-
-AM_CPPFLAGS = -I$(top_srcdir)/libtiff
-
 # memcheck: valgrind's memory access checker.
 #
 # The suppressions which come with valgrind are sometimes insufficient
@@ -143,4 +121,3 @@ memcheck:
 	--read-var-info=yes --error-exitcode=2 --track-origins=yes \
 	--num-callers=12 --quiet --trace-children=yes \
 	$(VALGRIND_EXTRA_OPTS)'
-

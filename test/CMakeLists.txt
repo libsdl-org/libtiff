@@ -60,16 +60,6 @@ set(PNMIMAGES
     images/rgb-3c-16b.ppm
     images/rgb-3c-8b.ppm)
 
-# All uncompressed image files
-set(UNCOMPRESSEDIMAGES
-    images/minisblack-1c-16b.tiff
-    images/minisblack-1c-8b.tiff
-    images/miniswhite-1c-1b.tiff
-    images/palette-1c-1b.tiff
-    images/palette-1c-4b.tiff
-    images/palette-1c-8b.tiff
-    images/rgb-3c-8b.tiff)
-
 # This list should include all of the files in the 'images'
 # subdirectory which are intended to be distributed.  This may include
 # files which are not currently used by the tests.
@@ -85,52 +75,6 @@ set(IMAGES_EXTRA_DIST
     ${PNMIMAGES}
     ${TIFFIMAGES})
 
-set(simple_tests)
-
-# Test programs
-# LogLuv strip/tile row-multiple precondition (tif_luv.c)
-# Apply C++ compatibility mode to all test targets if enabled
-foreach(target ${simple_tests})
-  tiff_target_compile_as_cxx(${target})
-endforeach()
-
-set(TEST_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/output")
-file(MAKE_DIRECTORY "${TEST_OUTPUT}")
-
-set(tiff_test_extra_args "-DLIBTIFF=$<TARGET_FILE:tiff>")
-
-if(tiff-tools)
-  list(APPEND tiff_test_extra_args "-DTIFFCP=$<TARGET_FILE:tiffcp>")
-  list(APPEND tiff_test_extra_args "-DTIFFINFO=$<TARGET_FILE:tiffinfo>")
-  list(APPEND tiff_test_extra_args "-DTIFFSPLIT=$<TARGET_FILE:tiffsplit>")
-endif()
-
-if(WIN32)
-  list(APPEND tiff_test_extra_args "-DWIN32=${WIN32}")
-endif()
-if(CYGWIN)
-  list(APPEND tiff_test_extra_args "-DCYGWIN=${CYGWIN}")
-endif()
-
-function(tiff_test_stdout_noargs name command)
-  add_test(NAME "${name}"
-          COMMAND "${CMAKE_COMMAND}"
-          "-DSTDOUT_COMMAND=$<TARGET_FILE:${command}>"
-          ${tiff_test_extra_args}
-          -P "${CMAKE_CURRENT_SOURCE_DIR}/TiffTest.cmake"
-          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-  set_tests_properties("${name}" PROPERTIES ENVIRONMENT
-          "srcdir=${CMAKE_CURRENT_SOURCE_DIR}")
-endfunction()
-
-# Plain executables with no arguments
-foreach(target IN LISTS simple_tests)
-  tiff_test_stdout_noargs("${target}" "${target}")
-endforeach()
-
-# The stdout wrapper puts the built libtiff on PATH (needed on Windows and
-# Cygwin), but turns exit status 77 into a failure, so detect the skip from
-# the test's message instead.
 if(TIFF_BUILD_UNITTESTS)
   add_subdirectory(unit)
 endif()
