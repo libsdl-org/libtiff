@@ -430,6 +430,78 @@ TEST(StripIOReadEncoded, ShortReadZeroesTheBuffer)
     }
 }
 
+/* Issue #984: with the file memory-mapped, a strip that needs no bit
+ * reversal is served straight from the mapping.  A later, larger strip that
+ * must be copied (here, FillOrder=LSB2MSB in the next IFD) was refused with
+ * "Data buffer too small", because the borrowed mapped view was taken for a
+ * buffer supplied by the caller. */
+TEST(StripIOMapped, LargerCopiedAfterMappedReads)
+{
+    struct Ifd
+    {
+        uint32_t side;
+        uint16_t fillOrder;
+    };
+    const Ifd ifds[] = {{16, FILLORDER_MSB2LSB}, {64, FILLORDER_LSB2MSB}};
+    std::vector<std::vector<uint8_t>> images;
+    for (const Ifd &d : ifds)
+    {
+        std::vector<uint8_t> image((size_t)d.side * d.side);
+        for (size_t i = 0; i < image.size(); i++)
+        {
+            image[i] = (uint8_t)(i * 7 + d.side);
+        }
+        images.push_back(image);
+    }
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        for (size_t n = 0; n < 2; n++)
+        {
+            const uint32_t side = ifds[n].side;
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, side), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, side), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+            ASSERT_EQ(
+                TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_FILLORDER, ifds[n].fillOrder), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, side), 1);
+            std::vector<uint8_t> copy = images[n];
+            ASSERT_EQ(
+                TIFFWriteEncodedStrip(t, 0, copy.data(), (tmsize_t)copy.size()),
+                (tmsize_t)copy.size());
+            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+        }
+    }
+
+    for (const char *mode : {"r", "rm"})
+    {
+        SCOPED_TRACE(mode);
+        mem.enableMap(true);
+        TiffPtr tif = adopt(mem.open(mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        for (size_t n = 0; n < 2; n++)
+        {
+            SCOPED_TRACE(n);
+            ASSERT_EQ(TIFFSetDirectory(t, (tdir_t)n), 1);
+            std::vector<uint8_t> buf(images[n].size(), 0);
+            ASSERT_EQ(
+                TIFFReadEncodedStrip(t, 0, buf.data(), (tmsize_t)buf.size()),
+                (tmsize_t)buf.size());
+            EXPECT_EQ(buf, images[n]);
+        }
+    }
+    EXPECT_TRUE(cap.errors().empty())
+        << "unexpected error: " << cap.errors()[0];
+}
+
 /* A strip number at or past the end fails with a diagnostic. */
 TEST(StripIOReadEncoded, StripOutOfRangeFails)
 {

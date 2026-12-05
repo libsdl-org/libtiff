@@ -1298,7 +1298,12 @@ int TIFFFillStrip(TIFF *tif, uint32_t strip)
             if (bytecountm > tif->tif_rawdatasize)
             {
                 tif->tif_dir.td_curstrip = NOSTRIP;
-                if ((tif->tif_flags & TIFF_MYBUFFER) == 0)
+                /*
+                 * A view into the file mapping, left by a previous strip, is
+                 * released below and replaced by a library-owned buffer;
+                 * only a buffer supplied by the caller is too small.
+                 */
+                if ((tif->tif_flags & (TIFF_MYBUFFER | TIFF_BUFFERMMAP)) == 0)
                 {
                     TIFFErrorExtR(
                         tif, module,
@@ -1892,7 +1897,12 @@ int TIFFFillTile(TIFF *tif, uint32_t tile)
             if (bytecountm > tif->tif_rawdatasize)
             {
                 tif->tif_dir.td_curtile = NOTILE;
-                if ((tif->tif_flags & TIFF_MYBUFFER) == 0)
+                /*
+                 * A view into the file mapping, left by a previous tile, is
+                 * released below and replaced by a library-owned buffer;
+                 * only a buffer supplied by the caller is too small.
+                 */
+                if ((tif->tif_flags & (TIFF_MYBUFFER | TIFF_BUFFERMMAP)) == 0)
                 {
                     TIFFErrorExtR(tif, module,
                                   "Data buffer too small to hold tile %" PRIu32,

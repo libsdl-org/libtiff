@@ -87,6 +87,10 @@ Bug fixes:
   an uncompressed strip or tile is read short on a handle that is not
   memory-mapped, as is done for mapped handles (:issue:`990`)
 
+* TIFFFillStrip(), TIFFFillTile(): do not fail with "Data buffer too small" when
+  a strip or tile read from the file mapping is followed by a larger one that
+  must be copied, for example because of FillOrder=LSB2MSB (:issue:`984`)
+
 * TIFFReadRawTile1(): fix signed integer overflow in the mmap bounds check
 
 * tif_read, tif_write: harden the strip row calculation against overflow
