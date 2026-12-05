@@ -19,6 +19,7 @@
  * including a golden decode of the documented run/literal stream layout.
  */
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -245,9 +246,12 @@ TEST_F(Luv, DataFmtPseudoTagLifecycle)
     ASSERT_EQ(TIFFGetField(w, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
     EXPECT_EQ(fmt, kDataFmtUnknown);
 
-    /* An out-of-range format is rejected with a diagnostic. */
+    /* An out-of-range format is rejected with a diagnostic, and the
+     * stored format is left unchanged (#991). */
     EXPECT_EQ(TIFFSetField(w, TIFFTAG_SGILOGDATAFMT, 42), 0);
     EXPECT_TRUE(capture.errorsContain("Unknown data format"));
+    ASSERT_EQ(TIFFGetField(w, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
+    EXPECT_EQ(fmt, kDataFmtUnknown);
 
     /* Each format rewrites the sample layout the app sees. */
     uint16_t bps = 0, sampleFormat = 0;
@@ -274,6 +278,113 @@ TEST_F(Luv, DataFmtPseudoTagLifecycle)
     EXPECT_EQ(spp, 1);
     EXPECT_EQ(TIFFScanlineSize(w), static_cast<tmsize_t>(kWidth * 4));
     TIFFClose(w);
+}
+
+TEST_F(Luv, RejectedDataFmtKeepsPreviousFormatIssue991)
+{
+    /* #991: a rejected TIFFTAG_SGILOGDATAFMT value must not replace the
+     * stored format.  Previously the invalid value was stored before it
+     * was validated, so a later read failed (before decoder setup) or
+     * reported success without writing the caller's buffer (after RAW
+     * decoder setup). */
+    constexpr uint32_t kWidth = 4;
+    constexpr uint32_t kLength = 2;
+    std::vector<uint32_t> codes;
+    for (uint32_t i = 0; i < kWidth * kLength; i++)
+    {
+        codes.push_back(0x340256C2u + i);
+    }
+    MemoryTiff mem;
+    {
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setLuvFields(w, kWidth, kLength, kLength, COMPRESSION_SGILOG,
+                     SGILOGDATAFMT_RAW);
+        for (uint32_t y = 0; y < kLength; y++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(w, &codes[y * kWidth], y, 0), 1);
+        }
+        TIFFClose(w);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+
+    /* Rejected before the decoder is set up: the format stays unknown
+     * and the first read still guesses 16-bit and succeeds. */
+    {
+        ErrorCapture capture;
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        EXPECT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, 99), 0);
+        EXPECT_TRUE(capture.errorsContain("Unknown data format"));
+        int fmt = 42;
+        ASSERT_EQ(TIFFGetField(r, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
+        EXPECT_EQ(fmt, kDataFmtUnknown);
+        std::vector<int16_t> row(kWidth * 3, 0);
+        EXPECT_EQ(TIFFReadScanline(r, row.data(), 0, 0), 1);
+        EXPECT_EQ(row[0], 0x3402); /* L of the first code */
+        ASSERT_EQ(TIFFGetField(r, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
+        EXPECT_EQ(fmt, SGILOGDATAFMT_16BIT);
+        TIFFClose(r);
+    }
+
+    /* Rejected after RAW decoder setup: the format stays RAW and the
+     * next row is still written to the caller's buffer. */
+    {
+        ErrorCapture capture;
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        ASSERT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW), 1);
+        std::vector<uint32_t> row(kWidth, 0xAAAAAAAAu);
+        ASSERT_EQ(TIFFReadScanline(r, row.data(), 0, 0), 1);
+        EXPECT_EQ(row,
+                  std::vector<uint32_t>(codes.begin(), codes.begin() + kWidth));
+        EXPECT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, 99), 0);
+        int fmt = 42;
+        ASSERT_EQ(TIFFGetField(r, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
+        EXPECT_EQ(fmt, SGILOGDATAFMT_RAW);
+        std::fill(row.begin(), row.end(), 0xAAAAAAAAu);
+        ASSERT_EQ(TIFFReadScanline(r, row.data(), 1, 0), 1);
+        EXPECT_EQ(row,
+                  std::vector<uint32_t>(codes.begin() + kWidth, codes.end()));
+        TIFFClose(r);
+    }
+}
+
+TEST_F(Luv, RejectedEncodeMethodKeepsPreviousMethod)
+{
+    /* A rejected TIFFTAG_SGILOGENCODE value must not replace the stored
+     * method either.  Y below encodes to the 16-bit LogL value
+     * Le = 256 * (log2(Y) + 64) = 16384.99: NODITHER truncates every
+     * pixel to 16384, whereas dithering (adding a random value in
+     * [-0.5, 0.5] before truncating) would give 16385 for about half of
+     * them. */
+    constexpr uint32_t kWidth = 64;
+    const float y = static_cast<float>(std::exp2(0.99 / 256.));
+    std::vector<float> pixels;
+    for (uint32_t x = 0; x < kWidth; x++)
+    {
+        pixels.push_back(y);
+        pixels.push_back(y);
+        pixels.push_back(y);
+    }
+    MemoryTiff mem;
+    {
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG, SGILOGDATAFMT_FLOAT);
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_SGILOGENCODE, 99), 0);
+        EXPECT_TRUE(capture.errorsContain("Unknown encoding"));
+        ASSERT_EQ(TIFFWriteScanline(w, pixels.data(), 0, 0), 1);
+        TIFFClose(w);
+    }
+    const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
+    ASSERT_EQ(out.size(), pixels.size());
+    for (uint32_t x = 0; x < kWidth; x++)
+    {
+        EXPECT_EQ(out[x * 3], 16384) << x;
+    }
 }
 
 TEST_F(Luv, FloatXYZRoundTripWithinTolerance)

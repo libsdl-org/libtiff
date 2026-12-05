@@ -3018,14 +3018,15 @@ static void LogLuvCleanup(TIFF *tif)
  * metadata.
  * @ingroup libtiff_private_sgilog
  *
- * SGILOGDATAFMT consumes int and stores before validation; supported values
+ * SGILOGDATAFMT consumes int and validates it before storing; an unknown
+ * value is rejected and leaves the stored format unchanged. Supported values
  * change depth/sample format through nested TIFFSetField calls, with RAW
- * additionally setting SamplesPerPixel one. The first nested failure returns
- * zero, leaving earlier nested changes and the stored format in place.
- * Recalculates tile/scanline caches. SGILOGENCODE consumes int and stores
- * before rejecting values other than NODITHER/RANDITHER. Failed assignments
- * can retain changed values/metadata; other tags delegate. No ownership
- * transfer.
+ * additionally setting SamplesPerPixel one. The format is stored only after
+ * every nested call succeeds, so the first nested failure returns zero with
+ * the previous format still stored, although earlier nested metadata changes
+ * remain. Recalculates tile/scanline caches. SGILOGENCODE consumes int and
+ * stores it only if it is NODITHER or RANDITHER. Other tags delegate. No
+ * ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -3039,20 +3040,24 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
 {
     static const char module[] = "LogLuvVSetField";
     LogLuvState *sp = DecoderState(tif);
-    int bps, fmt, old_datafmt;
+    int bps, fmt, datafmt, old_datafmt, encode_meth;
 
     switch (tag)
     {
         case TIFFTAG_SGILOGDATAFMT:
             old_datafmt = sp->user_datafmt;
-            sp->user_datafmt = (int)va_arg(ap, int);
+            datafmt = (int)va_arg(ap, int);
             /*
              * Tweak the TIFF header so that the rest of libtiff knows what
              * size of data will be passed between app and library, and
              * assume that the app knows what it is doing and is not
              * confused by these header manipulations...
+             *
+             * The new format is stored only once it has been validated and
+             * every nested TIFFSetField() call has succeeded, so that a
+             * rejected call leaves the previous format in place.
              */
-            switch (sp->user_datafmt)
+            switch (datafmt)
             {
                 case SGILOGDATAFMT_FLOAT:
                     bps = 32;
@@ -3078,12 +3083,12 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                     TIFFErrorExtR(
                         tif, tif->tif_name,
                         "Unknown data format %d for LogLuv compression",
-                        sp->user_datafmt);
+                        datafmt);
                     return (0);
             }
             /* Undo the samples/pixel change made for SGILOGDATAFMT_RAW. */
             if (old_datafmt == SGILOGDATAFMT_RAW &&
-                sp->user_datafmt != SGILOGDATAFMT_RAW &&
+                datafmt != SGILOGDATAFMT_RAW &&
                 tif->tif_dir.td_photometric == PHOTOMETRIC_LOGLUV)
             {
                 if (!TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3))
@@ -3100,6 +3105,7 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
             {
                 return (0);
             }
+            sp->user_datafmt = datafmt;
             /*
              * Must recalculate sizes should bits/sample change.
              */
@@ -3130,15 +3136,16 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
             }
             return (1);
         case TIFFTAG_SGILOGENCODE:
-            sp->encode_meth = (int)va_arg(ap, int);
-            if (sp->encode_meth != SGILOGENCODE_NODITHER &&
-                sp->encode_meth != SGILOGENCODE_RANDITHER)
+            encode_meth = (int)va_arg(ap, int);
+            if (encode_meth != SGILOGENCODE_NODITHER &&
+                encode_meth != SGILOGENCODE_RANDITHER)
             {
                 TIFFErrorExtR(tif, module,
                               "Unknown encoding %d for LogLuv compression",
-                              sp->encode_meth);
+                              encode_meth);
                 return (0);
             }
+            sp->encode_meth = encode_meth;
             return (1);
         default:
             return (*sp->vsetparent)(tif, tag, ap);
