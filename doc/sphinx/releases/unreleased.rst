@@ -222,6 +222,9 @@ Bug fixes:
 
 * PixarLogEncode(): do not read past the input of a partial row
 
+* PixarLog: fix images written into files of the opposite byte order to the
+  host, which were silently corrupted (:issue:`1014`)
+
 * WebP: refuse PlanarConfig=Separate when encoding, and check the setup result in
   TWebPPreEncode()
 

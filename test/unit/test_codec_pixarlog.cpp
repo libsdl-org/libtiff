@@ -526,16 +526,13 @@ INSTANTIATE_TEST_SUITE_P(Formats, PixarLogFormat,
                          [](const ::testing::TestParamInfo<Format> &info)
                          { return std::string(info.param.name); });
 
-TEST_P(PixarLogFormat, EightBitRoundTripPinsCrossEndianEncode)
+TEST_P(PixarLogFormat, EightBitRoundTrip)
 {
-    /* Pins #1014: the decoder byte-swaps the inflated codewords when
-     * the file byte order differs from the host, but the encoder never
-     * swaps, so a PixarLog image written into an opposite-endian file
-     * holds host-order codewords.  Reading such a file back "succeeds"
-     * - full strip size returned, no error, no warning - but yields
-     * garbage pixels.  Same-endian files round-trip losslessly.  If
-     * the opposite-endian cases below start matching the input, #1014
-     * has been fixed: flip this pin. */
+    /* #1014: the code words are stored in file byte order, so an image
+     * written into a file of either byte order round-trips losslessly.
+     * Before the fix, the encoder stored host-order code words, which
+     * the decoder byte-swapped when the file byte order differed from
+     * the host's, silently corrupting the pixels. */
     constexpr uint32_t kWidth = 8;
     constexpr uint32_t kLength = 8;
     std::vector<uint8_t> pixels(kWidth * kLength);
@@ -553,22 +550,146 @@ TEST_P(PixarLogFormat, EightBitRoundTripPinsCrossEndianEncode)
     ErrorCapture capture;
     TIFF *r = mem.open("r", capture.options());
     ASSERT_NE(r, nullptr);
+    EXPECT_EQ(TIFFIsBigEndian(r) == 0, GetParam().fileLittleEndian);
     std::vector<uint8_t> out(pixels.size(), 0xAA);
     ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
                                    static_cast<tmsize_t>(out.size())),
               static_cast<tmsize_t>(out.size()));
-    const bool hostLittleEndian = std::endian::native == std::endian::little;
-    if (GetParam().fileLittleEndian == hostLittleEndian)
-    {
-        EXPECT_EQ(out, pixels);
-    }
-    else
-    {
-        EXPECT_NE(out, pixels); /* #1014: silently corrupted */
-    }
+    EXPECT_EQ(out, pixels);
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
     TIFFClose(r);
+}
+
+TEST_P(PixarLogFormat, SixteenBitRoundTripLeavesInputUnchanged)
+{
+    /* #1014: 16-bit samples are passed in host byte order whatever the
+     * file byte order.  The write path must not byte-swap the caller's
+     * buffer (in place) before encoding, as it does for uncompressed
+     * data, and the code words must be stored in file byte order.
+     * Scanline and strip writes take different routes to the encoder;
+     * cover both. */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 4;
+    constexpr uint16_t kSpp = 3;
+    const std::vector<uint16_t> pixels = ramp16(kWidth * kLength * kSpp);
+    const size_t rowSamples = static_cast<size_t>(kWidth) * kSpp;
+
+    for (const bool scanlines : {false, true})
+    {
+        SCOPED_TRACE(scanlines ? "scanlines" : "strip");
+        MemoryTiff mem;
+        TIFF *w = mem.open(GetParam().mode);
+        ASSERT_NE(w, nullptr);
+        setFields(w, kWidth, kLength, kSpp, 16, kLength);
+        std::vector<uint16_t> in(pixels);
+        if (scanlines)
+        {
+            for (uint32_t y = 0; y < kLength; y++)
+            {
+                ASSERT_EQ(TIFFWriteScanline(w, &in[y * rowSamples], y, 0), 1)
+                    << y;
+            }
+        }
+        else
+        {
+            ASSERT_EQ(
+                TIFFWriteEncodedStrip(w, 0, in.data(),
+                                      static_cast<tmsize_t>(in.size() * 2)),
+                static_cast<tmsize_t>(in.size() * 2));
+        }
+        EXPECT_EQ(in, pixels);
+        TIFFClose(w);
+
+        ErrorCapture capture;
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        ASSERT_EQ(
+            TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_16BIT), 1);
+        std::vector<uint16_t> out(pixels.size(), 0xAAAA);
+        ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                       static_cast<tmsize_t>(out.size() * 2)),
+                  static_cast<tmsize_t>(out.size() * 2));
+        expectNear16(out, pixels);
+        EXPECT_EQ(out.front(), 0);
+        EXPECT_EQ(out.back(), 65535);
+        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_TRUE(capture.warnings().empty());
+        TIFFClose(r);
+    }
+}
+
+TEST_P(PixarLogFormat, FloatRoundTripLeavesInputUnchanged)
+{
+    /* #1014: as above, for host-order float samples. */
+    constexpr uint32_t kWidth = 16;
+    constexpr uint32_t kLength = 2;
+    std::vector<float> pixels(kWidth * kLength);
+    for (size_t i = 0; i < pixels.size(); i++)
+    {
+        pixels[i] = 2.0f * static_cast<float>(i) /
+                    static_cast<float>(pixels.size() - 1);
+    }
+    pixels[1] = 1.0f;
+
+    MemoryTiff mem;
+    TIFF *w = mem.open(GetParam().mode);
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 1, 32, kLength);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_IEEEFP), 1);
+    std::vector<float> in(pixels);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, in.data(),
+                                    static_cast<tmsize_t>(in.size() * 4)),
+              static_cast<tmsize_t>(in.size() * 4));
+    EXPECT_EQ(in, pixels);
+    TIFFClose(w);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(TIFFSetField(r, TIFFTAG_PIXARLOGDATAFMT, PIXARLOGDATAFMT_FLOAT),
+              1);
+    std::vector<float> out(pixels.size(), -1.0f);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size() * 4)),
+              static_cast<tmsize_t>(out.size() * 4));
+    expectNearF(out, pixels);
+    EXPECT_EQ(out[0], 0.0f);
+    EXPECT_EQ(out[1], 1.0f);
+    EXPECT_TRUE(capture.errors().empty());
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, CodeWordsAreStoredInFileByteOrder)
+{
+    /* #1014: the same image written little- and big-endian has its
+     * code words in different byte orders, so the compressed strips
+     * differ (before the fix, both held host-order code words and were
+     * identical). */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 8;
+    std::vector<uint8_t> pixels(kWidth * kLength);
+    for (size_t i = 0; i < pixels.size(); i++)
+    {
+        pixels[i] = static_cast<uint8_t>(i * 13);
+    }
+
+    std::vector<uint8_t> raw[2];
+    const char *modes[2] = {"wl", "wb"};
+    for (int i = 0; i < 2; i++)
+    {
+        SCOPED_TRACE(modes[i]);
+        MemoryTiff mem;
+        writeGrey8(mem, pixels, kWidth, kLength, modes[i]);
+        TIFF *r = mem.open("r");
+        ASSERT_NE(r, nullptr);
+        raw[i].resize(static_cast<size_t>(TIFFRawStripSize(r, 0)));
+        ASSERT_EQ(TIFFReadRawStrip(r, 0, raw[i].data(),
+                                   static_cast<tmsize_t>(raw[i].size())),
+                  static_cast<tmsize_t>(raw[i].size()));
+        TIFFClose(r);
+    }
+    EXPECT_NE(raw[0], raw[1]);
 }
 
 namespace

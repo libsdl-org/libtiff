@@ -1582,7 +1582,8 @@ static int PixarLogDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
  * @brief Allocate PixarLog code staging and initialise zlib deflation.
  * @ingroup libtiff_private_pixarlog
  *
- * Requires fresh encoder state. Sets the stride, guesses user format and
+ * Requires fresh encoder state. Disables ordinary pre-encode swapping of
+ * the caller's host-order samples, sets the stride, guesses user format and
  * calls deflateInit at cached quality. Does not allocate code staging:
  * PixarLogEncode() sizes it from the data actually supplied, since
  * RowsPerStrip may be unset or (uint32_t)-1 and a tiled image is not sized
@@ -1600,6 +1601,11 @@ static int PixarLogSetupEncode(TIFF *tif)
     PixarLogState *sp = PixarLogEncoderState(tif);
 
     assert(sp != NULL);
+
+    /* The caller's samples are in host byte order. Make sure the write
+     * path does not byte swap them before encoding: PixarLogEncode()
+     * swaps the code words instead. */
+    tif->tif_postdecode = _TIFFNoPostDecode;
 
     /* for some reason, we can't do this in TIFFInitPixarLog */
 
@@ -2022,7 +2028,8 @@ static void horizontalDifference8(unsigned char *ip, tmsize_t n, int stride,
  * unknown format is rejected immediately; PIXARLOGDATAFMT_8BITABGR, 11BITLOG
  * and 12BITPICIO are diagnosed and rejected when the input holds at least one
  * sample, while shorter input with them skips conversion and calls deflate with
- * no new input. Writes owned tbuf, feeds bounded zlib input and flushes full
+ * no new input. Writes owned tbuf, swaps the code words to file byte order
+ * when needed, feeds bounded zlib input and flushes full
  * raw buffers. Caller input remains unchanged; float samples must be finite for
  * companding casts. Dependency/I/O failure can leave partial cache/file state;
  * no rollback or ownership transfer.
@@ -2123,6 +2130,13 @@ static int PixarLogEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
                               td->td_bitspersample);
                 return 0;
         }
+    }
+
+    /* The code words are stored in file byte order, as PixarLogDecode()
+     * expects. */
+    if (tif->tif_flags & TIFF_SWAB)
+    {
+        TIFFSwabArrayOfShort(sp->tbuf, n);
     }
 
     sp->stream.next_in = (unsigned char *)sp->tbuf;
