@@ -781,6 +781,14 @@ tmsize_t TIFFReadEncodedStrip(TIFF *tif, uint32_t strip, void *buf,
     {
         if (TIFFReadRawStrip1(tif, strip, buf, stripsize, module) != stripsize)
         {
+            /*
+             * Do not leave the caller's buffer partly written on a short
+             * read, as is done below when the strip cannot be loaded.
+             */
+            if (buf)
+            {
+                memset(buf, 0, (size_t)stripsize);
+            }
             return ((tmsize_t)(-1));
         }
 
@@ -1403,6 +1411,14 @@ tmsize_t TIFFReadEncodedTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
     {
         if (TIFFReadRawTile1(tif, tile, buf, tilesize, module) != tilesize)
         {
+            /*
+             * Do not leave the caller's buffer partly written on a short
+             * read, as is done below when the tile cannot be loaded.
+             */
+            if (buf)
+            {
+                memset(buf, 0, (size_t)tilesize);
+            }
             return ((tmsize_t)(-1));
         }
 

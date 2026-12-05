@@ -83,6 +83,10 @@ Bug fixes:
   write before replacing the raw data buffer, avoiding a use-after-free with LZW
   and a lost row on an update-mode handle (:issue:`988`)
 
+* TIFFReadEncodedStrip(), TIFFReadEncodedTile(): zero the caller's buffer when
+  an uncompressed strip or tile is read short on a handle that is not
+  memory-mapped, as is done for mapped handles (:issue:`990`)
+
 * TIFFReadRawTile1(): fix signed integer overflow in the mmap bounds check
 
 * tif_read, tif_write: harden the strip row calculation against overflow

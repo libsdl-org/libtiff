@@ -32,6 +32,7 @@
 
 #include <gtest/gtest.h>
 
+#include "raw_tiff.h"
 #include "tiff_image_compare.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
@@ -377,6 +378,56 @@ TEST(StripIOReadEncoded, OversizeReturnsStripSize)
                     buf.end(), [](uint8_t b) { return b == 0xEE; }));
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
+}
+
+/* Issue #990: an uncompressed strip that runs past the end of the file is
+ * read straight into the caller's buffer when the handle is not mapped.  The
+ * short read must not leave the buffer partly written: it is zeroed, as it
+ * is when the strip is loaded through the mapping (or the raw buffer) and
+ * that fails. */
+TEST(StripIOReadEncoded, ShortReadZeroesTheBuffer)
+{
+    constexpr uint32_t kWidth = 64;
+    constexpr uint32_t kLength = 8;
+    constexpr size_t kStripSize = kWidth * kLength;
+    /* Only 100 of the 512 bytes are present; the IFD follows them, and the
+     * file ends well before the strip would. */
+    const std::vector<uint8_t> partial(100, 0x5C);
+
+    tifftest::RawTiff raw(tifftest::RawTiff::ByteOrder::little,
+                          tifftest::RawTiff::Variant::classic);
+    const uint64_t offset = raw.addData(partial.data(), partial.size());
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {kWidth}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {kLength}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {(uint32_t)offset}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {kLength}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {(uint32_t)kStripSize}),
+    });
+    ASSERT_LT(raw.bytes().size(), offset + kStripSize);
+
+    for (const bool mapped : {false, true})
+    {
+        SCOPED_TRACE(mapped ? "mapped" : "not mapped");
+        MemoryTiff mem;
+        mem.data() = raw.bytes();
+        mem.enableMap(mapped);
+        ErrorCapture cap;
+        TiffPtr tif = adopt(mem.open(mapped ? "r" : "rm", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(mem.mapCalls() > 0, mapped);
+        std::vector<uint8_t> buf(kStripSize, 0xAA);
+        EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf.data(),
+                                       (tmsize_t)buf.size()),
+                  (tmsize_t)-1);
+        EXPECT_EQ(buf, std::vector<uint8_t>(kStripSize, 0))
+            << "the failed read left the buffer partly written";
+        EXPECT_FALSE(cap.errors().empty());
+    }
 }
 
 /* A strip number at or past the end fails with a diagnostic. */

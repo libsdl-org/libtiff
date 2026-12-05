@@ -935,8 +935,9 @@ void patchStripOffsetPastEof(MemoryTiff &mt, uint32_t strip)
  *
  * TIFFReadRGBAImage reads the good first strip and then fails on the
  * second: with stop_on_error 1 it returns 0; with stop_on_error 0 it
- * returns 1, and the rows of the unreadable strip hold the previous
- * strip's pixels again (its buffer is reused unchanged), not black.
+ * returns 1, and the rows of the unreadable strip are black: the failed
+ * read zeroes the strip buffer (issue #990), rather than leaving the
+ * previous strip's pixels in it.
  *
  * TIFFReadRGBAStripExt of the unreadable strip returns 0 whatever
  * stop_on_error is: the strip is its first read, and it fails before the
@@ -964,8 +965,9 @@ TEST(ReadRGBAImage, UnreadableStripStopOnError)
         {
             for (uint32_t x = 0; x < w; x++)
             {
-                EXPECT_TRUE(isPixel(raster[(h - 1 - row) * w + x],
-                                    expected(3, row % 3, x)))
+                EXPECT_TRUE(
+                    isPixel(raster[(h - 1 - row) * w + x],
+                            row < 3 ? expected(3, row, x) : Rgba{0, 0, 0, 255}))
                     << "image row " << row << " x " << x;
             }
         }
