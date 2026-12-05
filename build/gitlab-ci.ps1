@@ -375,8 +375,15 @@ function Invoke-TestProjectBuild {
             "-B", "."
         )
         $testCodecsArgs += $prefixArgs
-        if (Test-Path (Join-Path $VcpkgPrefix "bin")) {
-            $env:PATH = (Join-Path $VcpkgPrefix "bin") + ";" + $env:PATH
+        # A Debug libtiff links with vcpkg's debug libraries, whose DLLs
+        # (for example libzd.dll) are installed in debug\bin, not bin.
+        if ($BuildType -eq "Debug") {
+            $VcpkgBinDir = Join-Path $VcpkgPrefix "debug\bin"
+        } else {
+            $VcpkgBinDir = Join-Path $VcpkgPrefix "bin"
+        }
+        if (Test-Path $VcpkgBinDir) {
+            $env:PATH = $VcpkgBinDir + ";" + $env:PATH
         }
 
         Write-Host "Running: cmake $($testCodecsArgs -join ' ')"
