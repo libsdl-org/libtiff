@@ -7780,6 +7780,10 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
 
     assert(infoarray != NULL);
     dircount = TIFFFetchDirectory(tif, diroff, &dir, NULL);
+    /* To be able to return from SubIFD or custom-IFD to main-IFD.  Set it
+     * whether or not the read succeeds, since TIFFFetchDirectory() has
+     * already moved tif_diroff to the custom IFD (cf. #618 for SubIFDs). */
+    tif->tif_setdirectory_force_absolute = TRUE;
     if (!dircount)
     {
         TIFFErrorExtR(tif, module,
@@ -8043,8 +8047,6 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
     /* Evaluate final IFD data size. */
     CalcFinalIFDdatasizeReading(tif, dircount);
 
-    /* To be able to return from SubIFD or custom-IFD to main-IFD */
-    tif->tif_setdirectory_force_absolute = TRUE;
     if (dir)
     {
         _TIFFfreeExt(tif, dir);

@@ -705,6 +705,39 @@ TEST_P(BadOffset, FailureAfterACustomDirectoryKeepsIt)
     EXPECT_EQ(cap.errors().size(), 2u) << joined(cap.errors());
 }
 
+TEST_P(BadOffset, SetDirectoryAfterAFailedReadUsesAbsoluteOffsets)
+{
+    /* Issue #980: the failed read moved tif_diroff to the bad custom-IFD
+     * offset, and TIFFSetDirectory() then stepped from there to reach a
+     * main IFD that is not in the IFD offset cache yet. */
+    MemoryTiff two;
+    {
+        ErrorCapture wcap;
+        auto w = adopt(two.open("w", wcap.options()));
+        ASSERT_NE(w, nullptr);
+        for (int i = 0; i < 2; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writeMainImage(w.get()));
+            ASSERT_EQ(TIFFWriteDirectory(w.get()), 1);
+        }
+    }
+    ErrorCapture cap;
+    auto tif = adopt(two.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    const uint64_t bad = two.data().size() + 1000;
+    EXPECT_EQ(readCustom(tif.get(), GetParam(), bad), 0);
+    EXPECT_EQ(cap.errors().size(), 2u) << joined(cap.errors());
+    const Mark m = mark(cap);
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 1), 1) << joined(cap.errors());
+    EXPECT_EQ(TIFFCurrentDirectory(tif.get()), 1u);
+    ASSERT_NO_FATAL_FAILURE(expectMain(tif.get()));
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1) << joined(cap.errors());
+    EXPECT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    ASSERT_NO_FATAL_FAILURE(expectMain(tif.get()));
+    EXPECT_TRUE(errorsSince(cap, m).empty()) << joined(errorsSince(cap, m));
+    EXPECT_EQ(warningsSince(cap, m), 0u);
+}
+
 INSTANTIATE_TEST_SUITE_P(CustomDirectory, BadOffset,
                          ::testing::Values(Kind::Exif, Kind::Gps),
                          [](const ::testing::TestParamInfo<Kind> &info)
