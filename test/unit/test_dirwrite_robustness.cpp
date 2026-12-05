@@ -2182,4 +2182,245 @@ TEST(RelocateCorruptByteCount, SizeSumWrapsAroundAndBack)
                                   "Maximum TIFF file size exceeded");
 }
 
+/* #979: TIFFCheckpointDirectory() while a strip or tile is partly written.
+ * The rest of the strip must not be appended after the checkpointed
+ * directory, which would leave the directory inside the strip. */
+
+constexpr uint32_t kCkptWidth = 64;
+/* Enough incompressible rows for zlib to emit output mid-strip. */
+constexpr uint32_t kCkptRows = 1024;
+
+/* Row y of the test image: incompressible bytes, so that a codec flushes
+ * output for every row. */
+std::vector<uint8_t> ckptRow(uint32_t y)
+{
+    std::vector<uint8_t> row(kCkptWidth);
+    uint32_t state = 0x9E3779B9u * (y + 1);
+    for (auto &b : row)
+    {
+        state = state * 1664525u + 1013904223u;
+        b = (uint8_t)(state >> 24);
+    }
+    return row;
+}
+
+/* Whether [offset, offset + count) of the current directory's strile
+ * overlaps the directory itself. */
+bool strileOverlapsDirectory(TIFF *tif, uint32_t strile)
+{
+    const uint64_t dir = TIFFCurrentDirOffset(tif);
+    const uint64_t off = TIFFGetStrileOffset(tif, strile);
+    const uint64_t count = TIFFGetStrileByteCount(tif, strile);
+    return dir >= off && dir < off + count;
+}
+
+struct CkptCase
+{
+    const char *name;
+    const char *mode;
+    uint16_t compression;
+};
+
+void PrintTo(const CkptCase &c, std::ostream *os) { *os << c.name; }
+
+class CheckpointMidStrip : public ::testing::TestWithParam<CkptCase>
+{
+};
+
+TEST_P(CheckpointMidStrip, EveryRowSurvives)
+{
+    const CkptCase &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+    {
+        GTEST_SKIP() << "codec not configured";
+    }
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open(c.mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kCkptWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kCkptRows), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, uint16_t{1}), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC,
+                               uint16_t{PHOTOMETRIC_MINISBLACK}),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kCkptRows), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
+        /* A small raw buffer, so that encoded rows reach the file before
+         * the strip is complete. */
+        ASSERT_EQ(TIFFWriteBufferSetup(t, nullptr, 4 * kCkptWidth), 1);
+        int checkpoints = 0;
+        uint64_t lastCount = 0;
+        for (uint32_t y = 0; y < kCkptRows; y++)
+        {
+            std::vector<uint8_t> row = ckptRow(y);
+            ASSERT_EQ(TIFFWriteScanline(t, row.data(), y, 0), 1) << y;
+            /* Checkpoint each time more of the strip has reached the
+             * file, a few times. */
+            const uint64_t count = TIFFGetStrileByteCount(t, 0);
+            if (checkpoints < 3 && count > lastCount && y + 1 < kCkptRows)
+            {
+                ASSERT_EQ(TIFFCheckpointDirectory(t), 1)
+                    << joined(cap.errors());
+                checkpoints++;
+                lastCount = count;
+            }
+        }
+        ASSERT_EQ(checkpoints, 3) << "the strip was not flushed mid-strip";
+        ASSERT_EQ(TIFFWriteDirectory(t), 1) << joined(cap.errors());
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_FALSE(strileOverlapsDirectory(tif.get(), 0));
+    std::vector<uint8_t> row(kCkptWidth);
+    for (uint32_t y = 0; y < kCkptRows; y++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), row.data(), y, 0), 1) << y;
+        EXPECT_EQ(row, ckptRow(y)) << "row " << y;
+    }
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Codecs, CheckpointMidStrip,
+    ::testing::Values(CkptCase{"None", "w", COMPRESSION_NONE},
+                      CkptCase{"NoneBigTiff", "w8", COMPRESSION_NONE},
+                      CkptCase{"NoneBigEndian", "wb", COMPRESSION_NONE},
+                      CkptCase{"PackBits", "w", COMPRESSION_PACKBITS},
+                      CkptCase{"Lzw", "w", COMPRESSION_LZW},
+                      CkptCase{"Deflate", "w", COMPRESSION_ADOBE_DEFLATE},
+                      CkptCase{"DeflateBigTiff", "w8",
+                               COMPRESSION_ADOBE_DEFLATE}),
+    [](const ::testing::TestParamInfo<CkptCase> &info)
+    { return std::string(info.param.name); });
+
+TEST(CheckpointMidStrip, RawTileContinuedAfterCheckpoint)
+{
+    constexpr uint32_t kTile = 16;
+    std::vector<uint8_t> data(kTile * kTile);
+    for (size_t i = 0; i < data.size(); i++)
+    {
+        data[i] = (uint8_t)(i * 7 + 3);
+    }
+    const size_t half = data.size() / 2;
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kTile), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kTile), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, uint16_t{8}), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, uint16_t{1}), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC,
+                               uint16_t{PHOTOMETRIC_MINISBLACK}),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, kTile), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, kTile), 1);
+        ASSERT_EQ(TIFFWriteRawTile(t, 0, data.data(), (tmsize_t)half),
+                  (tmsize_t)half);
+        ASSERT_EQ(TIFFCheckpointDirectory(t), 1) << joined(cap.errors());
+        ASSERT_EQ(TIFFWriteRawTile(t, 0, data.data() + half,
+                                   (tmsize_t)(data.size() - half)),
+                  (tmsize_t)(data.size() - half));
+        ASSERT_EQ(TIFFWriteDirectory(t), 1) << joined(cap.errors());
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_FALSE(strileOverlapsDirectory(tif.get(), 0));
+    ASSERT_EQ(TIFFGetStrileByteCount(tif.get(), 0), (uint64_t)data.size());
+    std::vector<uint8_t> got(data.size());
+    ASSERT_EQ(
+        TIFFReadEncodedTile(tif.get(), 0, got.data(), (tmsize_t)got.size()),
+        (tmsize_t)got.size());
+    EXPECT_EQ(got, data);
+}
+
+TEST(CheckpointMidStrip, InPlaceRewriteContinuedAfterCheckpoint)
+{
+    /* "r+": the first part of a strip is rewritten in its old space, then
+     * a checkpoint, then the rest.  The strip must be moved and stay
+     * contiguous. */
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ASSERT_NO_FATAL_FAILURE(writeTwoRowImage(mem, cap, "w"));
+    uint8_t part0[kWidth];
+    uint8_t part1[kWidth];
+    memset(part0, 0x61, sizeof(part0));
+    memset(part1, 0x62, sizeof(part1));
+    {
+        TiffPtr tif = adopt(mem.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFWriteRawStrip(t, 0, part0, kWidth), (tmsize_t)kWidth);
+        ASSERT_EQ(TIFFCheckpointDirectory(t), 1) << joined(cap.errors());
+        ASSERT_EQ(TIFFWriteRawStrip(t, 0, part1, kWidth), (tmsize_t)kWidth);
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_FALSE(strileOverlapsDirectory(tif.get(), 0));
+    std::vector<uint8_t> got(kWidth * 2);
+    ASSERT_EQ(
+        TIFFReadEncodedStrip(tif.get(), 0, got.data(), (tmsize_t)got.size()),
+        (tmsize_t)got.size());
+    EXPECT_TRUE(std::all_of(got.begin(), got.begin() + kWidth,
+                            [](uint8_t b) { return b == 0x61; }));
+    EXPECT_TRUE(std::all_of(got.begin() + kWidth, got.end(),
+                            [](uint8_t b) { return b == 0x62; }));
+}
+
+TEST(CheckpointMidStrip, StripContinuesAfterAFailedCheckpointSeek)
+{
+    /* #1001 with #979: when the checkpoint's seek to the end of the file
+     * fails, the write position is unknown.  The strip in progress is
+     * moved to the end of the file on the next append. */
+    const int calls = checkpointSeekToEndCalls("w");
+    ASSERT_GE(calls, 1);
+
+    static SeekFailFile file;
+    file = SeekFailFile{};
+    ErrorCapture cap;
+    {
+        TiffPtr tif = openSeekFailFile(file, "ckpt-mid", "w", cap.options());
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setImage(t, "ckpt-mid", 4, 4));
+        ASSERT_EQ(TIFFWriteBufferSetup(t, nullptr, kWidth), 1);
+        uint8_t row[kWidth];
+        for (uint32_t y = 0; y < 4; y++)
+        {
+            memset(row, 0x70 + (int)y, sizeof(row));
+            ASSERT_EQ(TIFFWriteScanline(t, row, y, 0), 1);
+            if (y == 1)
+            {
+                ASSERT_GT(TIFFGetStrileByteCount(t, 0), 0u);
+                file.failNextSeekToEnd = calls;
+                EXPECT_EQ(TIFFCheckpointDirectory(t), 0);
+                EXPECT_TRUE(file.observedSeekFailure);
+            }
+        }
+    }
+
+    file.offset = 0;
+    file.failNextSeekToEnd = 0;
+    TiffPtr tif = openSeekFailFile(file, "ckpt-mid", "r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    EXPECT_FALSE(strileOverlapsDirectory(tif.get(), 0));
+    uint8_t row[kWidth];
+    for (uint32_t y = 0; y < 4; y++)
+    {
+        ASSERT_EQ(TIFFReadScanline(tif.get(), row, y, 0), 1) << y;
+        EXPECT_TRUE(std::all_of(row, row + kWidth,
+                                [y](uint8_t b) { return b == 0x70 + y; }))
+            << "row " << y;
+    }
+}
+
 } // namespace
