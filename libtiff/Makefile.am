@@ -125,7 +125,7 @@ endif
 if TIFF_UNITTESTS
 noinst_LTLIBRARIES = libtiff_unit.la
 libtiff_unit_la_SOURCES = $(libtiff_la_SOURCES)
-libtiff_unit_la_CPPFLAGS = -DTIFF_DO_NOT_USE_NON_EXT_ALLOC_FUNCTIONS
+libtiff_unit_la_CPPFLAGS = $(AM_CPPFLAGS) -DTIFF_DO_NOT_USE_NON_EXT_ALLOC_FUNCTIONS
 endif
 
 libtiff_la_LDFLAGS = \
