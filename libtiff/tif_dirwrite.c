@@ -1555,6 +1555,16 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
             tif->tif_dir.td_dirdatasize_write += 8 + ndir * 20 + 8;
         }
 
+        /* An IFD must have at least one entry.  Without this check the
+         * zero-size allocation below would fail and be reported as being
+         * out of memory. */
+        if (ndir == 0)
+        {
+            TIFFErrorExtR(tif, module,
+                          "Cannot write a directory with no entries");
+            goto bad;
+        }
+
         /* Setup a new directory within first pass. */
         dir = (TIFFDirEntry *)_TIFFCheckMalloc(tif, ndir, sizeof(TIFFDirEntry),
                                                module);

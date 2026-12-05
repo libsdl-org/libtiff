@@ -1884,4 +1884,31 @@ TEST(RewriteFieldAbsent, TagNumberInDataAfterTheDirectoryIsNotMatched)
     EXPECT_EQ(mem.data(), f) << "bytes after the directory were patched";
 }
 
+/* #1003: a custom directory with no fields cannot be written, and the
+ * error must say why instead of reporting an allocation failure. */
+TEST(CustomDirectoryEmpty, IsRejectedWithAClearError)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NO_FATAL_FAILURE(setImage(t, "main", 1, 1));
+    ASSERT_NO_FATAL_FAILURE(writeFill(t, 0, 0x11, 1));
+    ASSERT_EQ(TIFFWriteDirectory(t), 1);
+
+    ASSERT_EQ(TIFFCreateEXIFDirectory(t), 0);
+    uint64_t diroff = 0;
+    EXPECT_EQ(TIFFWriteCustomDirectory(t, &diroff), 0);
+    EXPECT_EQ(diroff, 0u);
+    EXPECT_TRUE(anyDiag(cap.errors(), "TIFFWriteDirectorySec", "no entries"))
+        << joined(cap.errors());
+    EXPECT_FALSE(anyDiag(cap.errors(), "TIFFWriteDirectorySec", "memory"))
+        << joined(cap.errors());
+
+    /* Back to the main directory, so that TIFFClose() does not try to
+     * write the EXIF directory as a main IFD. */
+    ASSERT_EQ(TIFFSetDirectory(t, 0), 1);
+}
+
 } // namespace
