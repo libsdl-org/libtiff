@@ -722,13 +722,15 @@ TEST(TiffinfoOptions, MemoryLimitBlocksOversizeStripRead)
         << blocked.errors;
     EXPECT_TRUE(hasLine(blocked.output, "  Image Width: 2048 Image Length: "
                                         "1024"));
-    /*
-     * Surprise: refusing the strip read because of the -M limit is
-     * reported on stderr by tiffinfo itself (not through the library's
-     * error handler), so the exit status stays 0 even though the
-     * requested data read was never performed.
-     */
-    EXPECT_EQ(blocked.exitCode, 0) << "see Surprise comment";
+    /* Regression test for #1035: the refused read used to exit 0. */
+    EXPECT_EQ(blocked.exitCode, 1);
+
+    /* The raw data read path refuses the same strip. */
+    const ToolResult blockedRaw =
+        runTiffinfo({"-M", "1", "-r", "-D", file.path()});
+    EXPECT_NE(blockedRaw.errors.find("over memory limit"), std::string::npos)
+        << blockedRaw.errors;
+    EXPECT_EQ(blockedRaw.exitCode, 1);
 
     const ToolResult allowed = runTiffinfo({"-M", "4", "-D", file.path()});
     EXPECT_EQ(allowed.exitCode, 0);

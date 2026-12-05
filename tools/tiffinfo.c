@@ -71,6 +71,16 @@ static void PrivateErrorHandler(const char *module, const char *fmt, va_list ap)
     status = EXIT_FAILURE;
 }
 
+/* Report a buffer allocation refused because of the -M limit. */
+static void MemoryLimitExceeded(tmsize_t size)
+{
+    fprintf(stderr,
+            "Memory allocation attempt %" TIFF_SSIZE_FORMAT
+            " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
+            size, maxMalloc);
+    status = EXIT_FAILURE;
+}
+
 int main(int argc, char *argv[])
 {
     int dirnum = -1, multiplefiles, c;
@@ -337,6 +347,7 @@ int main(int argc, char *argv[])
                                 fprintf(stderr,
                                         "Error: Could not allocate memory for "
                                         "SubIFDs list. SubIFDs not parsed.\n");
+                                status = EXIT_FAILURE;
                             }
                         }
                     }
@@ -408,10 +419,7 @@ static void TIFFReadContigStripData(TIFF *tif)
 
     if (maxMalloc != 0 && stripsize > maxMalloc)
     {
-        fprintf(stderr,
-                "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                stripsize, maxMalloc);
+        MemoryLimitExceeded(stripsize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(stripsize);
@@ -450,6 +458,7 @@ static void TIFFReadContigStripData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 stripsize);
+        status = EXIT_FAILURE;
     }
 }
 
@@ -461,10 +470,7 @@ static void TIFFReadSeparateStripData(TIFF *tif)
 
     if (maxMalloc != 0 && stripsize > maxMalloc)
     {
-        fprintf(stderr,
-                "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                stripsize, maxMalloc);
+        MemoryLimitExceeded(stripsize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(stripsize);
@@ -509,6 +515,7 @@ static void TIFFReadSeparateStripData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 stripsize);
+        status = EXIT_FAILURE;
     }
 }
 
@@ -545,10 +552,7 @@ static void TIFFReadContigTileData(TIFF *tif)
 
     if (maxMalloc != 0 && tilesize > maxMalloc)
     {
-        fprintf(stderr,
-                "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                tilesize, maxMalloc);
+        MemoryLimitExceeded(tilesize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(tilesize);
@@ -564,6 +568,7 @@ static void TIFFReadContigTileData(TIFF *tif)
         if (rowsize == 0 || th > (size_t)(tilesize / rowsize))
         {
             fprintf(stderr, "Cannot display data: th * rowsize > tilesize\n");
+            status = EXIT_FAILURE;
             _TIFFfree(buf);
             return;
         }
@@ -590,6 +595,7 @@ static void TIFFReadContigTileData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 tilesize);
+        status = EXIT_FAILURE;
     }
 }
 
@@ -601,10 +607,7 @@ static void TIFFReadSeparateTileData(TIFF *tif)
 
     if (maxMalloc != 0 && tilesize > maxMalloc)
     {
-        fprintf(stderr,
-                "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                tilesize, maxMalloc);
+        MemoryLimitExceeded(tilesize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(tilesize);
@@ -622,6 +625,7 @@ static void TIFFReadSeparateTileData(TIFF *tif)
         if (rowsize == 0 || th > (size_t)(tilesize / rowsize))
         {
             fprintf(stderr, "Cannot display data: th * rowsize > tilesize\n");
+            status = EXIT_FAILURE;
             _TIFFfree(buf);
             return;
         }
@@ -651,6 +655,7 @@ static void TIFFReadSeparateTileData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 tilesize);
+        status = EXIT_FAILURE;
     }
 }
 
@@ -739,10 +744,7 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
                 tdata_t newbuf;
                 if (maxMalloc != 0 && bytecount > maxMalloc)
                 {
-                    fprintf(stderr,
-                            "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                            " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                            bytecount, maxMalloc);
+                    MemoryLimitExceeded(bytecount);
                     break;
                 }
                 newbuf = _TIFFrealloc(buf, bytecount);
@@ -752,6 +754,7 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
                             "Cannot allocate buffer to read strip %" PRIu32
                             "\n",
                             s);
+                    status = EXIT_FAILURE;
                     break;
                 }
                 bufsize = bytecount;
@@ -760,6 +763,7 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
             if (TIFFReadRawStrip(tif, s, buf, bytecount) < 0)
             {
                 fprintf(stderr, "Error reading strip %" PRIu32 "\n", s);
+                status = EXIT_FAILURE;
                 if (stoponerr)
                 {
                     break;
@@ -831,10 +835,7 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
                 tdata_t newbuf;
                 if (maxMalloc != 0 && bytecount > maxMalloc)
                 {
-                    fprintf(stderr,
-                            "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                            " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                            bytecount, maxMalloc);
+                    MemoryLimitExceeded(bytecount);
                     break;
                 }
                 newbuf = _TIFFrealloc(buf, bytecount);
@@ -843,6 +844,7 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
                     fprintf(stderr,
                             "Cannot allocate buffer to read tile %" PRIu32 "\n",
                             t);
+                    status = EXIT_FAILURE;
                     break;
                 }
                 bufsize = bytecount;
@@ -851,6 +853,7 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
             if (TIFFReadRawTile(tif, t, buf, bytecount) < 0)
             {
                 fprintf(stderr, "Error reading tile %" PRIu32 "\n", t);
+                status = EXIT_FAILURE;
                 if (stoponerr)
                 {
                     break;
