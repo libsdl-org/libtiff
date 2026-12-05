@@ -272,7 +272,7 @@ int main(int argc, char *argv[])
                         *pp++ = (unsigned char)gmap[ibuf[x]];
                         *pp++ = (unsigned char)bmap[ibuf[x]];
                     }
-                    if (!TIFFWriteScanline(out, obuf, row, 0))
+                    if (TIFFWriteScanline(out, obuf, row, 0) < 0)
                     {
                         goto done;
                     }
@@ -289,7 +289,7 @@ int main(int argc, char *argv[])
                     {
                         *pp++ = (unsigned char)rmap[ibuf[x]];
                     }
-                    if (!TIFFWriteScanline(out, obuf, row, 0))
+                    if (TIFFWriteScanline(out, obuf, row, 0) < 0)
                     {
                         goto done;
                     }
@@ -297,7 +297,7 @@ int main(int argc, char *argv[])
                     {
                         *pp++ = (unsigned char)gmap[ibuf[x]];
                     }
-                    if (!TIFFWriteScanline(out, obuf, row, 0))
+                    if (TIFFWriteScanline(out, obuf, row, 0) < 0)
                     {
                         goto done;
                     }
@@ -305,7 +305,7 @@ int main(int argc, char *argv[])
                     {
                         *pp++ = (unsigned char)bmap[ibuf[x]];
                     }
-                    if (!TIFFWriteScanline(out, obuf, row, 0))
+                    if (TIFFWriteScanline(out, obuf, row, 0) < 0)
                     {
                         goto done;
                     }

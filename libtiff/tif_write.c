@@ -289,7 +289,8 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
 
     /* we are now poised at the beginning of the next row */
     tif->tif_dir.td_row = row + 1;
-    return (status);
+    /* Report every encoder failure as -1, like the earlier checks. */
+    return (status > 0 ? 1 : -1);
 }
 /**
  * @brief Reserve raw output capacity for a possible strile rewrite.

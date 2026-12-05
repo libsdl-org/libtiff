@@ -113,8 +113,8 @@ TEST_F(Thunder, EncodingIsNotImplemented)
      * falls through to the library's _TIFFNoRowEncode stub.  That stub
      * reports through tif->tif_name rather than a function name, so
      * the diagnostic module is the file name.  TIFFWriteScanline
-     * forwards the stub's -1 (not 0; scanline error returns are
-     * inconsistent across the library, see issue #1004). */
+     * reports the stub's failure as -1, as it does every error
+     * (issue #1004). */
     MemoryTiff mem;
     ErrorCapture capture;
     TIFF *tif = mem.open("w", capture.options());

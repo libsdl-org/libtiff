@@ -3402,8 +3402,9 @@ extern int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row,
  * ImageLength extends it to row+1.
  * @param[in] sample Separate sample plane; ordinary contiguous access uses
  * zero.
- * @return Encoder callback status (normally one/zero), or minus one for
- * setup, seek, or postdecode-length rejection; zero is also failure.
+ * @return One on success; minus one on any failure, including setup, seek,
+ * or postdecode-length rejection and an encoder or flush failure. Never
+ * zero.
  */
 extern int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row,
                              uint16_t sample);

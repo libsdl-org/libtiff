@@ -112,8 +112,8 @@ TEST_F(NeXT, EncodeAttemptFailsAsNotImplemented)
     /* The codec is decode-only (TIFFInitNeXT installs no encode
      * procedures), but selecting it on a write handle succeeds; the
      * failure comes from the first encode call.  TIFFWriteScanline
-     * returns -1, the value of the _TIFFNoRowEncode stub, rather than
-     * the documented error value 0 (cf. issue #1004). */
+     * reports the _TIFFNoRowEncode stub's failure as -1, as it does
+     * every error (issue #1004). */
     MemoryTiff mem;
     ErrorCapture capture;
     TIFF *w = mem.open("w", capture.options());

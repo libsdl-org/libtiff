@@ -52,8 +52,11 @@ determine if the file is organized as tiles or strips.
 Return values
 -------------
 
-:c:func:`TIFFWriteScanline` returns -1 if it immediately detects an
-error and 1 for a successful write.
+:c:func:`TIFFWriteScanline` returns 1 for a successful write and -1 on
+any error, including a failure of the codec to encode the row or to write
+buffered data to the file.  It does not return 0.  libtiff 4.7.2 and
+earlier could return 0 when the codec failed, so code that must also work
+with those versions should treat any value other than 1 as an error.
 
 Diagnostics
 -----------
