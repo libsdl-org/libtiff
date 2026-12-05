@@ -142,77 +142,114 @@ endif ()
 
 # NOTE: tiff_unit copies the LINK_LIBRARIES of tiff after this block; link
 # dependencies added to tiff below it will not reach tiff_unit.
-set(tiff_libs_private_list "") # cmake list
-set(tiff_requires_private "") # cmake string
-# Packages that the installed tiff-config.cmake must find again so that a
-# static TIFF::tiff can resolve the imported targets in its link interface.
-# Packages with a find module in cmake/ install that module alongside it.
+
+# Dependency metadata for the installed package: tiff-config.cmake and
+# libtiff-4.pc are both generated from these lists, which
+# tiff_link_dependency() fills in, so each dependency is described once.
+#
+#   tiff_cmake_dependencies: packages that a static tiff-config.cmake must
+#     find again (with find_dependency()) to recreate the imported targets
+#     in the link interface of TIFF::tiff.  Packages with a find module in
+#     cmake/ install that module alongside it.
+#   tiff_requires_private: pkg-config modules for Requires.private.
+#   tiff_libs_private_list: libraries with no pkg-config module, for
+#     Libs.private.
 set(tiff_cmake_dependencies "") # cmake list
+set(tiff_requires_private "") # cmake string
+set(tiff_libs_private_list "") # cmake list
+
+# tiff_link_dependency(LINK <item>...
+#                      [CMAKE <package> [<find_dependency() argument>...]]
+#                      [PKGCONFIG <module> | LIBRARIES <library>...])
+#
+# Link <item>s privately into tiff, and record the dependency for the
+# installed package metadata.  CMAKE names the package that defines the
+# imported target (omit it when <item> is a plain library file).  PKGCONFIG
+# names the dependency's pkg-config module; a dependency without one gives
+# its LIBRARIES, which become -l flags in Libs.private.
+function(tiff_link_dependency)
+  cmake_parse_arguments(PARSE_ARGV 0 dep "" "PKGCONFIG" "LINK;CMAKE;LIBRARIES")
+  if(NOT dep_LINK OR dep_UNPARSED_ARGUMENTS
+     OR (dep_PKGCONFIG AND dep_LIBRARIES)
+     OR NOT (dep_PKGCONFIG OR dep_LIBRARIES))
+    message(FATAL_ERROR "tiff_link_dependency: invalid arguments: ${ARGV}")
+  endif()
+  target_link_libraries(tiff PRIVATE ${dep_LINK})
+  if(dep_CMAKE)
+    # "|" separates the package name from extra find_dependency()
+    # arguments, as tiff-config.cmake expects.
+    list(JOIN dep_CMAKE "|" _entry)
+    list(APPEND tiff_cmake_dependencies "${_entry}")
+    set(tiff_cmake_dependencies "${tiff_cmake_dependencies}" PARENT_SCOPE)
+  endif()
+  if(dep_PKGCONFIG)
+    string(APPEND tiff_requires_private " ${dep_PKGCONFIG}")
+    set(tiff_requires_private "${tiff_requires_private}" PARENT_SCOPE)
+  else()
+    list(APPEND tiff_libs_private_list ${dep_LIBRARIES})
+    set(tiff_libs_private_list "${tiff_libs_private_list}" PARENT_SCOPE)
+  endif()
+endfunction()
 
 if(ZIP_SUPPORT)
-  target_link_libraries(tiff PRIVATE ZLIB::ZLIB)
-  list(APPEND tiff_cmake_dependencies ZLIB)
-  string(APPEND tiff_requires_private " zlib")
+  tiff_link_dependency(LINK ZLIB::ZLIB CMAKE ZLIB PKGCONFIG zlib)
 endif()
 if(ZIP_SUPPORT AND LIBDEFLATE_SUPPORT)
-  target_link_libraries(tiff PRIVATE Deflate::Deflate)
-  list(APPEND tiff_cmake_dependencies Deflate)
+  # libdeflate installs a pkg-config module from version 1.9.
   if(Deflate_VERSION_STRING VERSION_GREATER_EQUAL "1.9")
-    string(APPEND tiff_requires_private " libdeflate")
+    tiff_link_dependency(LINK Deflate::Deflate CMAKE Deflate
+                         PKGCONFIG libdeflate)
   else()
-    list(APPEND tiff_libs_private_list "${Deflate_LIBRARY}")
+    tiff_link_dependency(LINK Deflate::Deflate CMAKE Deflate
+                         LIBRARIES "${Deflate_LIBRARY}")
   endif()
 endif()
 if(JPEG_SUPPORT)
-  target_link_libraries(tiff PRIVATE JPEG::JPEG)
   # JPEGCodec.cmake prefers libjpeg-turbo's own package config and makes
   # JPEG::JPEG an ALIAS of its target; the export then names that target,
-  # so the installed config must find the same package.  "|" separates the
-  # package name from extra find_dependency() arguments.
+  # so the installed config must find the same package.
   get_target_property(_jpeg_aliased JPEG::JPEG ALIASED_TARGET)
   if(_jpeg_aliased MATCHES "^libjpeg-turbo::")
-    list(APPEND tiff_cmake_dependencies "libjpeg-turbo|CONFIG")
+    set(_jpeg_package libjpeg-turbo CONFIG)
   else()
-    list(APPEND tiff_cmake_dependencies JPEG)
+    set(_jpeg_package JPEG)
   endif()
-  string(APPEND tiff_requires_private " libjpeg")
+  tiff_link_dependency(LINK JPEG::JPEG CMAKE ${_jpeg_package}
+                       PKGCONFIG libjpeg)
   if(JPEG_DUAL_MODE_8_12 AND NOT HAVE_JPEGTURBO_DUAL_MODE_8_12)
     target_include_directories(tiff PRIVATE ${JPEG12_INCLUDE_DIR})
-    target_link_libraries(tiff PRIVATE ${JPEG12_LIBRARIES})
+    # A separate 12-bit libjpeg is a library file, with no package.
+    tiff_link_dependency(LINK ${JPEG12_LIBRARIES}
+                         LIBRARIES ${JPEG12_LIBRARIES})
   endif()
 endif()
 if(JBIG_SUPPORT)
-  target_link_libraries(tiff PRIVATE JBIG::JBIG)
-  list(APPEND tiff_cmake_dependencies JBIG)
-  list(APPEND tiff_libs_private_list "${JBIG_LIBRARY}")
+  # jbigkit installs no pkg-config module.
+  tiff_link_dependency(LINK JBIG::JBIG CMAKE JBIG
+                       LIBRARIES "${JBIG_LIBRARY}")
 endif()
 if(LERC_SUPPORT)
-  target_link_libraries(tiff PRIVATE LERC::LERC)
-  list(APPEND tiff_cmake_dependencies LERC)
+  # LERC installs a pkg-config module from version 4.0.
   if(LERC_VERSION_STRING VERSION_GREATER_EQUAL "4.0")
-    string(APPEND tiff_requires_private " Lerc")
+    tiff_link_dependency(LINK LERC::LERC CMAKE LERC PKGCONFIG Lerc)
   else()
-    list(APPEND tiff_libs_private_list "${LERC_LIBRARY}")
+    tiff_link_dependency(LINK LERC::LERC CMAKE LERC
+                         LIBRARIES "${LERC_LIBRARY}")
   endif()
 endif()
 if(LZMA_SUPPORT)
-  target_link_libraries(tiff PRIVATE liblzma::liblzma)
-  list(APPEND tiff_cmake_dependencies liblzma)
-  string(APPEND tiff_requires_private " liblzma")
+  tiff_link_dependency(LINK liblzma::liblzma CMAKE liblzma
+                       PKGCONFIG liblzma)
 endif()
 if(ZSTD_SUPPORT)
-  target_link_libraries(tiff PRIVATE ZSTD::ZSTD)
-  list(APPEND tiff_cmake_dependencies ZSTD)
-  string(APPEND tiff_requires_private " libzstd")
+  tiff_link_dependency(LINK ZSTD::ZSTD CMAKE ZSTD PKGCONFIG libzstd)
 endif()
 if(WEBP_SUPPORT)
-  target_link_libraries(tiff PRIVATE WebP::webp)
-  list(APPEND tiff_cmake_dependencies WebP)
-  string(APPEND tiff_requires_private " libwebp")
+  tiff_link_dependency(LINK WebP::webp CMAKE WebP PKGCONFIG libwebp)
 endif()
 if(CMath_LIBRARY)
-  target_link_libraries(tiff PRIVATE ${CMath_LIBRARIES})
-  list(APPEND tiff_libs_private_list "${CMath_LIBRARIES}")
+  tiff_link_dependency(LINK ${CMath_LIBRARIES}
+                       LIBRARIES ${CMath_LIBRARIES})
 endif()
 
 # Static archive of the library sources, for the unit tests only.  Internal
