@@ -488,7 +488,9 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
     }
     tif->tif_postdecode(tif, (uint8_t *)data, cc);
 
-    if (!(*tif->tif_encodestrip)(tif, (uint8_t *)data, cc, sample))
+    /* Encoders return 1 on success and 0 on failure; also treat a negative
+     * value from an externally registered codec as failure. */
+    if ((*tif->tif_encodestrip)(tif, (uint8_t *)data, cc, sample) <= 0)
     {
         return ((tmsize_t)-1);
     }
@@ -760,7 +762,9 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
     }
     tif->tif_postdecode(tif, (uint8_t *)data, cc);
 
-    if (!(*tif->tif_encodetile)(tif, (uint8_t *)data, cc, sample))
+    /* Encoders return 1 on success and 0 on failure; also treat a negative
+     * value from an externally registered codec as failure. */
+    if ((*tif->tif_encodetile)(tif, (uint8_t *)data, cc, sample) <= 0)
     {
         return ((tmsize_t)-1);
     }

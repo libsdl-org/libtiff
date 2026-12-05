@@ -4457,10 +4457,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * can already have changed, and data already written is not removed. No
      * errno, rollback, or durability guarantee. See @ref image_transfers.
      *
-     * The delegated TIFFWriteEncodedTile() tests encode callbacks for
-     * nonzero; negative callback errors, such as the fallback encoder used for
-     * unknown schemes, can therefore be accepted as success. A positive public
-     * status can accompany error diagnostics with no data stored.
+     * The delegated TIFFWriteEncodedTile() reports any encoder failure,
+     * including an unknown or unconfigured compression scheme, as failure.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.
@@ -4709,10 +4707,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * written is not removed. No errno, rollback, or durability guarantee. See
      * @ref image_transfers.
      *
-     * Codec encode callbacks are tested for nonzero here; negative callback
-     * errors, such as the fallback encoder used for unknown schemes, can
-     * therefore be accepted as success. A positive public status can
-     * accompany error diagnostics with no data stored.
+     * Any encoder failure, including an unknown or unconfigured compression
+     * scheme, is reported as minus one.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.
@@ -4777,10 +4773,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * can already have changed, and data already written is not removed. No
      * errno, rollback, or durability guarantee. See @ref image_transfers.
      *
-     * Codec encode callbacks are tested for nonzero here; negative callback
-     * errors, such as the fallback encoder used for unknown schemes, can
-     * therefore be accepted as success. A positive public status can
-     * accompany error diagnostics with no data stored.
+     * Any encoder failure, including an unknown or unconfigured compression
+     * scheme, is reported as minus one.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.

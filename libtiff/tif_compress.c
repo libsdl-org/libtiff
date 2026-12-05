@@ -45,7 +45,7 @@
  * @param[in] tif Non-NULL live handle; td_compression and tif_name are read
  * for the diagnostic and codec state is unchanged.
  * @param[in] method Borrowed method label used only during diagnostics.
- * @return Minus one unconditionally.
+ * @return Zero unconditionally, the encoder failure value.
  */
 static int TIFFNoEncode(TIFF *tif, const char *method)
 {
@@ -63,7 +63,7 @@ static int TIFFNoEncode(TIFF *tif, const char *method)
                       " %s encoding is not implemented",
                       tif->tif_dir.td_compression, method);
     }
-    return (-1);
+    return (0);
 }
 
 int _TIFFNoRowEncode(TIFF *tif, uint8_t *pp, tmsize_t cc, uint16_t s)
