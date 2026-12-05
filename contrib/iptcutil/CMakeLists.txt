@@ -23,7 +23,6 @@
 # OF THIS SOFTWARE.
 
 add_executable(iptcutil iptcutil.c)
-set_target_properties(iptcutil PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(iptcutil tiff tiff_port)
 
 # Apply C++ compatibility mode if enabled

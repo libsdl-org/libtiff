@@ -73,8 +73,29 @@ if(LERC_FOUND)
         set(LERC_LIBRARIES ${LERC_LIBRARY})
     endif()
 
+    # libLerc is written in C++.  When it is a static archive, anything
+    # linking it must be linked by the C++ compiler driver so that the C++
+    # runtime is pulled in.  CMake only propagates a link language from an
+    # imported target of type STATIC, so create one in that case and record
+    # the language on it; CMake then selects the C++ linker only for targets
+    # that link libLerc.  (A MinGW import library, *.dll.a, is not a static
+    # archive.)
+    set(LERC_IS_STATIC_ARCHIVE FALSE)
+    foreach(_lerc_lib IN ITEMS ${LERC_LIBRARY_RELEASE} ${LERC_LIBRARY_DEBUG} ${LERC_LIBRARY})
+        if(_lerc_lib MATCHES "\\.a$" AND NOT _lerc_lib MATCHES "\\.dll\\.a$")
+            set(LERC_IS_STATIC_ARCHIVE TRUE)
+        endif()
+    endforeach()
+    unset(_lerc_lib)
+
     if(NOT TARGET LERC::LERC)
-        add_library(LERC::LERC UNKNOWN IMPORTED)
+        if(LERC_IS_STATIC_ARCHIVE)
+            add_library(LERC::LERC STATIC IMPORTED)
+            set_target_properties(LERC::LERC PROPERTIES
+                    IMPORTED_LINK_INTERFACE_LANGUAGES "CXX")
+        else()
+            add_library(LERC::LERC UNKNOWN IMPORTED)
+        endif()
         set_target_properties(LERC::LERC PROPERTIES
                 INTERFACE_INCLUDE_DIRECTORIES "${LERC_INCLUDE_DIRS}")
 
@@ -96,5 +117,6 @@ if(LERC_FOUND)
             set_target_properties(LERC::LERC PROPERTIES
                     IMPORTED_LOCATION "${LERC_LIBRARY}")
         endif()
+
     endif()
 endif()

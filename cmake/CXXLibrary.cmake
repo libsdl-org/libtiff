@@ -24,9 +24,21 @@
 # OF THIS SOFTWARE.
 
 # C++ support
-option(tiff-cxx "Enable C++ stream API building (requires C++ compiler)" ON)
+# Default to ON when a C++ compiler is available (CMAKE_CXX_COMPILER is set
+# by check_language(CXX) in the top-level CMakeLists.txt).
+if(CMAKE_CXX_COMPILER)
+    set(TIFF_CXX_DEFAULT ON)
+else()
+    set(TIFF_CXX_DEFAULT OFF)
+endif()
+option(tiff-cxx "Enable C++ stream API building (requires C++ compiler)" ${TIFF_CXX_DEFAULT})
+unset(TIFF_CXX_DEFAULT)
 set(CXX_SUPPORT FALSE)
 if (tiff-cxx)
+    if(NOT CMAKE_CXX_COMPILER)
+        message(FATAL_ERROR "tiff-cxx=ON but no C++ compiler was found; "
+            "set CMAKE_CXX_COMPILER, or configure with -Dtiff-cxx=OFF")
+    endif()
     enable_language(CXX)
     set(CXX_SUPPORT TRUE)
 endif()

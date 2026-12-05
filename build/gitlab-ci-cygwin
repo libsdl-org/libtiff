@@ -163,6 +163,22 @@ else
         -S "${SOURCE_DIR}/build/test_cmake_no_target" \
         -B .
     cmake --build . --config "$BUILD_TYPE"
+
+    echo ""
+    echo "============================================================"
+    echo "Building and Running Test Project (codec round trips)"
+    echo "============================================================"
+    TEST_CODECS_DIR="${SOURCE_DIR}/cmake-test-codecs-build"
+    rm -rf "$TEST_CODECS_DIR"
+    mkdir -p "$TEST_CODECS_DIR"
+    cd "$TEST_CODECS_DIR"
+    cmake -G "$GENERATOR" \
+        -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+        -DTiff_DIR="$TIFF_DIR" \
+        -S "${SOURCE_DIR}/build/test_cmake_codecs" \
+        -B .
+    cmake --build . --config "$BUILD_TYPE"
+    ctest --output-on-failure -C "$BUILD_TYPE"
 fi
 
 echo ""

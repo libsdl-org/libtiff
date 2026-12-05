@@ -40,37 +40,26 @@ if(NOT jpeg-prefer-standard)
         # IMPORTANT: We need libjpeg-turbo::jpeg (standard libjpeg API), NOT turbojpeg
         # The turbojpeg target only provides the TurboJPEG API, which libtiff doesn't use
         # Create an alias to JPEG::JPEG for consistent usage throughout the project
-        if(TARGET libjpeg-turbo::jpeg AND NOT TARGET JPEG::JPEG)
-            add_library(JPEG::JPEG ALIAS libjpeg-turbo::jpeg)
-            set(JPEG_FOUND TRUE)
-            # Set JPEG_LIBRARIES to the target name
-            set(JPEG_LIBRARIES libjpeg-turbo::jpeg)
-            # For JPEG_INCLUDE_DIRS, try to get the property, but it's OK if it's not set
-            get_target_property(_jpeg_includes libjpeg-turbo::jpeg INTERFACE_INCLUDE_DIRECTORIES)
-            if(_jpeg_includes)
-                set(JPEG_INCLUDE_DIRS "${_jpeg_includes}")
-            else()
-                set(JPEG_INCLUDE_DIRS "")
+        # A shared libjpeg-turbo exports libjpeg-turbo::jpeg and a static
+        # one libjpeg-turbo::jpeg-static.  The turbojpeg targets provide
+        # only the TurboJPEG API, which libtiff does not use; they are a
+        # last resort.
+        foreach(_jpeg_target IN ITEMS jpeg jpeg-static turbojpeg turbojpeg-static)
+            if(TARGET libjpeg-turbo::${_jpeg_target} AND NOT TARGET JPEG::JPEG)
+                add_library(JPEG::JPEG ALIAS libjpeg-turbo::${_jpeg_target})
+                set(JPEG_FOUND TRUE)
+                set(JPEG_LIBRARIES libjpeg-turbo::${_jpeg_target})
+                get_target_property(_jpeg_includes libjpeg-turbo::${_jpeg_target}
+                                    INTERFACE_INCLUDE_DIRECTORIES)
+                if(_jpeg_includes)
+                    set(JPEG_INCLUDE_DIRS "${_jpeg_includes}")
+                else()
+                    set(JPEG_INCLUDE_DIRS "")
+                endif()
+                unset(_jpeg_includes)
             endif()
-            unset(_jpeg_includes)
-        elseif(TARGET libjpeg-turbo::turbojpeg AND NOT TARGET JPEG::JPEG)
-            # Only use turbojpeg as a fallback if jpeg target doesn't exist
-            # This is unlikely to work correctly but better than nothing
-            add_library(JPEG::JPEG ALIAS libjpeg-turbo::turbojpeg)
-            set(JPEG_FOUND TRUE)
-            # Set JPEG_LIBRARIES to the target name - CMake will handle includes automatically
-            # when this is used in CMAKE_REQUIRED_LIBRARIES
-            set(JPEG_LIBRARIES libjpeg-turbo::turbojpeg)
-            # For JPEG_INCLUDE_DIRS, try to get the property, but it's OK if it's not set
-            # since the target will provide the includes when used
-            get_target_property(_jpeg_includes libjpeg-turbo::turbojpeg INTERFACE_INCLUDE_DIRECTORIES)
-            if(_jpeg_includes)
-                set(JPEG_INCLUDE_DIRS "${_jpeg_includes}")
-            else()
-                set(JPEG_INCLUDE_DIRS "")
-            endif()
-            unset(_jpeg_includes)
-        endif()
+        endforeach()
+        unset(_jpeg_target)
     endif()
 endif()
 
@@ -110,7 +99,9 @@ if (JPEG_SUPPORT)
 
     # Set up includes and libraries for the check
     # For targets, we need to explicitly get the include directories
-    if(TARGET ${JPEG_LIBRARIES})
+    # Quoted: from FindJPEG, JPEG_LIBRARIES may be a list such as
+    # "optimized;<release>;debug;<debug>", which is not a target.
+    if(TARGET "${JPEG_LIBRARIES}")
         # It's an imported target - extract properties
         get_target_property(_jpeg_includes ${JPEG_LIBRARIES} INTERFACE_INCLUDE_DIRECTORIES)
         if(_jpeg_includes)
