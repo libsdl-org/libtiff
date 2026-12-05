@@ -499,9 +499,9 @@ static void get_histogram(TIFF *local_in, Colorbox *box)
         inptr = inputline;
         for (j = imagewidth; j-- > 0;)
         {
-            red = (*inptr++) & 0xff >> COLOR_SHIFT;
-            green = (*inptr++) & 0xff >> COLOR_SHIFT;
-            blue = (*inptr++) & 0xff >> COLOR_SHIFT;
+            red = *inptr++ >> COLOR_SHIFT;
+            green = *inptr++ >> COLOR_SHIFT;
+            blue = *inptr++ >> COLOR_SHIFT;
             inptr += samplesperpixel - 3; /* skip extra samples */
             if ((red | green | blue) >= B_LEN)
             {
