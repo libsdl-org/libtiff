@@ -4514,15 +4514,15 @@ static void JPEGResetUpsampled(TIFF *tif)
  *
  * JPEGTABLES consumes uint32_t byte count then void*; zero rejects. The old
  * table is freed before the copy; if the allocation fails (or the pointer is
- * NULL) the table pointer is left NULL while the length, the field-present
- * bit and TIFF_DIRTYDIRECT are still set and the function returns one, so
- * callers cannot detect the failure. Supply a valid JPEG tables stream with
- * sufficient setup prefix storage, not merely a positive length. QUALITY,
- * COLORMODE and TABLESMODE consume int without comprehensive validation; colour
- * mode updates upsampling caches. PHOTOMETRIC delegates then updates caches
- * even on rejection; YCBCRSUBSAMPLING marks fetched before parent status. Other
- * tags follow parent variadic contracts. Input table bytes are copied
- * synchronously; old borrowed views can expire on failure.
+ * NULL) an error is reported, the table is left absent (NULL pointer, zero
+ * length, field-present bit cleared) and the function returns zero. Supply a
+ * valid JPEG tables stream with sufficient setup prefix storage, not merely a
+ * positive length. QUALITY, COLORMODE and TABLESMODE consume int without
+ * comprehensive validation; colour mode updates upsampling caches. PHOTOMETRIC
+ * delegates then updates caches even on rejection; YCBCRSUBSAMPLING marks
+ * fetched before parent status. Other tags follow parent variadic contracts.
+ * Input table bytes are copied synchronously; old borrowed views can expire on
+ * failure.
  *
  * @param[in,out] tif Non-NULL live JPEG handle with compatible current
  * directory/state; serialise operations.
@@ -4530,8 +4530,7 @@ static void JPEGResetUpsampled(TIFF *tif)
  * @param[in,out] ap Live tag-specific va_list cursor consumed
  * synchronously; not retained.
  * @return One for handled pseudo-tags/table state, zero for explicit
- * count/field rejection, or parent status; allocation failure need not be
- * reflected.
+ * count/field rejection or table copy failure, or parent status.
  */
 static int JPEGVSetField(TIFF *tif, uint32_t tag, va_list ap)
 {
@@ -4552,6 +4551,15 @@ static int JPEGVSetField(TIFF *tif, uint32_t tag, va_list ap)
             }
             _TIFFsetByteArrayExt(tif, &sp->otherSettings.jpegtables,
                                  va_arg(ap, void *), v32);
+            if (sp->otherSettings.jpegtables == NULL)
+            {
+                /* Allocation failure or NULL source: the old table is
+                 * already freed, so leave no table at all. */
+                sp->otherSettings.jpegtables_length = 0;
+                TIFFClrFieldBit(tif, FIELD_JPEGTABLES);
+                TIFFErrorExtR(tif, "JPEGVSetField", "Cannot set JPEGTables");
+                return (0);
+            }
             sp->otherSettings.jpegtables_length = v32;
             TIFFSetFieldBit(tif, FIELD_JPEGTABLES);
             break;

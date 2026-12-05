@@ -783,6 +783,103 @@ TEST_F(Jpeg, BogusJpegTablesFieldIsRejected)
     TIFFClose(tif);
 }
 
+TEST_F(Jpeg, JpegTablesCopyFailureLeavesNoTable)
+{
+    /* #971: TIFFSetField(JPEGTABLES) whose copy cannot be allocated
+     * fails and leaves the field absent, rather than reporting a NULL
+     * table with a nonzero length. */
+    std::vector<uint8_t> tables(8192, 0);
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), 4096);
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NE(tif, nullptr);
+    setGreyFields(tif, 16, 16, 16);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_JPEGTABLES,
+                           static_cast<uint32_t>(tables.size()), tables.data()),
+              0);
+    EXPECT_TRUE(capture.errorsContain("Cannot set JPEGTables"));
+    uint32_t count = 0;
+    void *ptr = nullptr;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_JPEGTABLES, &count, &ptr), 0);
+    TIFFClose(tif);
+}
+
+TEST_F(Jpeg, JpegTablesNullSourceLeavesNoTable)
+{
+    /* A NULL table pointer with a nonzero count is rejected and removes
+     * any previously set table. */
+    const std::vector<uint8_t> tables(64, 0);
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NE(tif, nullptr);
+    setGreyFields(tif, 16, 16, 16);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEGTABLES,
+                           static_cast<uint32_t>(tables.size()), tables.data()),
+              1);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_JPEGTABLES, static_cast<uint32_t>(64),
+                           static_cast<void *>(nullptr)),
+              0);
+    EXPECT_TRUE(capture.errorsContain("Cannot set JPEGTables"));
+    uint32_t count = 0;
+    void *ptr = nullptr;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_JPEGTABLES, &count, &ptr), 0);
+    TIFFClose(tif);
+}
+
+TEST_F(Jpeg, JpegTablesReadCopyFailureLeavesNoTable)
+{
+    /* #971: under a cumulative memory limit, the directory reader's copy
+     * of JPEGTables can fit while the codec's second copy does not.  The
+     * codec must then report no table, never a NULL table with a nonzero
+     * length (which libjpeg would read from address 0).  The limit at
+     * which this happens depends on the allocation pattern, so scan a
+     * range of limits and require that the failing case was reached. */
+    constexpr uint32_t kDim = 16;
+    MemoryTiff mem;
+    writeGreyJpeg(mem, "wl", kDim, kDim, kDim, greyRamp(kDim, kDim));
+
+    bool sawCopyFailure = false;
+    bool sawTables = false;
+    for (tmsize_t limit = 256; limit < 1024 * 1024 && !sawTables; limit += 16)
+    {
+        ErrorCapture capture;
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(capture.options(), limit);
+        TIFF *tif = mem.open("r", capture.options());
+        if (tif == nullptr)
+        {
+            continue;
+        }
+        uint32_t count = 0;
+        void *ptr = nullptr;
+        if (TIFFGetField(tif, TIFFTAG_JPEGTABLES, &count, &ptr))
+        {
+            EXPECT_NE(ptr, nullptr) << "limit " << limit;
+            EXPECT_GT(count, 0u) << "limit " << limit;
+            sawTables = ptr != nullptr;
+        }
+        else if (capture.errorsContain("Cannot set JPEGTables"))
+        {
+            sawCopyFailure = true;
+            /* The strip has no tables of its own; decoding must fail
+             * cleanly. */
+            std::vector<uint8_t> out(kDim * kDim, 0xCC);
+            EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(),
+                                           static_cast<tmsize_t>(out.size())),
+                      static_cast<tmsize_t>(-1))
+                << "limit " << limit;
+        }
+        TIFFClose(tif);
+        if (::testing::Test::HasFailure())
+        {
+            break;
+        }
+    }
+    EXPECT_TRUE(sawCopyFailure);
+    EXPECT_TRUE(sawTables);
+}
+
 TEST_F(Jpeg, ComponentCountMismatchIsRejected)
 {
     /* A greyscale (one-component) JPEG stream inside a directory which
