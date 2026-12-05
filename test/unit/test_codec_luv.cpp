@@ -5,8 +5,8 @@
  *
  * These tests characterise the current behaviour before any internal
  * refactoring.  Where behaviour is surprising, or a known defect is
- * involved, it is pinned with a comment citing the issue (#1016, #1017)
- * rather than asserting what might be preferable.
+ * involved, it is pinned with a comment citing the issue rather than
+ * asserting what might be preferable.
  *
  * The user-facing data format is selected with the TIFFTAG_SGILOGDATAFMT
  * pseudo-tag, which exists only once the compression tag has installed
@@ -20,7 +20,6 @@
  */
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -44,17 +43,6 @@ namespace
  * been chosen or guessed (tif_luv.c's SGILOGDATAFMT_UNKNOWN, which
  * tiff.h does not export). */
 constexpr int kDataFmtUnknown = -1;
-
-constexpr bool kLittleHost = std::endian::native == std::endian::little;
-
-/* Mode writing a ClassicTIFF file of the opposite byte order (#1016). */
-const char *oppositeOrderMode() { return kLittleHost ? "wb" : "wl"; }
-
-int16_t swap16(int16_t v)
-{
-    const uint16_t u = static_cast<uint16_t>(v);
-    return static_cast<int16_t>(static_cast<uint16_t>((u << 8) | (u >> 8)));
-}
 
 // Every test skips when the codecs are not compiled in (both schemes
 // come from the one LOGLUV_SUPPORT module).
@@ -526,8 +514,8 @@ TEST_F(Luv, SixteenBitRoundTrip)
 TEST_F(Luv, BigTiffNativeOrderRoundTrip)
 {
     /* The same 16-bit round trip through a native-order BigTIFF file.
-     * Only native byte order is tested here: opposite-order writing is
-     * broken and pinned separately (#1016). */
+     * Opposite-order writing is tested in
+     * CrossEndianWriteRoundTripsIssue1016. */
     constexpr uint32_t kWidth = 4;
     std::vector<int16_t> pixels;
     for (uint32_t x = 0; x < kWidth; x++)
@@ -541,48 +529,112 @@ TEST_F(Luv, BigTiffNativeOrderRoundTrip)
     EXPECT_EQ(readBack16(mem, kWidth, 1, 3), pixels);
 }
 
-TEST_F(Luv, CrossEndianWriteCorruptsDataIssue1016)
+TEST_F(Luv, CrossEndianWriteRoundTripsIssue1016)
 {
-    /* Pins #1016: LogLuvSetupEncode does not reset tif_postdecode, which
-     * the write path uses as the pre-encode byte swab.  Writing to an
-     * opposite-byte-order file therefore byte-swaps the caller's
-     * (native-order) buffer in place and encodes the swapped values into
-     * the endian-neutral codestream, silently and permanently.  If
-     * #1016 is fixed, the caller's buffer stays intact and the values
-     * round-trip exactly, and this test fails. */
+    /* #1016: writing to an opposite-byte-order file must neither modify
+     * the caller's native-order buffer nor change the encoded values: the
+     * SGILog codestream is byte-order independent.  Previously
+     * LogLuvSetupEncode did not reset tif_postdecode, which the write
+     * path uses as the pre-encode byte swab, so the buffer was swapped in
+     * place and the swapped values were encoded.  Each user data format
+     * (16-bit, raw, float) and the LogL photometric are covered, in both
+     * file byte orders. */
     constexpr uint32_t kWidth = 4;
-    const int16_t ue = 6898, ve = 15522;
-    const std::vector<int16_t> pixels = {
+    const int16_t ue = chroma16FromCode(90), ve = chroma16FromCode(190);
+    const std::vector<int16_t> luv16 = {
         13314, ue, ve, 20000, ue, ve, 30000, ue, ve, 5000, ue, ve,
     };
-
-    MemoryTiff mem;
-    ErrorCapture capture;
-    TIFF *w = mem.open(oppositeOrderMode(), capture.options());
-    ASSERT_NE(w, nullptr);
-    setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG, SGILOGDATAFMT_16BIT);
-    std::vector<int16_t> buf = pixels;
-    ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
-    /* The caller's buffer has been byte-swapped in place... */
-    for (size_t i = 0; i < pixels.size(); i++)
+    for (const char *mode : {"wl", "wb"})
     {
-        EXPECT_EQ(buf[i], swap16(pixels[i])) << i;
-    }
-    TIFFClose(w);
-    /* ...with no diagnostic. */
-    EXPECT_TRUE(capture.errors().empty());
-    EXPECT_TRUE(capture.warnings().empty());
+        SCOPED_TRACE(mode);
 
-    /* The file holds the swapped values: the L channel reads back as
-     * the byte-swap of what was written (13314 -> 564 and so on).  The
-     * chroma channels are also corrupted, but through unsigned
-     * arithmetic on the swapped (negative) values, so only L is
-     * asserted exactly. */
-    const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
-    ASSERT_EQ(out.size(), pixels.size());
-    for (size_t i = 0; i < pixels.size(); i += 3)
-    {
-        EXPECT_EQ(out[i], swap16(pixels[i])) << i;
+        /* 16-bit LogLuv: SGILOG is exact, and SGILOG24 (which quantises)
+         * must decode the same as a native-order file. */
+        for (uint16_t compression : {COMPRESSION_SGILOG, COMPRESSION_SGILOG24})
+        {
+            SCOPED_TRACE(compression);
+            std::vector<int16_t> outs[2];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                MemoryTiff mem;
+                ErrorCapture capture;
+                TIFF *w = mem.open(pass == 0 ? "w" : mode, capture.options());
+                ASSERT_NE(w, nullptr);
+                setLuvFields(w, kWidth, 1, 1, compression, SGILOGDATAFMT_16BIT);
+                std::vector<int16_t> buf = luv16;
+                ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
+                EXPECT_EQ(buf, luv16); /* caller's buffer is unchanged */
+                TIFFClose(w);
+                EXPECT_TRUE(capture.errors().empty());
+                outs[pass] = readBack16(mem, kWidth, 1, 3);
+            }
+            if (compression == COMPRESSION_SGILOG)
+            {
+                EXPECT_EQ(outs[1], luv16);
+            }
+            EXPECT_EQ(outs[1], outs[0]);
+        }
+
+        /* Raw 32-bit codes. */
+        {
+            const std::vector<uint32_t> codes = {0x340256C2u, 0x4E205AB0u,
+                                                 0x75305AB0u, 0x13885AB0u};
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open(mode, capture.options());
+            ASSERT_NE(w, nullptr);
+            setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG,
+                         SGILOGDATAFMT_RAW);
+            std::vector<uint32_t> buf = codes;
+            ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
+            EXPECT_EQ(buf, codes);
+            TIFFClose(w);
+            tmsize_t result = -1;
+            const std::vector<uint32_t> out =
+                decodeRawCodes(mem, kWidth, capture, result);
+            EXPECT_EQ(result, static_cast<tmsize_t>(kWidth * 4));
+            EXPECT_EQ(out, codes);
+            EXPECT_TRUE(capture.errors().empty());
+        }
+
+        /* Float XYZ, compared with the same data written natively. */
+        {
+            const std::vector<float> xyz = {1.f,  1.f,  1.f,  0.5f, 0.4f, 0.3f,
+                                            2.5f, 3.0f, 1.5f, 7.f,  5.f,  11.f};
+            std::vector<int16_t> outs[2];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                MemoryTiff mem;
+                ErrorCapture capture;
+                TIFF *w = mem.open(pass == 0 ? "w" : mode, capture.options());
+                ASSERT_NE(w, nullptr);
+                setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG,
+                             SGILOGDATAFMT_FLOAT);
+                std::vector<float> buf = xyz;
+                ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
+                EXPECT_EQ(buf, xyz);
+                TIFFClose(w);
+                EXPECT_TRUE(capture.errors().empty());
+                outs[pass] = readBack16(mem, kWidth, 1, 3);
+            }
+            EXPECT_EQ(outs[1], outs[0]);
+        }
+
+        /* 16-bit LogL. */
+        {
+            const std::vector<int16_t> l16 = {13314, 20000, 30000, 5000};
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open(mode, capture.options());
+            ASSERT_NE(w, nullptr);
+            setLogLFields(w, kWidth, 1, SGILOGDATAFMT_16BIT);
+            std::vector<int16_t> buf = l16;
+            ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
+            EXPECT_EQ(buf, l16);
+            TIFFClose(w);
+            EXPECT_TRUE(capture.errors().empty());
+            EXPECT_EQ(readBack16(mem, kWidth, 1, 1), l16);
+        }
     }
 }
 

@@ -2820,9 +2820,13 @@ static int LogLuvSetupDecode(TIFF *tif)
  *
  * Initialises LogL/LogLuv translation storage, chooses 16/24/32-bit row
  * coding and supported float/encoded/raw input conversion, then marks
- * encoder_state. Byte display input is not encodable here. Failure can
- * retain allocation/method changes; diagnoses unsupported
- * format/photometric. No pixel I/O or caller ownership transfer.
+ * encoder_state. Byte display input is not encodable here. Disables the
+ * pre-encode byte swab (the write path's tif_postdecode), because the
+ * application's buffers are in native byte order and the SGILog codestream
+ * is byte-order independent; this also leaves the caller's buffer
+ * unmodified. Failure can retain allocation/method changes; diagnoses
+ * unsupported format/photometric. No pixel I/O or caller ownership
+ * transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -2835,6 +2839,8 @@ static int LogLuvSetupEncode(TIFF *tif)
     LogLuvState *sp = EncoderState(tif);
     TIFFDirectory *td = &tif->tif_dir;
 
+    /* User data is native-endian: override the pre-encode byte swabbing. */
+    tif->tif_postdecode = _TIFFNoPostDecode;
     switch (td->td_photometric)
     {
         case PHOTOMETRIC_LOGLUV:
