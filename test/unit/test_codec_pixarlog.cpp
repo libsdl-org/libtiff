@@ -17,6 +17,7 @@
  * this suite's ramps (see the comments at expectNear16/expectNearF).
  */
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -1034,6 +1035,111 @@ TEST_F(PixarLog, TruncatedStripFailsAndZeroFills)
     }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "PixarLogDecode", {"ZLib error"}));
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, UpdateHandleWritesAfterReading)
+{
+    /* #987: on an "r+" handle, a read sets the zlib stream up for
+     * decoding.  A following write must set it up for encoding, rather
+     * than fail silently resetting the inflate stream as a deflate
+     * stream, and closing must end the stream in the direction it was
+     * last set up for (LSan reports a leaked inflate state otherwise).
+     * Setting the quality must not apply it to an inflate stream. */
+    constexpr uint32_t kWidth = 16;
+    constexpr uint32_t kLength = 4;
+    const std::vector<uint8_t> first(kWidth * kLength, 0x10);
+    const std::vector<uint8_t> second(kWidth * kLength, 0x20);
+
+    MemoryTiff mem;
+    writeGrey8(mem, first, kWidth, kLength);
+
+    ErrorCapture capture;
+    TIFF *u = mem.open("r+", capture.options());
+    ASSERT_NE(u, nullptr);
+    std::vector<uint8_t> out(first.size(), 0xAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, first);
+    EXPECT_EQ(TIFFSetField(u, TIFFTAG_PIXARLOGQUALITY, 9), 1);
+    std::vector<uint8_t> in(second);
+    EXPECT_EQ(TIFFWriteEncodedStrip(u, 0, in.data(),
+                                    static_cast<tmsize_t>(in.size())),
+              static_cast<tmsize_t>(in.size()));
+    /* And back again: read the rewritten strip on the same handle. */
+    std::fill(out.begin(), out.end(), 0xAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(u, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, second);
+    TIFFClose(u);
+    EXPECT_TRUE(capture.errors().empty());
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    std::fill(out.begin(), out.end(), 0xAA);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_EQ(out, second);
+    TIFFClose(r);
+}
+
+TEST_F(PixarLog, WriteHandleReadsBackWrittenStrips)
+{
+    /* #987: on a "w" handle, reading a strip back after writing it must
+     * set the stream up for decoding, rather than fail silently
+     * resetting the deflate stream as an inflate stream, and a further
+     * write must set it up for encoding again.  The second strip is
+     * shorter, so the decoder's staging buffer is sized afresh for each
+     * read. */
+    constexpr uint32_t kWidth = 16;
+    constexpr uint32_t kLength = 7;
+    constexpr uint32_t kRowsPerStrip = 4;
+    std::vector<uint8_t> pixels(kWidth * kLength);
+    for (size_t i = 0; i < pixels.size(); i++)
+    {
+        pixels[i] = static_cast<uint8_t>(i * 3);
+    }
+    const size_t stripBytes = static_cast<size_t>(kWidth) * kRowsPerStrip;
+
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, kWidth, kLength, 1, 8, kRowsPerStrip);
+    for (uint32_t strip = 0; strip < 2; strip++)
+    {
+        SCOPED_TRACE(strip);
+        const size_t offset = strip * stripBytes;
+        const size_t size = std::min(stripBytes, pixels.size() - offset);
+        std::vector<uint8_t> in(&pixels[offset], &pixels[offset] + size);
+        ASSERT_EQ(TIFFWriteEncodedStrip(w, strip, in.data(),
+                                        static_cast<tmsize_t>(in.size())),
+                  static_cast<tmsize_t>(in.size()));
+        std::vector<uint8_t> out(size, 0xAA);
+        ASSERT_EQ(TIFFReadEncodedStrip(w, strip, out.data(),
+                                       static_cast<tmsize_t>(out.size())),
+                  static_cast<tmsize_t>(out.size()));
+        EXPECT_EQ(out, in);
+    }
+    TIFFClose(w);
+    EXPECT_TRUE(capture.errors().empty());
+
+    TIFF *r = mem.open("r");
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(pixels.size(), 0xAA);
+    for (uint32_t strip = 0; strip < 2; strip++)
+    {
+        const size_t offset = strip * stripBytes;
+        const size_t size = std::min(stripBytes, pixels.size() - offset);
+        ASSERT_EQ(TIFFReadEncodedStrip(r, strip, &out[offset],
+                                       static_cast<tmsize_t>(size)),
+                  static_cast<tmsize_t>(size))
+            << strip;
+    }
+    EXPECT_EQ(out, pixels);
     TIFFClose(r);
 }
 
