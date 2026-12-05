@@ -831,89 +831,149 @@ TEST_F(Luv, SgiLog24SixteenBitLuminanceIgnoresChroma)
     }
 }
 
-TEST_F(Luv, SgiLog24SixteenBitLuminanceMapping)
+namespace
 {
-    /* The 16-bit <-> 24-bit luminance conversions are asymmetric: the
-     * decoder maps the 10-bit log luminance Le to 16-bit as
-     * 4*Le + 13314 (matching the format documentation in tif_luv.c),
-     * but the encoder computes Le = (L - 3314) >> 2, using offset 3314
-     * where 13314 would invert the decoder.  A 16-bit L value therefore
-     * comes back roughly 10000 higher than it went in (surprising, and
-     * suspected to be a wrong constant; the in-range inputs here are
-     * pinned as-is, the negative-Le inputs below 3314 are #1017).
-     * Chroma, by contrast, round-trips to within its quantisation. */
-    constexpr uint32_t kWidth = 5;
+
+/* Write 16-bit L values (with near-neutral chroma) through SGILOG24 using
+ * the given encoding method, and return the L values read back. */
+std::vector<int16_t> sgiLog24RoundTripL(const std::vector<int16_t> &lin,
+                                        int encodeMethod)
+{
+    const uint32_t width = static_cast<uint32_t>(lin.size());
     const int16_t ue = 6898, ve = 15522; /* near-neutral chroma */
-    struct Mapping
-    {
-        int16_t in;
-        int16_t out;
-    };
-    /* Encoder: Le = (in - 3314) >> 2, clamped to 1023 from in = 7410
-     * ((1 << 12) + 3314); decoder: out = 4 * Le + 13314. */
-    const Mapping mapping[kWidth] = {
-        {3314, 13314}, {6800, 16798},  {7409, 17406},
-        {7410, 17406}, {15500, 17406}, /* clamped */
-    };
     std::vector<int16_t> pixels;
-    for (const Mapping &m : mapping)
+    for (int16_t l : lin)
     {
-        pixels.push_back(m.in);
+        pixels.push_back(l);
         pixels.push_back(ue);
         pixels.push_back(ve);
     }
     MemoryTiff mem;
-    writeLuv16(mem, "w", COMPRESSION_SGILOG24, pixels, kWidth, 1, 1);
-    const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
-    ASSERT_EQ(out.size(), pixels.size());
-    for (uint32_t x = 0; x < kWidth; x++)
     {
-        EXPECT_EQ(out[x * 3], mapping[x].out) << "L, pixel " << x;
-        EXPECT_NEAR(out[x * 3 + 1], ue, 64) << "u, pixel " << x;
-        EXPECT_NEAR(out[x * 3 + 2], ve, 64) << "v, pixel " << x;
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        EXPECT_NE(w, nullptr);
+        if (w == nullptr)
+        {
+            return {};
+        }
+        setLuvFields(w, width, 1, 1, COMPRESSION_SGILOG24, SGILOGDATAFMT_16BIT);
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_SGILOGENCODE, encodeMethod), 1);
+        EXPECT_EQ(TIFFWriteScanline(w, pixels.data(), 0, 0), 1);
+        TIFFClose(w);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+    const std::vector<int16_t> out = readBack16(mem, width, 1, 3);
+    /* Chroma is quantised to cells of about 0.0035 (115 when scaled by
+     * 2^15), and dithering can move it to a neighbouring cell. */
+    const int tolerance = encodeMethod == SGILOGENCODE_NODITHER ? 64 : 192;
+    std::vector<int16_t> lout;
+    for (size_t i = 0; i < out.size(); i += 3)
+    {
+        lout.push_back(out[i]);
+        EXPECT_NEAR(out[i + 1], ue, tolerance) << "u, pixel " << i / 3;
+        EXPECT_NEAR(out[i + 2], ve, tolerance) << "v, pixel " << i / 3;
+    }
+    return lout;
+}
+
+} // namespace
+
+TEST_F(Luv, SgiLog24SixteenBitLuminanceRoundTripsIssue1022)
+{
+    /* #1022: SGILOG24 stores a 10-bit log luminance Le', which the
+     * decoder maps to 16-bit as 4 * Le' + 13314 (as documented in
+     * tif_luv.c).  The encoder must invert that exactly, so every one of
+     * the 1024 decoded values round-trips, and values in between
+     * truncate to the code below.  Previously the encoder used offset
+     * 3314, so values came back about 10000 too high or clamped. */
+    std::vector<int16_t> codes;
+    for (int le = 0; le < 1024; le++)
+    {
+        codes.push_back(static_cast<int16_t>(4 * le + 13314));
+    }
+    EXPECT_EQ(sgiLog24RoundTripL(codes, SGILOGENCODE_NODITHER), codes);
+
+    for (int r = 1; r < 4; r++)
+    {
+        SCOPED_TRACE(r);
+        std::vector<int16_t> between;
+        for (int16_t c : codes)
+        {
+            between.push_back(static_cast<int16_t>(c + r));
+        }
+        EXPECT_EQ(sgiLog24RoundTripL(between, SGILOGENCODE_NODITHER), codes);
+    }
+
+    /* With dithering, Le' = (int)(x + d) for x = (L - 13314) / 4 and d in
+     * [-0.5, 0.5], so Le' lies in [x - 1.5, x + 0.5] and the decoded L is
+     * a code within [L - 6, L + 2]. */
+    std::vector<int16_t> lin;
+    for (int16_t l = 13314; l <= 17406; l += 3)
+    {
+        lin.push_back(l);
+    }
+    const std::vector<int16_t> dithered =
+        sgiLog24RoundTripL(lin, SGILOGENCODE_RANDITHER);
+    ASSERT_EQ(dithered.size(), lin.size());
+    for (size_t i = 0; i < lin.size(); i++)
+    {
+        EXPECT_EQ((dithered[i] - 13314) % 4, 0) << lin[i];
+        EXPECT_GE(dithered[i], lin[i] - 6) << lin[i];
+        EXPECT_LE(dithered[i], lin[i] + 2) << lin[i];
     }
 }
 
-TEST_F(Luv, SgiLog24LowLuminanceWrapsIssue1017)
+TEST_F(Luv, SgiLog24SixteenBitLuminanceClampsIssue1017)
 {
-    /* Pins #1017: SGILOG24 encoding of a 16-bit L value in the open
-     * interval (0, 3314) right-shifts a negative value, and the
-     * negative Le wraps modulo 1024 in the 24-bit code, producing
-     * non-monotonic garbage (L = 3000 comes back brighter than the
-     * larger input 6800 does) instead of clamping to Le = 0 as inputs
-     * <= 0 and 3314 do.  The shift is implementation-defined, not UB,
-     * so this path is UBSan-clean (verified); C++20 guarantees the
-     * arithmetic shift the expected values below assume.  If #1017 is
-     * fixed by clamping, the last three pixels read back 13314 and this
-     * test fails. */
-    constexpr uint32_t kWidth = 6;
-    const int16_t ue = 6898, ve = 15522;
+    /* #1017: 16-bit L values below the 10-bit range (L < 13314) clamp to
+     * Le' = 0 and decode as 13314, and values from 4 * 1023 + 13314 =
+     * 17406 up clamp to Le' = 1023.  Previously (with offset 3314) L in
+     * (0, 3314) produced a negative Le' that wrapped in the 10-bit field,
+     * so L = 3000 decoded brighter than L = 6800. */
     struct Mapping
     {
         int16_t in;
         int16_t out;
     };
-    const Mapping mapping[kWidth] = {
-        {0, 13314},    {-100, 13314}, /* clamped to Le = 0 */
-        {3314, 13314},                /* boundary: Le = 0 exactly */
-        {100, 14194},                 /* Le = -804 wraps to 220 */
-        {1000, 15094},                /* Le = -579 wraps to 445 */
-        {3000, 17094},                /* Le = -79 wraps to 945 */
+    const std::vector<Mapping> mapping = {
+        {-32768, 13314}, {-100, 13314},  {0, 13314},     {100, 13314},
+        {1000, 13314},   {3000, 13314},  {3314, 13314},  {6800, 13314},
+        {13313, 13314},  {13314, 13314}, {13317, 13314}, {13318, 13318},
+        {17405, 17402},  {17406, 17406}, {17409, 17406}, {17410, 17406},
+        {20000, 17406},  {32767, 17406},
     };
-    std::vector<int16_t> pixels;
+    std::vector<int16_t> lin, expected;
     for (const Mapping &m : mapping)
     {
-        pixels.push_back(m.in);
-        pixels.push_back(ue);
-        pixels.push_back(ve);
+        lin.push_back(m.in);
+        expected.push_back(m.out);
     }
-    MemoryTiff mem;
-    writeLuv16(mem, "w", COMPRESSION_SGILOG24, pixels, kWidth, 1, 1);
-    const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
-    ASSERT_EQ(out.size(), pixels.size());
-    for (uint32_t x = 0; x < kWidth; x++)
+    EXPECT_EQ(sgiLog24RoundTripL(lin, SGILOGENCODE_NODITHER), expected);
+
+    /* Dithering must not move clamped values, and must not round the top
+     * of the range past Le' = 1023 (which would wrap to 0). */
+    const std::vector<int16_t> dithered =
+        sgiLog24RoundTripL(lin, SGILOGENCODE_RANDITHER);
+    ASSERT_EQ(dithered.size(), lin.size());
+    for (size_t i = 0; i < lin.size(); i++)
     {
-        EXPECT_EQ(out[x * 3], mapping[x].out) << "pixel " << x;
+        if (lin[i] <= 13314 || lin[i] >= 17410)
+        {
+            EXPECT_EQ(dithered[i], expected[i]) << lin[i];
+        }
+        else if (lin[i] >= 17406)
+        {
+            EXPECT_GE(dithered[i], 17402) << lin[i];
+        }
+    }
+
+    /* A pixel row of the top values exercises the dither cap many times:
+     * none may wrap to the bottom of the range. */
+    const std::vector<int16_t> top(256, 17409);
+    for (int16_t l : sgiLog24RoundTripL(top, SGILOGENCODE_RANDITHER))
+    {
+        EXPECT_GE(l, 17402);
     }
 }
 

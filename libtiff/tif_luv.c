@@ -2067,8 +2067,10 @@ static void Luv24fromXYZ(LogLuvState *sp, uint8_t *op, tmsize_t n)
  *
  * Requires n complete pixels of aligned codec staging and disjoint caller
  * storage for n pixels in the selected native format. Encodes three native
- * int16_t values per pixel (unaligned input allowed): L is clamped to the
- * 10-bit range and u, v (scaled by 2^15) are encoded with uv_encode. When
+ * int16_t values per pixel (unaligned input allowed): L is mapped to the
+ * 10-bit Le' = (L - 13314) / 4, the inverse of Luv24toLuv48(), and clamped
+ * to 0..1023 (so L below 13314 encodes as 0), and u, v (scaled by 2^15) are
+ * encoded with uv_encode. When
  * encode_meth is SGILOGENCODE_RANDITHER, dithering advances the process-global,
  * unsynchronised _TIFFRand state. With either method, out-of-gamut chromaticity
  * may lazily initialise the process-global, unsynchronised oog_encode table.
@@ -2093,21 +2095,32 @@ static void Luv24fromLuv48(LogLuvState *sp, uint8_t *op, tmsize_t n)
         int16_t luv1 = LogLuvLoad16NativeUnaligned(op + sizeof(int16_t));
         int16_t luv2 = LogLuvLoad16NativeUnaligned(op + 2 * sizeof(int16_t));
 
-        if (luv0 <= 0)
+        /*
+         * Le' = (L16 - 13314) / 4, the inverse of Luv24toLuv48() and of the
+         * 4 * Le' + 13314 conversion documented at the top of this file.
+         * Luminances below the 10-bit range clamp to 0 rather than letting
+         * a negative Le' wrap in the 10-bit field.
+         */
+        if (luv0 <= 13314)
         {
             Le = 0;
         }
-        else if (luv0 >= (1 << 12) + 3314)
+        else if (luv0 >= (1 << 12) + 13314)
         {
             Le = (1 << 10) - 1;
         }
         else if (sp->encode_meth == SGILOGENCODE_NODITHER)
         {
-            Le = (luv0 - 3314) >> 2;
+            Le = (luv0 - 13314) >> 2;
         }
         else
         {
-            Le = tiff_itrunc(.25 * (luv0 - 3314.), sp->encode_meth);
+            Le = tiff_itrunc(.25 * (luv0 - 13314.), sp->encode_meth);
+            /* Dithering can round the top of the range up to 1 << 10. */
+            if (Le > (1 << 10) - 1)
+            {
+                Le = (1 << 10) - 1;
+            }
         }
 
         Ce = uv_encode((luv1 + .5) / (1 << 15), (luv2 + .5) / (1 << 15),
