@@ -10,13 +10,10 @@
  * rather than asserting what might be preferable.
  *
  * Decoder robustness is tested with hand-assembled strips (RawTiff),
- * which the library's writer could not produce.  Every corrupt-strip
- * decode uses a freshly opened handle: the fax decoder accumulates
- * per-handle damage counters (see CheckReachedCounters), so the result
- * of decoding a corrupt strip can depend on earlier decodes on the
- * same handle (#981).
+ * which the library's writer could not produce.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -529,9 +526,7 @@ TEST_F(Fax3, DecoderZeroesRowPaddingBits)
 
 TEST_F(Fax3, GarbageStripDecodesWithWarningsOnly)
 {
-    /* Random bytes as a Group 3 1D strip.  A fresh handle is used, as
-     * in every corrupt-strip test here: decode results depend on the
-     * handle's accumulated damage counters (#981).
+    /* Random bytes as a Group 3 1D strip.
      *
      * Surprise: the 1D decoder's row-length recovery absorbs the
      * garbage completely.  TIFFReadEncodedStrip reports a fully
@@ -579,7 +574,7 @@ TEST_F(Fax4, TruncatedStripReportsFullDecode)
     MemoryTiff cut;
     buildFaxFile(cut, COMPRESSION_CCITTFAX4, wire, kWidth, kLength, kLength);
     ErrorCapture capture;
-    TIFF *r = cut.open("r", capture.options()); /* fresh handle (#981) */
+    TIFF *r = cut.open("r", capture.options());
     ASSERT_NE(r, nullptr);
     std::vector<uint8_t> out(stride * kLength, 0xAA);
     const tmsize_t size = static_cast<tmsize_t>(out.size());
@@ -628,7 +623,7 @@ TEST_F(Fax3, EmptyStripFailsAndOneByteStripDecodesWhite)
         MemoryTiff mem;
         buildFaxFile(mem, COMPRESSION_CCITTFAX3, {0x00}, kWidth, 1, 1);
         ErrorCapture capture;
-        TIFF *r = mem.open("r", capture.options()); /* fresh handle (#981) */
+        TIFF *r = mem.open("r", capture.options());
         ASSERT_NE(r, nullptr);
         std::vector<uint8_t> out(static_cast<size_t>(size), 0xAA);
         EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
@@ -700,7 +695,7 @@ TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
     MemoryTiff mem;
     buildFaxFile(mem, COMPRESSION_CCITTFAX3, strip, kWidth, kLength, kLength);
     ErrorCapture capture;
-    TIFF *r = mem.open("r", capture.options()); /* fresh handle (#981) */
+    TIFF *r = mem.open("r", capture.options());
     ASSERT_NE(r, nullptr);
     std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
     EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
@@ -714,6 +709,98 @@ TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
         EXPECT_EQ(out[i], 0) << "byte " << i;
     }
     TIFFClose(r);
+}
+
+namespace
+{
+
+/* Decode `iterations` pseudo-random, mostly-zero corrupt strips twice
+ * each on one read handle, and return how many decoded differently the
+ * second time.  The decoder may only depend on the strip being decoded,
+ * not on what was decoded before on the same handle (#981). */
+size_t countRedecodeDifferences(uint16_t compression, uint32_t g3opts,
+                                int iterations)
+{
+    constexpr uint32_t kWidth = 64;
+    constexpr uint32_t kLength = 32;
+    const size_t size = rowBytes(kWidth) * kLength;
+    MemoryTiff mem;
+    writeFaxImage(mem, compression, kWidth, kLength, kLength,
+                  std::vector<uint8_t>(size, 0), g3opts);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    EXPECT_NE(r, nullptr);
+    if (r == nullptr)
+    {
+        return 0;
+    }
+    if (compression == COMPRESSION_CCITTFAX3)
+    {
+        /* Once a Group 3 strip turns out to have no EOL codes, the
+         * decoder sets FAXMODE_NOEOL on the handle and keeps it for later
+         * strips.  That is deliberate, so start in that mode rather than
+         * count the first decode that switches to it. */
+        int mode = 0;
+        EXPECT_EQ(TIFFGetField(r, TIFFTAG_FAXMODE, &mode), 1);
+        EXPECT_EQ(TIFFSetField(r, TIFFTAG_FAXMODE, mode | FAXMODE_NOEOL), 1);
+    }
+    uint32_t seed = 12345;
+    auto rnd = [&seed]()
+    {
+        seed = seed * 1103515245u + 12345u;
+        return seed;
+    };
+    size_t differ = 0;
+    std::vector<uint8_t> in(64);
+    std::vector<uint8_t> a(size);
+    std::vector<uint8_t> b(size);
+    for (int i = 0; i < iterations; i++)
+    {
+        const size_t n = 1 + rnd() % in.size();
+        for (size_t j = 0; j < n; j++)
+        {
+            const uint32_t v = rnd() >> 8;
+            in[j] = static_cast<uint8_t>(v & (v >> 8)); /* mostly zero bits */
+        }
+        /* Same initial contents, so that bytes the decoder does not
+         * write cannot count as differences.  TIFFReadFromUserBuffer
+         * may reverse the input bits in place, so each decode gets its
+         * own copy. */
+        std::fill(a.begin(), a.end(), 0xAA);
+        std::fill(b.begin(), b.end(), 0xAA);
+        std::vector<uint8_t> inA(in.begin(), in.begin() + n);
+        std::vector<uint8_t> inB(inA);
+        TIFFReadFromUserBuffer(r, 0, inA.data(), static_cast<tmsize_t>(n),
+                               a.data(), static_cast<tmsize_t>(size));
+        TIFFReadFromUserBuffer(r, 0, inB.data(), static_cast<tmsize_t>(n),
+                               b.data(), static_cast<tmsize_t>(size));
+        if (a != b)
+        {
+            differ++;
+        }
+    }
+    TIFFClose(r);
+    return differ;
+}
+
+} // namespace
+
+TEST_F(Fax3, RedecodingACorruptStripIsReproducible)
+{
+    /* Regression test for #981: Fax3PreDecode reset only the first two
+     * entries of the reference run array, so a corrupt strip decoded
+     * differently after an earlier decode on the same handle. */
+    EXPECT_EQ(countRedecodeDifferences(COMPRESSION_CCITTFAX3, 0, 2000), 0u);
+    EXPECT_EQ(countRedecodeDifferences(COMPRESSION_CCITTFAX3,
+                                       GROUP3OPT_2DENCODING, 2000),
+              0u);
+}
+
+TEST_F(Fax4, RedecodingACorruptStripIsReproducible)
+{
+    /* Regression test for #981, as above, for Group 4. */
+    EXPECT_EQ(countRedecodeDifferences(COMPRESSION_CCITTFAX4, 0, 2000), 0u);
 }
 
 /* ported from test/test_fax3_padding_bits.c

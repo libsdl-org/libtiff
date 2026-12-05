@@ -157,6 +157,11 @@ typedef struct
      * 2D decoding.
      */
     uint32_t *curruns;
+    /**
+     * @brief Leading entries of each run-array partition that two-dimensional
+     * decoding may have written since Fax3PreDecode() last cleared them.
+     */
+    uint32_t runsused;
 
     /** @brief Next Group3 row dimensionality. */
     Ttag tag;
@@ -233,6 +238,20 @@ typedef struct
     } while (0)
 
 /*
+ * Record how many leading entries of the current run array the row being
+ * decoded may have written, so that Fax3PreDecode() can clear them.
+ */
+#define NOTE_RUNS_USED(sp)                                                     \
+    do                                                                         \
+    {                                                                          \
+        uint32_t used_ = (uint32_t)(pa - thisrun) + 1;                         \
+        if (used_ > (sp)->nruns)                                               \
+            used_ = (sp)->nruns;                                               \
+        if (used_ > (sp)->runsused)                                            \
+            (sp)->runsused = used_;                                            \
+    } while (0)
+
+/*
  * Setup state for decoding a strip.
  */
 /**
@@ -242,9 +261,13 @@ typedef struct
  * Requires allocated runs and valid positive row geometry. Clears the bit
  * accumulator, EOL count and recovery counters, selects a borrowed
  * bit-reversal table from the current FillOrder and sets the line index to
- * zero. Repoints curruns to the start of runs without clearing it; when a
- * reference partition exists, re-anchors refruns at runs + nruns (undoing
- * any earlier swap) and initialises it to one all-white run. No
+ * zero. Repoints curruns to the start of runs. When a reference partition
+ * exists, clears the leading runsused entries of both partitions that an
+ * earlier two-dimensional decode may have written, re-anchors refruns at
+ * runs + nruns (undoing any earlier swap) and initialises it to one
+ * all-white run. A corrupt strile can make the two-dimensional decoders
+ * read reference runs that its own rows did not write, so this clearing
+ * makes the result independent of earlier decodes on the handle. No
  * allocation, client I/O, diagnostics or caller ownership transfer.
  *
  * @param[in,out] tif Non-NULL live fax handle with matching geometry/state;
@@ -275,7 +298,24 @@ static int Fax3PreDecode(TIFF *tif, uint16_t s)
         TIFFGetBitRevTable(tif->tif_dir.td_fillorder != FILLORDER_LSB2MSB);
     sp->curruns = sp->runs;
     if (sp->refruns)
-    { /* init reference line to white */
+    {
+        /*
+         * With corrupt data the 2-D decoders can step past the end of the
+         * reference runs written for the current strile and read entries
+         * left by an earlier decode on this handle.  Clear the entries
+         * that may have been written, so that those reads see the zeros a
+         * freshly set up handle has (#981).  Only the used part is cleared:
+         * clearing whole arrays would cost far more than decoding a short
+         * strip of a wide image.
+         */
+        if (sp->runsused > 0)
+        {
+            memset(sp->runs, 0, (size_t)sp->runsused * sizeof(uint32_t));
+            memset(sp->runs + sp->nruns, 0,
+                   (size_t)sp->runsused * sizeof(uint32_t));
+            sp->runsused = 0;
+        }
+        /* init reference line to white */
         sp->refruns = sp->runs + sp->nruns;
         sp->refruns[0] = (uint32_t)sp->b.rowpixels;
         sp->refruns[1] = 0;
@@ -692,6 +732,7 @@ RETRY_WITHOUT_EOL_2D:
         {
             EXPAND2D(EOF2Da);
         }
+        NOTE_RUNS_USED(sp);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         if (pa < thisrun + sp->nruns)
         {
@@ -705,6 +746,7 @@ RETRY_WITHOUT_EOL_2D:
     EOF2D: /* premature EOF */
         CLEANUP_RUNS();
     EOF2Da: /* premature EOF */
+        NOTE_RUNS_USED(sp);
         Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);
@@ -713,6 +755,7 @@ RETRY_WITHOUT_EOL_2D:
     UNCACHE_STATE(tif, sp);
     return (1);
 RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    NOTE_RUNS_USED(sp);
     Fax3ClearUnwritten(has_buf, buf, occ);
     UNCACHE_STATE(tif, sp);
     return (-1);
@@ -1005,6 +1048,7 @@ static int Fax3SetupState(TIFF *tif)
         return (0);
     }
     memset(dsp->runs, 0, totalRuns * sizeof(uint32_t));
+    dsp->runsused = 0;
     dsp->curruns = dsp->runs;
     if (needsRefLine)
     {
@@ -2510,6 +2554,7 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         fflush(stdout);
 #endif
         EXPAND2D(EOFG4);
+        NOTE_RUNS_USED(sp);
         if (EOLcnt)
         {
             goto EOFG4;
@@ -2540,6 +2585,7 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         }
 #endif
         ClrBits(13);
+        NOTE_RUNS_USED(sp);
         if (((lastx + 7) >> 3) > (int)occ) /* check for buffer overrun */
         {
             Fax3ClearUnwritten(has_buf, buf, occ);
@@ -2561,6 +2607,7 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
     UNCACHE_STATE(tif, sp);
     return (1);
 RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    NOTE_RUNS_USED(sp);
     Fax3ClearUnwritten(has_buf, buf, occ);
     UNCACHE_STATE(tif, sp);
     return (-1);
@@ -3001,6 +3048,20 @@ int TIFFInitCCITTRLEW(TIFF *tif, int scheme)
  * return without it leave the state as of the last CACHE_STATE().
  *
  * @param[in,out] tif Decoding handle.
+ * @param[in,out] sp Decoder state.
+ */
+
+/**
+ * @def NOTE_RUNS_USED(sp)
+ * @brief Record the run-array entries the current row may have written.
+ * @ingroup libtiff_private_fax
+ *
+ * Raises sp->runsused to pa - thisrun plus one, capped at sp->nruns. The
+ * extra entry covers the zero that the fill routine or the imaginary
+ * reference change can append after the row's runs. Used by the
+ * two-dimensional decoders after each row and on each exit path, so that
+ * Fax3PreDecode() clears every entry a decode may have written.
+ *
  * @param[in,out] sp Decoder state.
  */
 
