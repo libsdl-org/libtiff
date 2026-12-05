@@ -11383,9 +11383,10 @@ static uint64_t _TIFFUnsanitizedAddUInt64AndInt(uint64_t a, int b)
  * Accepts SHORT/LONG/LONG8 and nonconforming SLONG8; negative signed values
  * are cast modulo 2^64 without a nonnegative range check. Uses a stack buffer
  * for one/two 4096-byte pages, normalises endianness, and updates multiple
- * cache elements. Errors can zero the target or leave partial/unchanged cache
- * data; diagnostics vary and I/O position changes. Does not allocate or
- * transfer ownership.
+ * cache elements, only once the whole page has been read. Errors leave the
+ * cache unchanged, so the target keeps its UINT64_MAX "not loaded" marker;
+ * diagnostics vary and I/O position changes. Does not allocate or transfer
+ * ownership.
  *
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
  * serialise access externally.
@@ -11394,8 +11395,8 @@ static uint64_t _TIFFUnsanitizedAddUInt64AndInt(uint64_t a, int b)
  * by int.
  * @param[in,out] panVals Writable borrowed uint64_t cache with
  * td_stripoffsetbyteallocsize elements.
- * @return One after page conversion, zero on type/range/seek/read failure;
- * cache outputs are not rollback-safe.
+ * @return One after page conversion, zero on type/range/seek/read failure
+ * (with the cache unchanged).
  */
 static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
                                       int strile, uint64_t *panVals)
@@ -11442,7 +11443,6 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
     {
         TIFFErrorExtR(tif, module,
                       "Invalid type for [Strip|Tile][Offset/ByteCount] tag");
-        panVals[strile] = 0;
         return 0;
     }
     sizeofvalint = (int)(sizeofval);
@@ -11470,7 +11470,6 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
     {
         TIFFErrorExtR(tif, module, "Cannot read offset/size for strile %d",
                       strile);
-        panVals[strile] = 0;
         return 0;
     }
     nOffset = nBaseOffset + (uint64_t)sizeofval * (uint64_t)strile;
@@ -11492,12 +11491,10 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
     {
         TIFFErrorExtR(tif, module, "Cannot read offset/size for strile %d",
                       strile);
-        panVals[strile] = 0;
         return 0;
     }
     if (!SeekOK(tif, nOffsetStartPage))
     {
-        panVals[strile] = 0;
         return 0;
     }
 
@@ -11612,8 +11609,8 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
  * Expands both handle-owned arrays together, using UINT64_MAX as uncached
  * sentinel, then loads a page if needed. On either realloc failure frees
  * both current arrays and resets their capacity, losing old cache contents.
- * Partial read failure stores zero at the requested slot, so later calls
- * may return success with that cached zero. Can allocate, seek/read,
+ * Partial read failure leaves the requested slot's UINT64_MAX marker in
+ * place, so a later call retries the read. Can allocate, seek/read,
  * diagnose, and invalidate borrowed array pointers. No ownership transfers.
  *
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
@@ -11624,7 +11621,7 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
  * @param[in,out] parray Pointer to the matching handle-owned offset or
  * byte-count array slot.
  * @return One when an array slot is available/cached, zero on detected
- * extent/allocation/read failure; zero can be cached after failure.
+ * extent/allocation/read failure; a failure is not cached.
  */
 static int _TIFFFetchStrileValue(TIFF *tif, uint32_t strile,
                                  TIFFDirEntry *dirent, uint64_t **parray)
@@ -11727,9 +11724,11 @@ static int _TIFFFetchStrileValue(TIFF *tif, uint32_t strile,
 
     if (~((*parray)[strile]) == 0)
     {
+        /* On failure the ~0 "not loaded" marker is left in place, so that
+         * a later call retries the read rather than returning a cached 0
+         * as if the file stored it. */
         if (!_TIFFPartialReadStripArray(tif, dirent, (int)strile, *parray))
         {
-            (*parray)[strile] = 0;
             return 0;
         }
     }

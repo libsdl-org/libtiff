@@ -1074,16 +1074,16 @@ TEST(StrileLoading, DeferredLoadReadFaultsSurfaceErrors)
     TIFFClose(tif);
 }
 
-TEST(StrileLoading, LazyTransientReadFaultPoisonsCache)
+TEST(StrileLoading, LazyTransientReadFaultIsRetried)
 {
     /*
-     * Surprise: with lazy loading ('O'), a strile whose on-demand page
-     * read fails is recorded as the value 0 in the cache.  The failing
-     * call itself reports the error (pbErr = 1 and a diagnostic), but a
-     * later call for the same strile -- after the I/O problem has gone
-     * away -- finds the cached 0 and returns it with pbErr = 0, as if
-     * the file said the offset were zero.  The transient failure is
-     * never retried and silently turns into a wrong value.
+     * With lazy loading ('O'), a strile whose on-demand page read fails
+     * keeps its "not loaded" marker in the cache.  The failing call
+     * reports the error (pbErr = 1 and a diagnostic), and a later call for
+     * the same strile -- after the I/O problem has gone away -- retries
+     * the read and returns the true value.  (Issue #1028: the failure used
+     * to be cached as the value 0, which a later call returned with
+     * pbErr = 0, as if the file said the offset were zero.)
      */
     MemoryTiff mem;
     const uint64_t base = buildManyStripFile(mem, RawTiff::ByteOrder::little,
@@ -1107,11 +1107,20 @@ TEST(StrileLoading, LazyTransientReadFaultPoisonsCache)
                         {"Cannot read offset/size"}))
         << joined(cap.errors());
 
-    mem.resetFaults();
-    /* Surprise, continued: the same query now "succeeds" with value 0;
-     * the true offset is base + (kManyStrips - 1) * kManyWidth. */
+    /* While the fault persists, every query fails again. */
     err = -1;
     EXPECT_EQ(TIFFGetStrileOffsetWithErr(tif, kManyStrips - 1, &err), 0u);
+    EXPECT_EQ(err, 1);
+
+    mem.resetFaults();
+    /* Once it has cleared, the same query reads the true offset. */
+    err = -1;
+    EXPECT_EQ(TIFFGetStrileOffsetWithErr(tif, kManyStrips - 1, &err),
+              base + (kManyStrips - 1) * kManyWidth);
+    EXPECT_EQ(err, 0);
+    err = -1;
+    EXPECT_EQ(TIFFGetStrileByteCountWithErr(tif, kManyStrips - 1, &err),
+              kManyWidth);
     EXPECT_EQ(err, 0);
 
     /* Striles in untouched pages are unaffected. */
