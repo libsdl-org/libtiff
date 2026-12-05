@@ -2499,9 +2499,10 @@ int TIFFInitCCITTFax3(TIFF *tif, int scheme)
  * strile. Updates run/reference arrays, line/bit state and raw cursors;
  * failure can leave a partially filled current row and earlier output. The
  * "Buffer overrun detected" failure returns without committing the cached
- * bit and raw cursor state. Group4 can return success at early
- * termination after at least one completed row, tolerating badly terminated
- * striles; not all requested rows are thereby proved filled. No direct
+ * bit and raw cursor state. Decoding stops once every requested row is
+ * decoded, without reading further, so a strile that lacks its EOFB code
+ * still decodes successfully. Premature end of data or an early EOL/EOFB
+ * code, with requested rows not yet decoded, is a failure. No direct
  * allocation/client I/O or ownership transfer; a custom filler has its own
  * effects. Negative error status is not a Boolean success result.
  *
@@ -2509,8 +2510,7 @@ int TIFFInitCCITTFax3(TIFF *tif, int scheme)
  * first zeroes the remaining output from the current row onwards, so rows
  * that are not decoded never expose stale memory; a partial current row may
  * then be filled on top. With a NULL buffer (custom fill callback) nothing
- * is cleared. Accepted early termination clears the remaining rows the
- * same way.
+ * is cleared.
  *
  * @param[in,out] tif Non-NULL live fax handle with matching geometry/state;
  * serialise operations.
@@ -2518,8 +2518,8 @@ int TIFFInitCCITTFax3(TIFF *tif, int scheme)
  * with a compatible custom fill callback.
  * @param[in] occ Nonnegative complete-row decoded extent.
  * @param[in] s Unused sample-plane compatibility argument.
- * @return One on normal completion or accepted early Group4 termination,
- * minus one on detected extent/counter/decoding failure.
+ * @return One when every requested row was decoded, minus one on
+ * detected extent/counter/decoding failure or early termination.
  */
 static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
 {
@@ -2540,7 +2540,6 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         return (-1);
     }
     CACHE_STATE(tif, sp);
-    int start = sp->line;
     while (occ > 0)
     {
         a0 = 0;
@@ -2595,14 +2594,16 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
                           occ, lastx);
             return -1;
         }
-        /* This path may return 1, so the caller is not told that the
-         * remaining rows were never decoded. */
+        /*
+         * The data ended, or an EOL/EOFB code was found, before every
+         * requested row was decoded.  A strile that only lacks its EOFB
+         * code never gets here: the loop ends once the last requested row
+         * is decoded.  Report the missing rows as a failure (#1012).
+         */
         Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);
-        return (sp->line != start
-                    ? 1
-                    : -1); /* don't error on badly-terminated strips */
+        return (-1);
     }
     UNCACHE_STATE(tif, sp);
     return (1);

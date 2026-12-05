@@ -6,8 +6,8 @@
  *
  * These tests characterise the current behaviour before any internal
  * refactoring.  Where behaviour is surprising, or a known defect is
- * involved, it is pinned with a comment citing the issue (#1012)
- * rather than asserting what might be preferable.
+ * involved, it is pinned with a comment rather than asserting what might be
+ * preferable.
  *
  * Decoder robustness is tested with hand-assembled strips (RawTiff),
  * which the library's writer could not produce.
@@ -607,13 +607,13 @@ TEST_F(Fax3, GarbageStripDecodesWithWarningsOnly)
     TIFFClose(r);
 }
 
-TEST_F(Fax4, TruncatedStripReportsFullDecode)
+TEST_F(Fax4, TruncatedStripFails)
 {
-    /* Pins #1012: once at least one row of a G4 strip has been
-     * decoded, Fax4Decode reports a truncated strip as fully decoded.
-     * TIFFReadEncodedStrip returns the full requested size, only
-     * warnings are emitted, and the rows after the truncation point
-     * are zero-filled rather than flagged as missing. */
+    /* Regression test for #1012: once at least one row of a G4 strip
+     * had been decoded, Fax4Decode reported a truncated strip as fully
+     * decoded, and TIFFReadEncodedStrip returned the full size.  Now
+     * the read fails; the rows decoded before the truncation point are
+     * kept and the rest are zero-filled. */
     constexpr uint32_t kWidth = 31;
     constexpr uint32_t kLength = 6;
     const size_t stride = rowBytes(kWidth);
@@ -631,7 +631,8 @@ TEST_F(Fax4, TruncatedStripReportsFullDecode)
     ASSERT_NE(r, nullptr);
     std::vector<uint8_t> out(stride * kLength, 0xAA);
     const tmsize_t size = static_cast<tmsize_t>(out.size());
-    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size),
+              static_cast<tmsize_t>(-1));
     EXPECT_TRUE(capture.errors().empty());
     ASSERT_FALSE(capture.warnings().empty());
     EXPECT_TRUE(isDiag(capture.warnings()[0], "Fax4Decode", {"Premature EOF"}));
@@ -644,6 +645,52 @@ TEST_F(Fax4, TruncatedStripReportsFullDecode)
     {
         EXPECT_EQ(out[i], 0) << "byte " << i;
     }
+    TIFFClose(r);
+}
+
+TEST_F(Fax4, StripWithoutEofbDecodes)
+{
+    /* A G4 strip that ends after its last row, without the EOFB code,
+     * still decodes successfully (#1012 keeps this leniency): decoding
+     * stops once every requested row is decoded. */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 2;
+    /* Each all-white row is a single V0 code (1) against the all-white
+     * reference row. */
+    const std::vector<uint8_t> strip = {0xC0};
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTFAX4, strip, kWidth, kLength, kLength);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
+    const tmsize_t size = static_cast<tmsize_t>(out.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
+    EXPECT_EQ(out, std::vector<uint8_t>(out.size(), 0x00));
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+    TIFFClose(r);
+}
+
+TEST_F(Fax4, EofbBeforeLastRowFails)
+{
+    /* An EOFB code before every requested row is decoded fails the read
+     * (#1012), with the missing rows zero-filled. */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 3;
+    /* Row 0: white 0 (00110101) black 8 (000101) after the horizontal
+     * mode code (001), then EOFB (000000000001 000000000001). */
+    const std::vector<uint8_t> strip = {0x26, 0xA2, 0x80, 0x08, 0x00, 0x80};
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTFAX4, strip, kWidth, kLength, kLength);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(out, (std::vector<uint8_t>{0xFF, 0x00, 0x00}));
     TIFFClose(r);
 }
 
