@@ -370,17 +370,9 @@ typedef struct
 #define CIELABTORGB_TABLE_RANGE 1500
     /** @brief Red luminance increment per lookup-table interval. */
     float rstep;
-    /**
-     * @brief Green luminance increment per lookup-table interval. Currently
-     * initialised from the red-channel d_YCR/d_Y0R values by
-     * TIFFCIELabToRGBInit().
-     */
+    /** @brief Green luminance increment per lookup-table interval. */
     float gstep;
-    /**
-     * @brief Blue luminance increment per lookup-table interval. Currently
-     * initialised from the red-channel d_YCR/d_Y0R values by
-     * TIFFCIELabToRGBInit().
-     */
+    /** @brief Blue luminance increment per lookup-table interval. */
     float bstep;
     /** @brief Reference-white X coordinate. */
     float X0;
@@ -5402,8 +5394,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * structure and fills embedded gamma tables. Allocates no storage and
      * retains no input pointers. Requires finite, physically usable
      * coefficients, positive gammas and nonzero usable table steps; inputs are
-     * not validated. Current implementation computes all three table steps from
-     * the red-channel luminance endpoints. No I/O or diagnostics; caller owns
+     * not validated. Each channel's table step is computed from that
+     * channel's own luminance endpoints. No I/O or diagnostics; caller owns
      * and releases the state.
      *
      * @param[out] cielab Non-NULL writable full conversion structure, disjoint

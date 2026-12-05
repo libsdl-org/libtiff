@@ -20,9 +20,8 @@ validate coefficient quality or storage capacity.
 The CIE conversions require valid finite coefficients and correctly scaled Lab
 inputs. The 8-bit wrapper retains historical signed chrominance scaling without
 range checks. The XYZ conversion clips channel luminosities and output levels;
-it does not make arbitrary NaN or malformed state safe. The implementation
-currently derives all three gamma-table step sizes from the red-channel
-luminance endpoints. This behavior is documented rather than altered here.
+it does not make arbitrary NaN or malformed state safe. Each channel's
+gamma-table step size is derived from that channel's own luminance endpoints.
 YCbCr conversion supports 8-bit codes and clips channel outputs to 0..255.
 
 The pass covers all functions and constant tables in tif_swab.c and tif_color.c,
