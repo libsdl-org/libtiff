@@ -2409,10 +2409,12 @@ extern "C"
      * @brief Check and multiply two signed-size operands.
      * @ingroup libtiff_private_arithmetic
      *
-     * Both operands must be positive; zero and negatives are rejected. A
-     * rejection emits an error only when both tif and where are non-NULL;
-     * otherwise it returns zero silently. Uses bounds checks before the
-     * arithmetic operation. Does not allocate or change handle fields;
+     * Both operands must be positive. A zero operand returns zero without a
+     * diagnostic, as _TIFFMultiply32() and _TIFFMultiply64() do, since it is
+     * usually a size that has already failed and been reported. A negative
+     * operand or an overflow emits an error only when both tif and where are
+     * non-NULL; otherwise it returns zero silently. Uses bounds checks before
+     * the arithmetic operation. Does not allocate or change handle fields;
      * diagnostics can have callback-defined effects.
      *
      * @param[in] tif Optional diagnostic handle.
