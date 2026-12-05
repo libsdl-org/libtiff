@@ -4084,7 +4084,7 @@ TIFFReadDirEntryFloatArray(TIFF *tif, TIFFDirEntry *direntry, float **value)
         {
             uint32_t *ma;
             int32_t maa;
-            uint32_t mab;
+            int32_t mab;
             float *mb;
             uint32_t n;
             ma = (uint32_t *)origdata;
@@ -4101,7 +4101,8 @@ TIFFReadDirEntryFloatArray(TIFF *tif, TIFFDirEntry *direntry, float **value)
                 {
                     TIFFSwabLong(ma);
                 }
-                mab = *ma++;
+                mab = *(int32_t *)ma;
+                ma++;
                 if (mab == 0)
                 {
                     *mb++ = 0.0;
@@ -4395,7 +4396,7 @@ TIFFReadDirEntryDoubleArray(TIFF *tif, TIFFDirEntry *direntry, double **value)
         {
             uint32_t *ma;
             int32_t maa;
-            uint32_t mab;
+            int32_t mab;
             double *mb;
             uint32_t n;
             ma = (uint32_t *)origdata;
@@ -4412,7 +4413,8 @@ TIFFReadDirEntryDoubleArray(TIFF *tif, TIFFDirEntry *direntry, double **value)
                 {
                     TIFFSwabLong(ma);
                 }
-                mab = *ma++;
+                mab = *(int32_t *)ma;
+                ma++;
                 if (mab == 0)
                 {
                     *mb++ = 0.0;
@@ -4984,7 +4986,7 @@ TIFFReadDirEntryCheckedSrational(TIFF *tif, TIFFDirEntry *direntry,
     }
     else
     {
-        *value = (double)((int32_t)m.i[0]) / (double)m.i[1];
+        *value = (double)((int32_t)m.i[0]) / (double)((int32_t)m.i[1]);
     }
     return (TIFFReadDirEntryErrOk);
 }

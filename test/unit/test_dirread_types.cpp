@@ -308,6 +308,14 @@ TEST_P(DirReadTypesFormat, XResolutionCoercesFromNumericWireTypes)
          RawTiff::entryRaw(TIFFTAG_XRESOLUTION, TIFF_SRATIONAL, 1,
                            encodeInts(format, 4, {300, 2})),
          150.0f},
+        /* Both terms of an SRATIONAL are signed (issue #1026); read
+         * through the scalar TIFFReadDirEntryCheckedSrational. */
+        {"SRATIONAL negative numerator and denominator",
+         RawTiff::entryRaw(TIFFTAG_XRESOLUTION, TIFF_SRATIONAL, 1,
+                           encodeInts(format, 4,
+                                      {static_cast<uint32_t>(-300),
+                                       static_cast<uint32_t>(-2)})),
+         150.0f},
         {"FLOAT",
          RawTiff::entryRaw(TIFFTAG_XRESOLUTION, TIFF_FLOAT, 1,
                            encodeFloat(format, 72.5f)),
@@ -400,15 +408,20 @@ TEST_P(DirReadTypesFormat, SMinSampleValueCoercesFromNumericWireTypes)
              TIFFTAG_SMINSAMPLEVALUE, TIFF_SRATIONAL, 1,
              encodeInts(format, 4, {static_cast<uint32_t>(-7), uint32_t{2}})),
          -3.5},
-        /* Surprise: the SRATIONAL denominator is read as unsigned
-         * (TIFFReadDirEntryCheckedSrational casts only the numerator to
-         * int32_t), so -300/-2 is not 150 but -300/4294967294. */
-        {"SRATIONAL negative denominator",
+        /* SRATIONAL is two SLONGs: the denominator is signed too
+         * (issue #1026; it was read as unsigned, giving -300/4294967294).
+         * SMinSampleValue is read through TIFFReadDirEntryDoubleArray. */
+        {"SRATIONAL negative numerator and denominator",
          RawTiff::entryRaw(TIFFTAG_SMINSAMPLEVALUE, TIFF_SRATIONAL, 1,
                            encodeInts(format, 4,
                                       {static_cast<uint32_t>(-300),
                                        static_cast<uint32_t>(-2)})),
-         -300.0 / 4294967294.0},
+         150.0},
+        {"SRATIONAL negative denominator only",
+         RawTiff::entryRaw(
+             TIFFTAG_SMINSAMPLEVALUE, TIFF_SRATIONAL, 1,
+             encodeInts(format, 4, {uint32_t{7}, static_cast<uint32_t>(-2)})),
+         -3.5},
         {"FLOAT",
          RawTiff::entryRaw(TIFFTAG_SMINSAMPLEVALUE, TIFF_FLOAT, 1,
                            encodeFloat(format, 1.25f)),
@@ -434,6 +447,38 @@ TEST_P(DirReadTypesFormat, SMinSampleValueCoercesFromNumericWireTypes)
         EXPECT_TRUE(capture.warnings().empty());
         TIFFClose(tif);
     }
+}
+
+/*
+ * An unknown SRATIONAL tag is read through TIFFReadDirEntryFloatArray;
+ * both terms of each value are signed (issue #1026).
+ */
+TEST_P(DirReadTypesFormat, UnknownSrationalArrayHasSignedDenominators)
+{
+    const Format &format = GetParam();
+    constexpr uint32_t kTag = 65000;
+    MemoryTiff mem;
+    mem.data() = minimalFileWith(
+        format,
+        RawTiff::entryRaw(
+            kTag, TIFF_SRATIONAL, 3,
+            encodeInts(format, 4,
+                       {static_cast<uint32_t>(-300), static_cast<uint32_t>(-2),
+                        uint32_t{7}, static_cast<uint32_t>(-2), uint32_t{5},
+                        uint32_t{2}})));
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    uint32_t count = 0;
+    const float *values = nullptr;
+    ASSERT_EQ(TIFFGetField(tif, kTag, &count, &values), 1);
+    ASSERT_EQ(count, 3u);
+    ASSERT_NE(values, nullptr);
+    EXPECT_EQ(values[0], 150.0f);
+    EXPECT_EQ(values[1], -3.5f);
+    EXPECT_EQ(values[2], 2.5f);
+    EXPECT_TRUE(capture.errors().empty());
+    TIFFClose(tif);
 }
 
 /*
