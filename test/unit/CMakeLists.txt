@@ -60,6 +60,19 @@ set_target_properties(tiff_test_support PROPERTIES
                       CXX_STANDARD_REQUIRED ON
                       UNITY_BUILD OFF)
 
+# The black-box test executables, and the tools the tool suites spawn as
+# child processes, load the just-built tiff DLL on Windows and Cygwin;
+# prepend its directory to the PATH of each such test (the retired
+# TiffTest.cmake wrapper used to do this for the old harness).  The
+# white-box tests link the static tiff_unit archive and need no help.
+if(WIN32)
+  string(REPLACE ";" "\\;" tiff_test_path_rest "$ENV{PATH}")
+  set(tiff_test_path_env
+      "PATH=$<TARGET_FILE_DIR:tiff>\\;${tiff_test_path_rest}")
+elseif(CYGWIN)
+  set(tiff_test_path_env "PATH=$<TARGET_FILE_DIR:tiff>:$ENV{PATH}")
+endif()
+
 # tiff_unit_test(<name>) builds unit_<name> from test_<name>.cpp and
 # registers it with CTest under the "unit" label.
 function(tiff_unit_test name)
@@ -95,6 +108,10 @@ function(tiff_public_test name)
                         UNITY_BUILD OFF)
   add_test(NAME unit_${name} COMMAND unit_${name})
   set_tests_properties(unit_${name} PROPERTIES LABELS unit)
+  if(tiff_test_path_env)
+    set_property(TEST unit_${name} APPEND PROPERTY ENVIRONMENT
+                 "${tiff_test_path_env}")
+  endif()
 endfunction()
 
 tiff_unit_test(sanity)
