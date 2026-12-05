@@ -374,11 +374,11 @@ TEST_F(Zip, ZipQualityRangeIsValidated)
     EXPECT_EQ(TIFFSetField(tif, TIFFTAG_ZIPQUALITY, 13), 0);
     ASSERT_EQ(capture.errors().size(), 2u);
 
-    /* A rejected value is still stored and reported back.  Surprising,
-     * but encoding then uses it only after capping. */
+    /* A rejected value is not stored: the last accepted level stays in
+     * effect (#1023). */
     int quality = 0;
     ASSERT_EQ(TIFFGetField(tif, TIFFTAG_ZIPQUALITY, &quality), 1);
-    EXPECT_EQ(quality, 13);
+    EXPECT_EQ(quality, 12);
     TIFFClose(tif);
 }
 
@@ -392,10 +392,16 @@ TEST_F(Zip, InvalidSubcodecIsRejected)
     /* Only DEFLATE_SUBCODEC_ZLIB and DEFLATE_SUBCODEC_LIBDEFLATE are
      * valid.  (Setting LIBDEFLATE is itself rejected in zlib-only
      * builds, so it is not asserted here.) */
+    ASSERT_EQ(
+        TIFFSetField(tif, TIFFTAG_DEFLATE_SUBCODEC, DEFLATE_SUBCODEC_ZLIB), 1);
     EXPECT_EQ(TIFFSetField(tif, TIFFTAG_DEFLATE_SUBCODEC, 2), 0);
     ASSERT_EQ(capture.errors().size(), 1u);
     EXPECT_TRUE(isDiag(capture.errors()[0], "ZIPVSetField",
                        {"Invalid DeflateCodec value"}));
+    /* The rejected value is not stored (#1023). */
+    int subcodec = -1;
+    ASSERT_EQ(TIFFGetField(tif, TIFFTAG_DEFLATE_SUBCODEC, &subcodec), 1);
+    EXPECT_EQ(subcodec, DEFLATE_SUBCODEC_ZLIB);
     TIFFClose(tif);
 }
 

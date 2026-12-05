@@ -871,13 +871,14 @@ static void ZIPCleanup(TIFF *tif)
  * @brief Set Deflate quality or backend or delegate another tag.
  * @ingroup libtiff_private_deflate
  *
- * ZIPQUALITY and DEFLATE_SUBCODEC each consume int and store before
- * validation, so rejection retains the attempted value. Quality accepts
- * -1..12, caps zlib at nine, can call deflateParams on an active encoder,
+ * ZIPQUALITY and DEFLATE_SUBCODEC each consume int and validate it before
+ * storing it, so a rejected value leaves the previous setting in effect.
+ * Quality accepts -1..12, caps zlib at nine, can call deflateParams on an
+ * active encoder (a failure there also leaves the stored quality unchanged),
  * and frees cached libdeflate compressor after success. Backend accepts
  * zlib/libdeflate constants but rejects unavailable libdeflate support.
- * Parent tags follow their variadic contracts. Diagnostics/state/dependency
- * changes are not rolled back; no caller ownership transfer.
+ * Parent tags follow their variadic contracts. No caller ownership
+ * transfer.
  *
  * @param[in,out] tif Non-NULL live Deflate handle with predictor-prefixed
  * state and coherent raw buffers; serialise operations.
@@ -895,9 +896,10 @@ static int ZIPVSetField(TIFF *tif, uint32_t tag, va_list ap)
     switch (tag)
     {
         case TIFFTAG_ZIPQUALITY:
-            sp->zipquality = (int)va_arg(ap, int);
-            if (sp->zipquality < Z_DEFAULT_COMPRESSION ||
-                sp->zipquality > LIBDEFLATE_MAX_COMPRESSION_LEVEL)
+        {
+            int zipquality = (int)va_arg(ap, int);
+            if (zipquality < Z_DEFAULT_COMPRESSION ||
+                zipquality > LIBDEFLATE_MAX_COMPRESSION_LEVEL)
             {
                 TIFFErrorExtR(
                     tif, module,
@@ -908,7 +910,7 @@ static int ZIPVSetField(TIFF *tif, uint32_t tag, va_list ap)
 
             if (sp->state & ZSTATE_INIT_ENCODE)
             {
-                int cappedQuality = sp->zipquality;
+                int cappedQuality = zipquality;
                 if (cappedQuality > Z_BEST_COMPRESSION)
                 {
                     cappedQuality = Z_BEST_COMPRESSION;
@@ -920,6 +922,7 @@ static int ZIPVSetField(TIFF *tif, uint32_t tag, va_list ap)
                     return (0);
                 }
             }
+            sp->zipquality = zipquality;
 
 #if LIBDEFLATE_SUPPORT
             if (sp->libdeflate_enc)
@@ -930,17 +933,19 @@ static int ZIPVSetField(TIFF *tif, uint32_t tag, va_list ap)
 #endif
 
             return (1);
+        }
 
         case TIFFTAG_DEFLATE_SUBCODEC:
-            sp->subcodec = (int)va_arg(ap, int);
-            if (sp->subcodec != DEFLATE_SUBCODEC_ZLIB &&
-                sp->subcodec != DEFLATE_SUBCODEC_LIBDEFLATE)
+        {
+            int subcodec = (int)va_arg(ap, int);
+            if (subcodec != DEFLATE_SUBCODEC_ZLIB &&
+                subcodec != DEFLATE_SUBCODEC_LIBDEFLATE)
             {
                 TIFFErrorExtR(tif, module, "Invalid DeflateCodec value.");
                 return 0;
             }
 #if !LIBDEFLATE_SUPPORT
-            if (sp->subcodec == DEFLATE_SUBCODEC_LIBDEFLATE)
+            if (subcodec == DEFLATE_SUBCODEC_LIBDEFLATE)
             {
                 TIFFErrorExtR(tif, module,
                               "DeflateCodec = DEFLATE_SUBCODEC_LIBDEFLATE "
@@ -948,7 +953,9 @@ static int ZIPVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 return 0;
             }
 #endif
+            sp->subcodec = subcodec;
             return 1;
+        }
 
         default:
             return (*sp->vsetparent)(tif, tag, ap);
