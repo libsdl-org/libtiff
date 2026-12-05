@@ -2758,8 +2758,11 @@ int TIFFInitCCITTFax4(TIFF *tif, int scheme)
  * cached codes through state macros and invokes the installed fill callback
  * synchronously; NULL buf is valid only for a custom callback that
  * explicitly supports it. Can recover bad row lengths with diagnostics and
- * counter limits. After each row, discards the remaining bits up to the next
- * byte (FAXMODE_BYTEALIGN) or 16-bit word (FAXMODE_WORDALIGN) boundary.
+ * counter limits. A bad code word fails the decode after the current row,
+ * since without EOL codes the decoder cannot resynchronise. After each row,
+ * discards the remaining bits up to the next byte (FAXMODE_BYTEALIGN) or
+ * 16-bit word (FAXMODE_WORDALIGN) boundary of the input, counting the bits
+ * already loaded into the accumulator.
  * Updates the current run array, line/bit state and raw cursors; failure
  * can leave a partially filled current row and earlier output. No direct
  * allocation/client I/O or ownership transfer; a custom filler has its own
@@ -2784,6 +2787,7 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
 {
     DECLARE_STATE(tif, sp, "Fax3DecodeRLE");
     int mode = sp->b.mode;
+    int unexpectedBefore; /* bad code word count at the start of the row */
     (void)s;
     /* buf is advanced as rows are decoded, so whether the caller supplied a
      * buffer at all has to be remembered here. */
@@ -2811,7 +2815,17 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         printf("-------------------- %" PRIu32 "\n", tif->tif_dir.td_row);
         fflush(stdout);
 #endif
+        unexpectedBefore = sp->unexpectedReachedCount;
         EXPAND1D(EOFRLE);
+        if (sp->unexpectedReachedCount != unexpectedBefore)
+        {
+            /*
+             * A bad code word.  Without EOL codes there is no way to
+             * resynchronise, so the rest of the strile cannot be decoded
+             * reliably: fail, as for premature EOF.
+             */
+            goto EOFRLE;
+        }
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         /*
          * Cleanup at the end of the row.
@@ -2823,18 +2837,32 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         }
         else if (mode & FAXMODE_WORDALIGN)
         {
-            int n = BitsAvail - (BitsAvail & ~15);
-            ClrBits(n);
-            if (BitsAvail == 0 && !isAligned(cp, uint16_t))
+            /*
+             * The read position is BitsAvail bits before cp.  Discard the
+             * bits up to the next 16-bit boundary of the input.  The
+             * accumulator can already hold bytes of the next row, so when
+             * cp is odd that boundary may lie before cp (#989).
+             */
+            int n = (BitsAvail - (isAligned(cp, uint16_t) ? 0 : 8)) & 15;
+            if (n > BitsAvail)
             {
-                cp++;
+                /* The boundary is the one after cp: skip one more byte. */
+                ClrBits(BitsAvail);
+                if (cp < ep)
+                {
+                    cp++;
+                }
+            }
+            else
+            {
+                ClrBits(n);
             }
         }
         buf += sp->b.rowbytes;
         occ -= sp->b.rowbytes;
         sp->line++;
         continue;
-    EOFRLE: /* premature EOF */
+    EOFRLE: /* premature EOF or bad code word */
         Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);

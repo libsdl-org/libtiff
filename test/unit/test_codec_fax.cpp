@@ -6,7 +6,7 @@
  *
  * These tests characterise the current behaviour before any internal
  * refactoring.  Where behaviour is surprising, or a known defect is
- * involved, it is pinned with a comment citing the issue (#989, #1012)
+ * involved, it is pinned with a comment citing the issue (#1012)
  * rather than asserting what might be preferable.
  *
  * Decoder robustness is tested with hand-assembled strips (RawTiff),
@@ -454,20 +454,52 @@ TEST_F(FaxRle, RoundTrip) { roundTripPattern(COMPRESSION_CCITTRLE, 4); }
 
 TEST_F(FaxRlew, RoundTripOneRowPerStrip)
 {
-    /* One row per strip only: the RLE/W decoder misaligns rows within
-     * a strip and cannot read the multi-row-per-strip files libtiff
-     * itself writes (#989, pinned below). */
     roundTripPattern(COMPRESSION_CCITTRLEW, 1);
 }
 
-TEST_F(FaxRlew, MultiRowStripFailsToRoundTrip)
+TEST_F(FaxRlew, RoundTripMultiRowStrip)
 {
-    /* Pins #989: the encoder and decoder disagree about the word
-     * alignment of rows within a strip, so a multi-row RLE/W strip the
-     * library itself wrote does not read back.  Decoding loses sync
-     * partway in (here: at row 3 of 4), reports a "Bad code word"
-     * error for the misaligned row, leaves it white - and nonetheless
-     * returns the full strip size, as if the decode had succeeded. */
+    /* Regression test for #989: the decoder misaligned rows that start
+     * at an odd byte of the strip, so multi-row strips that the library
+     * itself wrote did not read back. */
+    roundTripPattern(COMPRESSION_CCITTRLEW, 4);
+}
+
+TEST_F(FaxRlew, RoundTripAllWidths)
+{
+    /* Regression test for #989: every width from 1 to 64 pixels, with
+     * all-white, all-black and patterned rows, so that encoded rows of
+     * every byte length and both word alignments occur within a strip. */
+    constexpr uint32_t kLength = 4;
+    for (uint32_t width = 1; width <= 64; width++)
+    {
+        SCOPED_TRACE("width " + std::to_string(width));
+        const size_t stride = rowBytes(width);
+        for (int kind = 0; kind < 3; kind++)
+        {
+            SCOPED_TRACE("kind " + std::to_string(kind));
+            std::vector<uint8_t> pixels =
+                kind == 2 ? patternRows(width, kLength)
+                          : std::vector<uint8_t>(stride * kLength,
+                                                 kind == 1 ? 0xFF : 0x00);
+            for (uint32_t y = 0; y < kLength; y++)
+            {
+                pixels[y * stride + stride - 1] &= lastByteMask(width);
+            }
+            MemoryTiff mem;
+            writeFaxImage(mem, COMPRESSION_CCITTRLEW, width, kLength, kLength,
+                          pixels);
+            expectImage(mem, width, kLength, pixels);
+        }
+    }
+}
+
+TEST_F(FaxRlew, MultiRowStripReadsBackAsOneStrip)
+{
+    /* Regression test for #989: a multi-row RLE/W strip written by the
+     * library reads back whole through TIFFReadEncodedStrip.  The
+     * decoder used to lose sync at row 3, report a "Bad code word"
+     * error for it, leave it white and still return the full size. */
     constexpr uint32_t kWidth = 13;
     constexpr uint32_t kLength = 4;
     const size_t stride = rowBytes(kWidth);
@@ -479,28 +511,49 @@ TEST_F(FaxRlew, MultiRowStripFailsToRoundTrip)
     ErrorCapture capture;
     TIFF *r = mem.open("r", capture.options());
     ASSERT_NE(r, nullptr);
-    std::vector<uint8_t> out(stride * kLength, 0);
+    std::vector<uint8_t> out(stride * kLength, 0xAA);
     const tmsize_t size = static_cast<tmsize_t>(out.size());
     EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
-    ASSERT_FALSE(capture.errors().empty());
-    EXPECT_TRUE(
-        isDiag(capture.errors()[0], "Fax3DecodeRLE", {"Bad code word"}));
-    ASSERT_FALSE(capture.warnings().empty());
-    EXPECT_TRUE(
-        isDiag(capture.warnings()[0], "Fax3DecodeRLE", {"Premature EOL"}));
-    /* The rows before the decoder lost sync are intact... */
-    for (uint32_t y = 0; y < kLength - 1; y++)
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+    for (uint32_t y = 0; y < kLength; y++)
     {
         EXPECT_EQ(out[y * stride], pixels[y * stride]) << "row " << y;
         EXPECT_EQ(out[y * stride + 1] & mask, pixels[y * stride + 1] & mask)
             << "row " << y;
     }
-    /* ...and the misaligned final row came back white, not as written
-     * (#989).  If this row round-trips, #989 has been fixed. */
-    const size_t last = (kLength - 1) * stride;
-    EXPECT_EQ(out[last], 0x00);
-    EXPECT_EQ(out[last + 1] & mask, 0x00);
-    EXPECT_NE(pixels[last], 0x00); /* the written row was not white */
+    TIFFClose(r);
+}
+
+TEST_F(FaxRle, BadCodeWordFailsTheStrip)
+{
+    /* Part of #989: a bad code word used to be reported as an error and
+     * the row replaced by white, yet TIFFReadEncodedStrip returned the
+     * full size.  Modified Huffman has no EOL codes to resynchronise on,
+     * so the decode now fails and the rows from the bad one on are
+     * zero-filled. */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 3;
+    /* Row 0: white 0 (00110101) black 8 (000101), padded to a byte.
+     * Row 1: ten zero bits and 10, which match no white code. */
+    const std::vector<uint8_t> strip = {0x35, 0x14, 0x00, 0x20, 0x00};
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTRLE, strip, kWidth, kLength, kLength);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(
+        isDiag(capture.errors()[0], "Fax3DecodeRLE", {"Bad code word"}));
+    EXPECT_EQ(out[0], 0xFF); /* row 0 decoded: all black */
+    for (size_t i = 1; i < out.size(); i++)
+    {
+        EXPECT_EQ(out[i], 0) << "byte " << i;
+    }
     TIFFClose(r);
 }
 
@@ -810,10 +863,7 @@ TEST_F(Fax4, RedecodingACorruptStripIsReproducible)
  * image is written with each of CCITT RLE, Group 3 1D, Group 3 2D and
  * Group 4 compression, and its strip is decoded into buffers prefilled
  * with 0x00 and 0xFF.  Both results must equal the source image, whose
- * padding bits are zero.
- *
- * CCITT RLEW is not covered: its decoder does not round-trip the output
- * of the encoder (issue #989). */
+ * padding bits are zero. */
 
 namespace
 {
@@ -888,6 +938,7 @@ TEST_F(Fax, DecodersZeroThePaddingBitsOfEachRow)
         uint32_t g3opts;
     } kCodecs[] = {
         {COMPRESSION_CCITTRLE, 0},
+        {COMPRESSION_CCITTRLEW, 0},
         {COMPRESSION_CCITTFAX3, 0},
         {COMPRESSION_CCITTFAX3, GROUP3OPT_2DENCODING},
         {COMPRESSION_CCITTFAX4, 0},
