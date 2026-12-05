@@ -154,18 +154,20 @@ extern "C"
      * SEEK_SET adds start_pos. If the seek fails, clears failbit and, when
      * the target lies beyond start_pos, extends the stream with null bytes
      * up to the target and seeks again. This can change bytes, position, and
-     * flags even on failure. An unrecognised whence performs no seek. Final
-     * tellp() is not normalised to the TIFF origin; nonzero-origin output is
-     * not reliably supported. No library diagnostic or allocation ownership
-     * transfer occurs; exceptions propagate.
+     * flags even on failure. An unrecognised whence performs no seek. The
+     * result is relative to start_pos, as for _tiffisSeekProc(), so a TIFF
+     * can be written at a nonzero initial put position. No library
+     * diagnostic or allocation ownership transfer occurs; exceptions
+     * propagate.
      *
      * @param[in,out] fd Live tiffos_data context.
      * @param[in] off Unsigned byte offset interpreted by whence.
      * @param[in] whence SEEK_SET, SEEK_CUR, or SEEK_END; any other value
      * leaves the position unchanged.
-     * @return The absolute underlying tellp() cast to uint64_t, or
-     * UINT64_MAX for an already-failed stream, a rejected offset conversion,
-     * or a stream that is still failed after the fallback.
+     * @return The resulting tellp() minus start_pos, or UINT64_MAX for an
+     * already-failed stream, a start position that could not be recorded, a
+     * rejected offset conversion, a stream that is still failed after the
+     * fallback, or a position before start_pos.
      */
     static uint64_t _tiffosSeekProc(thandle_t fd, uint64_t off, int whence);
     /**
@@ -188,37 +190,39 @@ extern "C"
      */
     static uint64_t _tiffisSeekProc(thandle_t fd, uint64_t off, int whence);
     /**
-     * @brief Query the absolute end position of the borrowed stream.
+     * @brief Query the size of the TIFF file in the borrowed stream.
      * @ingroup libtiff_private_streams
      *
      * Saves the put position, seeks to the end, then restores the saved
      * position. If the initial tellp() fails, returns zero without seeking. If
      * the end seek or end query fails, temporarily clears failbit to restore
      * the position, then reinstates the failed stream state; restoration
-     * itself is not guaranteed. The size does not subtract start_pos. Does not
-     * release or explicitly flush the stream, and emits no library
-     * diagnostic. Stream exceptions propagate.
+     * itself is not guaranteed. The size is measured from start_pos, the
+     * origin of the TIFF file. Does not release or explicitly flush the
+     * stream, and emits no library diagnostic. Stream exceptions propagate.
      *
      * @param[in,out] fd Live tiffos_data context.
-     * @return The absolute end position as uint64_t, or zero if the
-     * initial/end position query or end seek fails.
+     * @return The end position minus start_pos as uint64_t, or zero if the
+     * start position could not be recorded, the initial/end position query
+     * or end seek fails, or the end precedes start_pos.
      */
     static uint64_t _tiffosSizeProc(thandle_t fd);
     /**
-     * @brief Query the absolute end position of the borrowed stream.
+     * @brief Query the size of the TIFF file in the borrowed stream.
      * @ingroup libtiff_private_streams
      *
      * Saves the get position, seeks to the end, then restores the saved
      * position. If the initial tellg() fails, returns zero without seeking. If
      * the end seek or end query fails, temporarily clears failbit to restore
      * the position, then reinstates the failed stream state; restoration
-     * itself is not guaranteed. The size does not subtract start_pos. Does not
-     * release or explicitly flush the stream, and emits no library
-     * diagnostic. Stream exceptions propagate.
+     * itself is not guaranteed. The size is measured from start_pos, the
+     * origin of the TIFF file. Does not release or explicitly flush the
+     * stream, and emits no library diagnostic. Stream exceptions propagate.
      *
      * @param[in,out] fd Live tiffis_data context.
-     * @return The absolute end position as uint64_t, or zero if the
-     * initial/end position query or end seek fails.
+     * @return The end position minus start_pos as uint64_t, or zero if the
+     * start position could not be recorded, the initial/end position query
+     * or end seek fails, or the end precedes start_pos.
      */
     static uint64_t _tiffisSizeProc(thandle_t fd);
     /**
@@ -378,7 +382,7 @@ extern "C"
         ostream *os = data->stream;
 
         // if the stream has already failed, don't do anything
-        if (os->fail())
+        if (os->fail() || data->start_pos == ios::pos_type(-1))
         {
             return static_cast<uint64_t>(-1);
         }
@@ -480,7 +484,21 @@ extern "C"
             }
         }
 
-        return static_cast<uint64_t>(os->tellp());
+        // Report the position relative to the TIFF origin, as the istream
+        // seek procedure does: libtiff records these as file offsets.
+        ios::pos_type pos = os->tellp();
+        if (pos == ios::pos_type(-1))
+        {
+            return static_cast<uint64_t>(-1);
+        }
+
+        ios::off_type relative_pos = pos - data->start_pos;
+        if (relative_pos < 0)
+        {
+            return static_cast<uint64_t>(-1);
+        }
+
+        return static_cast<uint64_t>(relative_pos);
     }
 
     static uint64_t _tiffisSeekProc(thandle_t fd, uint64_t off, int whence)
@@ -586,7 +604,17 @@ extern "C"
         }
         os->seekp(pos);
 
-        return static_cast<uint64_t>(len);
+        // Report the size of the TIFF file, which starts at start_pos.
+        if (data->start_pos == ios::pos_type(-1))
+        {
+            return 0;
+        }
+        ios::off_type size = len - data->start_pos;
+        if (size < 0)
+        {
+            return 0;
+        }
+        return static_cast<uint64_t>(size);
     }
 
     static uint64_t _tiffisSizeProc(thandle_t fd)
@@ -623,7 +651,17 @@ extern "C"
         }
         data->stream->seekg(pos);
 
-        return static_cast<uint64_t>(len);
+        // Report the size of the TIFF file, which starts at start_pos.
+        if (data->start_pos == ios::pos_type(-1))
+        {
+            return 0;
+        }
+        ios::off_type size = len - data->start_pos;
+        if (size < 0)
+        {
+            return 0;
+        }
+        return static_cast<uint64_t>(size);
     }
 
     static int _tiffosCloseProc(thandle_t fd)

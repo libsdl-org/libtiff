@@ -44,8 +44,9 @@
  *
  * Creates a library-owned adapter around a borrowed seekable stream. The
  * stream must outlive the TIFF handle and any explicit adapter-release call.
- * Use a binary stream positioned at zero for supported operation; nonzero-
- * origin adapter limitations are described in @ref lifecycle_limits.
+ * The initial put position is the origin of the TIFF file: offsets in the
+ * file, and the positions and size the adapter reports, are relative to it,
+ * so a TIFF can be written after other data in the stream.
  *
  * Opens in wm mode, initialising a classic TIFF header at the stream origin.
  * Output callbacks cannot read; operations requiring readback are
@@ -76,8 +77,9 @@ extern TIFF *TIFFStreamOpen(const char *name, std::ostream *os);
  *
  * Creates a library-owned adapter around a borrowed seekable stream. The
  * stream must outlive the TIFF handle and any explicit adapter-release call.
- * Use a binary stream positioned at zero for supported operation; nonzero-
- * origin adapter limitations are described in @ref lifecycle_limits.
+ * The initial get position is the origin of the TIFF file: offsets in the
+ * file, and the positions and size the adapter reports, are relative to it,
+ * so a TIFF embedded after other data in the stream can be read.
  *
  * Opens in rm mode and reads the first TIFF directory. Mapping is disabled,
  * and the write callback does not write. Reads and seeks change position and
