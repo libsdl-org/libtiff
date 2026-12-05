@@ -106,6 +106,10 @@ Bug fixes:
 * TIFFCheckpointDirectory(), TIFFAppendToStrip(): fail if seeking to the end of
   the file fails, without storing a bad strip offset (:issue:`1001`)
 
+* TIFFCheckpointDirectory(): a strip or tile partly written before the
+  checkpoint is moved to the end of the file when continued, instead of
+  overlapping the checkpointed directory (:issue:`979`)
+
 * _TIFFRewriteField(): stop the search at the end of the directory, instead of
   patching bytes after it when the tag is absent (:issue:`970`)
 

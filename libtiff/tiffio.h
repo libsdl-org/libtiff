@@ -3210,9 +3210,12 @@ extern "C"
      * in-place swapping can change array contents. Attempts strip setup without
      * checking its result first. Always seeks to EOF and resets the image write
      * offset afterwards, even when the IFD write failed; a failed seek is
-     * diagnosed and returns zero. A checkpoint is not a guarantee that buffered
-     * pixel data is complete or decoder-ready. Read-only handling in the shared
-     * writer is a success no-op, but surrounding setup/seek can still run.
+     * diagnosed and returns zero. A strip or tile partly written before the
+     * checkpoint is moved to EOF when more data is appended to it, so that it
+     * stays contiguous and does not overlap the checkpointed IFD. A checkpoint
+     * is not a guarantee that buffered pixel data is complete or
+     * decoder-ready. Read-only handling in the shared writer is a success
+     * no-op, but surrounding setup/seek can still run.
      *
      * @param[in,out] tif Non-NULL live handle with matching schema/state;
      * serialise access externally.
@@ -4861,16 +4864,18 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * Assigns the cached continuation offset (tif_curoff) and clears the saved
      * reusable-extent boundary without seeking, validating file layout,
      * writing, allocating, or diagnosing. The offset only matters when further
-     * data is appended to a strile that already has an offset: it is then
-     * taken as the current write position for size and boundary bookkeeping,
-     * but no seek to it is performed. It does not choose the location of a new
-     * strile: for a strile with no offset, or after the offset is reset to
-     * zero, the next append reuses the strile's existing on-disk slot when the
-     * new data fits and otherwise appends at EOF, ignoring any nonzero value.
-     * TIFFWriteEncodedStrip() and TIFFWriteEncodedTile() reset the offset to
-     * zero on entry, and TIFFWriteScanline() and TIFFWriteRawStrip() reset it
-     * when the strip changes. Does not set IFD metadata offsets, prevent
-     * overlap, flush buffers, or transfer ownership.
+     * data is appended to a strile that already has an offset: if it equals
+     * the end of that strile's data it is taken as the current write position
+     * for size and boundary bookkeeping, but no seek to it is performed;
+     * otherwise the strile's data is first moved to EOF. It does not choose the
+     * location of a new strile: for a strile with no offset, or after the
+     * offset is reset to zero, the next append reuses the strile's existing
+     * on-disk slot when the new data fits and otherwise appends at EOF,
+     * ignoring any nonzero value. TIFFWriteEncodedStrip() and
+     * TIFFWriteEncodedTile() reset the offset to zero on entry, and
+     * TIFFWriteScanline() and TIFFWriteRawStrip() reset it when the strip
+     * changes. Does not set IFD metadata offsets, prevent overlap, flush
+     * buffers, or transfer ownership.
      *
      * @param[in,out] tif Non-NULL live handle; serialise access externally.
      * @param[in] off Continuation offset in file bytes for the strile being

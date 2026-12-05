@@ -56,6 +56,9 @@ worst get a tiff read error for the first strip/tile encountered that
 is incomplete, but you will at least get all the valid data in the file
 before that.  When the file is complete, just use
 :c:func:`TIFFWriteDirectory` as usual to finish it off cleanly.
+A strip or tile that was partly written before the checkpoint is moved
+to the end of the file when more data is written to it, so that it does
+not overlap the checkpointed directory.
 
 The :c:func:`TIFFSetWriteOffset` sets the current write offset for image data
 (i.e.pixels). The offset for writing the directory (:ref:`IFD <ImageFileDirectory>`)

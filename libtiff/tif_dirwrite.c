@@ -357,7 +357,13 @@ int TIFFCheckpointDirectory(TIFF *tif)
         (void)TIFFSetupStrips(tif);
     }
     rc = TIFFWriteDirectorySec(tif, TRUE, FALSE, NULL);
-    /* New data goes at the end of the file, after the directory. */
+    /* The directory may have been written after the strip or tile being
+     * written, so new data must go at the end of the file.  The write
+     * offset no longer matches the end of a strip or tile in progress, so
+     * TIFFAppendToStrip() moves that strip or tile to the end of the file
+     * before continuing it.  If the seek fails, the write position is
+     * unknown: (uint64_t)-1 never matches the end of a strip either, so the
+     * same relocation is attempted on the next append. */
     eof = TIFFSeekFile(tif, 0, SEEK_END);
     if (eof == (uint64_t)-1)
     {

@@ -1128,7 +1128,8 @@ static int TIFFGrowStrips(TIFF *tif, uint32_t delta, const char *module)
  *
  * Validates current arrays/index, chooses existing reusable extent or EOF,
  * resets counts when starting a write, and moves previously appended bytes
- * to EOF if they outgrow a reused extent. Temporary copying storage is
+ * to EOF if they outgrow a reused extent or no longer end at the write
+ * offset (as after TIFFCheckpointDirectory()). Temporary copying storage is
  * freed on ordinary exits. Checks EOF seeks and file-size wrap and reports
  * I/O/allocation failures; a failed EOF seek leaves the strile offset and
  * byte count unchanged. May modify earlier bytes and array offsets/counts
@@ -1157,8 +1158,9 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
 {
     static const char module[] = "TIFFAppendToStrip";
     TIFFDirectory *td = &tif->tif_dir;
-    uint64_t m;
+    uint64_t m = 0;
     int64_t old_byte_count = -1;
+    int relocate;
 
     /* Some security checks */
     if (td->td_stripoffset_p == NULL)
@@ -1238,30 +1240,45 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
         td->td_stripbytecount_p[strip] = 0;
     }
 
-    m = tif->tif_curoff + (uint64_t)cc;
-    if (!(tif->tif_flags & TIFF_BIGTIFF))
+    /*
+     * Continuing a strip/tile whose data does not end at the write position.
+     * TIFFCheckpointDirectory() does this: it may write the directory just
+     * after the data of the strip in progress, and moves the write position
+     * to the end of the file.  Appending at the write position would leave
+     * the directory inside the strip's byte range, so move the strip to the
+     * end of the file first, as below.
+     */
+    relocate = tif->tif_curoff !=
+               td->td_stripoffset_p[strip] + td->td_stripbytecount_p[strip];
+
+    if (!relocate)
     {
-        m = (uint32_t)m;
-    }
-    if ((m < tif->tif_curoff) || (m < (uint64_t)cc))
-    {
-        TIFFErrorExtR(tif, module, "Maximum TIFF file size exceeded");
-        return (0);
+        m = tif->tif_curoff + (uint64_t)cc;
+        if (!(tif->tif_flags & TIFF_BIGTIFF))
+        {
+            m = (uint32_t)m;
+        }
+        if ((m < tif->tif_curoff) || (m < (uint64_t)cc))
+        {
+            TIFFErrorExtR(tif, module, "Maximum TIFF file size exceeded");
+            return (0);
+        }
+
+        /* Ouch: we have detected that we are rewriting in place a strip/tile
+         * with several calls to TIFFAppendToStrip(). The first call was with
+         * a size smaller than the previous size of the strip/tile, so we
+         * opted to rewrite in place, but a following call causes us to go
+         * outsize of the strip/tile area, so we have to finally go for a
+         * append-at-end-of-file strategy, and start by moving what we already
+         * wrote. */
+        relocate = tif->tif_lastvalidoff != 0 && m > tif->tif_lastvalidoff &&
+                   td->td_stripbytecount_p[strip] > 0;
     }
 
-    if (tif->tif_lastvalidoff != 0 && m > tif->tif_lastvalidoff &&
-        td->td_stripbytecount_p[strip] > 0)
+    if (relocate)
     {
-        /* Ouch: we have detected that we are rewriting in place a strip/tile */
-        /* with several calls to TIFFAppendToStrip(). The first call was with */
-        /* a size smaller than the previous size of the strip/tile, so we */
-        /* opted to rewrite in place, but a following call causes us to go */
-        /* outsize of the strip/tile area, so we have to finally go for a */
-        /* append-at-end-of-file strategy, and start by moving what we already
-         */
-        /* wrote. */
         tmsize_t tempSize;
-        void *temp;
+        void *temp = NULL;
         uint64_t offsetRead;
         uint64_t offsetWrite;
         uint64_t toCopy = td->td_stripbytecount_p[strip];
@@ -1298,11 +1315,14 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
             return (0);
         }
 
-        temp = _TIFFmallocExt(tif, tempSize);
-        if (temp == NULL)
+        if (tempSize > 0)
         {
-            TIFFErrorExtR(tif, module, "No space for output buffer");
-            return (0);
+            temp = _TIFFmallocExt(tif, tempSize);
+            if (temp == NULL)
+            {
+                TIFFErrorExtR(tif, module, "No space for output buffer");
+                return (0);
+            }
         }
 
         tif->tif_flags |= TIFF_DIRTYSTRIP;
@@ -1344,7 +1364,10 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
             td->td_stripbytecount_p[strip] += (uint64_t)chunkSize;
             toCopy -= (uint64_t)chunkSize;
         }
-        _TIFFfreeExt(tif, temp);
+        if (temp != NULL)
+        {
+            _TIFFfreeExt(tif, temp);
+        }
 
         /* Append the data of this call */
         offsetWrite += (uint64_t)cc;
