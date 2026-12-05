@@ -1437,8 +1437,11 @@ struct SeekFailFile
     uint8_t bytes[kSeekFailBufferSize];
     toff_t offset;
     toff_t size;
+    /* Nonzero: fail the n-th SEEK_END call from now (1 = the next). */
     int failNextSeekToEnd;
     int observedSeekFailure;
+    /* SEEK_END calls, failed ones included. */
+    int seekToEndCalls;
 };
 
 tmsize_t seekFailRead(thandle_t handle, void *buffer, tmsize_t size)
@@ -1479,11 +1482,14 @@ toff_t seekFailSeek(thandle_t handle, toff_t offset, int whence)
 {
     SeekFailFile *file = (SeekFailFile *)handle;
     toff_t base;
-    if (whence == SEEK_END && file->failNextSeekToEnd)
+    if (whence == SEEK_END)
     {
-        file->failNextSeekToEnd = 0;
-        file->observedSeekFailure = 1;
-        return (toff_t)-1;
+        file->seekToEndCalls++;
+        if (file->failNextSeekToEnd && --file->failNextSeekToEnd == 0)
+        {
+            file->observedSeekFailure = 1;
+            return (toff_t)-1;
+        }
     }
     if (whence == SEEK_SET)
     {
@@ -1518,11 +1524,12 @@ int seekFailMap(thandle_t, void **, toff_t *) { return 0; }
 
 void seekFailUnmap(thandle_t, void *, toff_t) {}
 
-TiffPtr openSeekFailFile(SeekFailFile &file, const char *name, const char *mode)
+TiffPtr openSeekFailFile(SeekFailFile &file, const char *name, const char *mode,
+                         TIFFOpenOptions *opts = nullptr)
 {
-    return adopt(TIFFClientOpen(name, mode, (thandle_t)&file, seekFailRead,
-                                seekFailWrite, seekFailSeek, seekFailClose,
-                                seekFailSize, seekFailMap, seekFailUnmap));
+    return adopt(TIFFClientOpenExt(
+        name, mode, (thandle_t)&file, seekFailRead, seekFailWrite, seekFailSeek,
+        seekFailClose, seekFailSize, seekFailMap, seekFailUnmap, opts));
 }
 
 void setSeekFailFields(TIFF *tif)
@@ -1540,7 +1547,7 @@ void setSeekFailFields(TIFF *tif)
 
 void runSeekFailureMainDirectory(const char *mode)
 {
-    SeekFailFile file = {{0}, 0, 0, 0, 0};
+    SeekFailFile file = {{0}, 0, 0, 0, 0, 0};
     TiffPtr tif = openSeekFailFile(file, "seek-failure", mode);
     ASSERT_NE(tif, nullptr);
     TIFF *t = tif.get();
@@ -1563,7 +1570,7 @@ void runSeekFailureMainDirectory(const char *mode)
 
 void runSeekFailureCustomDirectory(const char *mode)
 {
-    SeekFailFile file = {{0}, 0, 0, 0, 0};
+    SeekFailFile file = {{0}, 0, 0, 0, 0, 0};
     TiffPtr tif = openSeekFailFile(file, "seek-failure-custom", mode);
     ASSERT_NE(tif, nullptr);
     TIFF *t = tif.get();
@@ -1909,6 +1916,270 @@ TEST(CustomDirectoryEmpty, IsRejectedWithAClearError)
     /* Back to the main directory, so that TIFFClose() does not try to
      * write the EXIF directory as a main IFD. */
     ASSERT_EQ(TIFFSetDirectory(t, 0), 1);
+}
+
+/* #1001: a failing SEEK_END in TIFFCheckpointDirectory() and
+ * TIFFAppendToStrip(). */
+
+/* Fields of a kWidth x 2 image with one row per strip. */
+void setTwoStripFields(TIFF *tif)
+{
+    ASSERT_NO_FATAL_FAILURE(setImage(tif, "seek", 2, 1));
+}
+
+/* Reopen `file` for reading and check both strips of a two-strip image. */
+void expectTwoStrips(SeekFailFile &file, uint8_t fill0, uint8_t fill1)
+{
+    file.offset = 0;
+    file.failNextSeekToEnd = 0;
+    ErrorCapture cap;
+    TiffPtr tif = openSeekFailFile(file, "reread", "r", cap.options());
+    ASSERT_NE(tif, nullptr) << joined(cap.errors());
+    expectFill(tif.get(), 0, fill0, 1);
+    expectFill(tif.get(), 1, fill1, 1);
+}
+
+/* The number of SEEK_END calls made by TIFFCheckpointDirectory() after
+ * writing strip 0 of a two-strip image. */
+int checkpointSeekToEndCalls(const char *mode)
+{
+    static SeekFailFile file;
+    file = SeekFailFile{};
+    ErrorCapture cap;
+    TiffPtr tif = openSeekFailFile(file, "count", mode, cap.options());
+    EXPECT_NE(tif, nullptr);
+    if (!tif)
+    {
+        return 0;
+    }
+    setTwoStripFields(tif.get());
+    writeFill(tif.get(), 0, 0x21, 1);
+    const int before = file.seekToEndCalls;
+    EXPECT_EQ(TIFFCheckpointDirectory(tif.get()), 1);
+    return file.seekToEndCalls - before;
+}
+
+class SeekToEndFailure : public ::testing::TestWithParam<const char *>
+{
+};
+
+TEST_P(SeekToEndFailure, CheckpointReportsTheFailedSeek)
+{
+    /* The last SEEK_END of TIFFCheckpointDirectory() is its own; the
+     * earlier ones place and link the directory. */
+    const int calls = checkpointSeekToEndCalls(GetParam());
+    ASSERT_GE(calls, 1);
+
+    static SeekFailFile file;
+    file = SeekFailFile{};
+    ErrorCapture cap;
+    {
+        TiffPtr tif = openSeekFailFile(file, "ckpt", GetParam(), cap.options());
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setTwoStripFields(t));
+        ASSERT_NO_FATAL_FAILURE(writeFill(t, 0, 0x21, 1));
+        file.failNextSeekToEnd = calls;
+        EXPECT_EQ(TIFFCheckpointDirectory(t), 0)
+            << "TIFFCheckpointDirectory() ignored a failed seek";
+        EXPECT_TRUE(file.observedSeekFailure);
+        EXPECT_TRUE(
+            anyDiag(cap.errors(), "TIFFCheckpointDirectory", "Seek error"))
+            << joined(cap.errors());
+
+        /* Writing continues normally after the transient failure. */
+        ASSERT_NO_FATAL_FAILURE(writeFill(t, 1, 0x22, 1));
+    }
+    ASSERT_NO_FATAL_FAILURE(expectTwoStrips(file, 0x21, 0x22));
+}
+
+TEST_P(SeekToEndFailure, NewStripReportsTheFailedSeekAndKeepsNoOffset)
+{
+    static SeekFailFile file;
+    file = SeekFailFile{};
+    ErrorCapture cap;
+    {
+        TiffPtr tif =
+            openSeekFailFile(file, "append", GetParam(), cap.options());
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setTwoStripFields(t));
+
+        uint8_t row[kWidth];
+        memset(row, 0x31, sizeof(row));
+        file.failNextSeekToEnd = 1;
+        EXPECT_EQ(TIFFWriteEncodedStrip(t, 0, row, sizeof(row)), -1);
+        EXPECT_TRUE(file.observedSeekFailure);
+        EXPECT_TRUE(anyDiag(cap.errors(), "TIFFAppendToStrip", "Seek error"))
+            << joined(cap.errors());
+        EXPECT_FALSE(anyDiag(cap.errors(), "TIFFAppendToStrip", "Maximum"))
+            << joined(cap.errors());
+        EXPECT_EQ(TIFFGetStrileOffset(t, 0), 0u)
+            << "the failed seek result was stored as the strip offset";
+
+        /* The directory can still be written once both strips are. */
+        ASSERT_NO_FATAL_FAILURE(writeFill(t, 0, 0x31, 1));
+        ASSERT_NO_FATAL_FAILURE(writeFill(t, 1, 0x32, 1));
+    }
+    ASSERT_NO_FATAL_FAILURE(expectTwoStrips(file, 0x31, 0x32));
+}
+
+TEST_P(SeekToEndFailure, RelocatingAnInPlaceRewriteReportsTheFailedSeek)
+{
+    /* A strip rewritten in place ("r+") that outgrows its old space is
+     * moved to the end of the file; the seek to the end fails. */
+    static SeekFailFile file;
+    file = SeekFailFile{};
+    ErrorCapture cap;
+    {
+        TiffPtr tif =
+            openSeekFailFile(file, "inplace", GetParam(), cap.options());
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(setImage(tif.get(), "inplace", 2, 2));
+        ASSERT_NO_FATAL_FAILURE(writeFill(tif.get(), 0, 0x41, 2));
+    }
+    file.offset = 0;
+    uint64_t oldOffset = 0;
+    {
+        TiffPtr tif = openSeekFailFile(file, "inplace", "r+", cap.options());
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        oldOffset = TIFFGetStrileOffset(t, 0);
+        ASSERT_NE(oldOffset, 0u);
+
+        uint8_t part[kWidth * 2];
+        memset(part, 0x42, sizeof(part));
+        /* Half the old size: rewritten in place. */
+        ASSERT_EQ(TIFFWriteRawStrip(t, 0, part, kWidth), (tmsize_t)kWidth);
+        EXPECT_EQ(TIFFGetStrileOffset(t, 0), oldOffset);
+
+        /* Past the old size: the strip has to move. */
+        file.failNextSeekToEnd = 1;
+        EXPECT_EQ(TIFFWriteRawStrip(t, 0, part, sizeof(part)), -1);
+        EXPECT_TRUE(file.observedSeekFailure);
+        EXPECT_TRUE(anyDiag(cap.errors(), "TIFFAppendToStrip", "Seek error"))
+            << joined(cap.errors());
+        EXPECT_EQ(TIFFGetStrileOffset(t, 0), oldOffset);
+        EXPECT_EQ(TIFFGetStrileByteCount(t, 0), (uint64_t)kWidth);
+    }
+
+    file.offset = 0;
+    TiffPtr tif = openSeekFailFile(file, "inplace", "r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    /* The directory was written and the strip is where it was.  (The
+     * reader replaces the short byte count with the expected one.) */
+    EXPECT_EQ(TIFFGetStrileOffset(tif.get(), 0), oldOffset);
+}
+
+INSTANTIATE_TEST_SUITE_P(Formats, SeekToEndFailure,
+                         ::testing::Values("w", "w8"));
+
+/* #1001: a strip moved to the end of the file is copied using its byte
+ * count, which an "r+" file supplies.  The reader replaces bad byte counts
+ * only for uncompressed images with more than two strips, or with one
+ * strip, so a compressed two-tile file keeps whatever count it has. */
+constexpr uint32_t kTileSide = 16;
+constexpr tmsize_t kTileBytes = kTileSide * kTileSide;
+
+/* Write a little-endian BigTIFF with two PackBits raw tiles, then store
+ * tile1ByteCount as the byte count of tile 1, as a crafted file could. */
+void writeTwoTileFile(MemoryTiff &mem, ErrorCapture &cap,
+                      uint64_t tile1ByteCount)
+{
+    {
+        TiffPtr tif = adopt(mem.open("w8l", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_TRUE(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 2 * kTileSide));
+        ASSERT_TRUE(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kTileSide));
+        ASSERT_TRUE(TIFFSetField(t, TIFFTAG_TILEWIDTH, kTileSide));
+        ASSERT_TRUE(TIFFSetField(t, TIFFTAG_TILELENGTH, kTileSide));
+        ASSERT_TRUE(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8));
+        ASSERT_TRUE(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1));
+        ASSERT_TRUE(
+            TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK));
+        ASSERT_TRUE(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG));
+        ASSERT_TRUE(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_PACKBITS));
+        std::vector<uint8_t> tile((size_t)kTileBytes, 0x11);
+        ASSERT_EQ(TIFFWriteRawTile(t, 0, tile.data(), kTileBytes), kTileBytes);
+        std::fill(tile.begin(), tile.end(), 0x22);
+        ASSERT_EQ(TIFFWriteRawTile(t, 1, tile.data(), kTileBytes), kTileBytes);
+    }
+
+    /* Point TileByteCounts at a new LONG8 array {kTileBytes, count}. */
+    std::vector<uint8_t> &d = mem.data();
+    auto get = [&d](size_t off, int n)
+    {
+        uint64_t v = 0;
+        for (int i = n - 1; i >= 0; i--)
+        {
+            v = (v << 8) | d[off + (size_t)i];
+        }
+        return v;
+    };
+    auto put = [&d](size_t off, int n, uint64_t v)
+    {
+        for (int i = 0; i < n; i++, v >>= 8)
+        {
+            d[off + (size_t)i] = (uint8_t)v;
+        }
+    };
+    ASSERT_GE(d.size(), 16u);
+    const size_t ifd = (size_t)get(8, 8);
+    ASSERT_LE(ifd + 8, d.size());
+    const uint64_t n = get(ifd, 8);
+    for (uint64_t i = 0; i < n; i++)
+    {
+        const size_t e = ifd + 8 + (size_t)i * 20;
+        ASSERT_LE(e + 20, d.size());
+        if (get(e, 2) == TIFFTAG_TILEBYTECOUNTS)
+        {
+            const size_t array = d.size();
+            d.resize(array + 16);
+            put(array, 8, (uint64_t)kTileBytes);
+            put(array + 8, 8, tile1ByteCount);
+            put(e + 2, 2, TIFF_LONG8);
+            put(e + 4, 8, 2);
+            put(e + 12, 8, array);
+            return;
+        }
+    }
+    FAIL() << "no TileByteCounts entry";
+}
+
+/* Rewrite tile 0 in place, then write tile 1, whose byte count from the
+ * file is bogus.  Moving tile 1 must fail with the given error before
+ * anything is changed or written. */
+void expectTile1RelocationRejected(uint64_t tile1ByteCount, const char *phrase)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ASSERT_NO_FATAL_FAILURE(writeTwoTileFile(mem, cap, tile1ByteCount));
+
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr) << joined(cap.errors());
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFGetStrileByteCount(t, 1), tile1ByteCount);
+    const uint64_t offset1 = TIFFGetStrileOffset(t, 1);
+
+    std::vector<uint8_t> tile((size_t)kTileBytes, 0x33);
+    ASSERT_EQ(TIFFWriteRawTile(t, 0, tile.data(), kTileBytes), kTileBytes)
+        << joined(cap.errors());
+    const size_t size = mem.data().size();
+    EXPECT_EQ(TIFFWriteRawTile(t, 1, tile.data(), kTileBytes), -1);
+    EXPECT_TRUE(anyDiag(cap.errors(), "TIFFAppendToStrip", phrase))
+        << joined(cap.errors());
+    EXPECT_EQ(mem.data().size(), size);
+    EXPECT_EQ(TIFFGetStrileOffset(t, 1), offset1);
+    EXPECT_EQ(TIFFGetStrileByteCount(t, 1), tile1ByteCount);
+}
+
+TEST(RelocateCorruptByteCount, SizeSumWrapsAroundAndBack)
+{
+    /* offsetWrite + count wraps around, and adding the tile's size takes
+     * the sum back above offsetWrite. */
+    expectTile1RelocationRejected(UINT64_MAX - 100,
+                                  "Maximum TIFF file size exceeded");
 }
 
 } // namespace

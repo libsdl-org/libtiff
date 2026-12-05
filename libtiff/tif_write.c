@@ -1129,10 +1129,10 @@ static int TIFFGrowStrips(TIFF *tif, uint32_t delta, const char *module)
  * Validates current arrays/index, chooses existing reusable extent or EOF,
  * resets counts when starting a write, and moves previously appended bytes
  * to EOF if they outgrow a reused extent. Temporary copying storage is
- * freed on ordinary exits. Checks classic-file wrap and reports
- * I/O/allocation failures, but EOF seeks/metadata additions are not all
- * checked. May modify earlier bytes and array offsets/counts before
- * failure; no overlap proof, rollback, IFD persistence, or durability
+ * freed on ordinary exits. Checks EOF seeks and file-size wrap and reports
+ * I/O/allocation failures; a failed EOF seek leaves the strile offset and
+ * byte count unchanged. May modify earlier bytes and array offsets/counts
+ * before failure; no overlap proof, rollback, IFD persistence, or durability
  * guarantee. Seeks, reads and writes through the client procedures and
  * dispatches diagnostics; does not touch the raw buffer. No handle or
  * caller-buffer ownership transfers. See @ref image_transfers.
@@ -1219,7 +1219,13 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
              * Seek to end of file, and set that as our location to
              * write this strip.
              */
-            td->td_stripoffset_p[strip] = TIFFSeekFile(tif, 0, SEEK_END);
+            uint64_t eof = TIFFSeekFile(tif, 0, SEEK_END);
+            if (eof == (uint64_t)-1)
+            {
+                TIFFErrorExtR(tif, module, "Seek error");
+                return (0);
+            }
+            td->td_stripoffset_p[strip] = eof;
             tif->tif_flags |= TIFF_DIRTYSTRIP;
         }
 
@@ -1271,8 +1277,21 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
 
         offsetRead = td->td_stripoffset_p[strip];
         offsetWrite = TIFFSeekFile(tif, 0, SEEK_END);
+        if (offsetWrite == (uint64_t)-1)
+        {
+            TIFFErrorExtR(tif, module, "Seek error");
+            return (0);
+        }
 
-        m = offsetWrite + (uint64_t)toCopy + (uint64_t)cc;
+        /* Check each addition separately: if offsetWrite + toCopy wraps,
+         * adding cc can take the sum back above offsetWrite. */
+        if (toCopy > UINT64_MAX - offsetWrite ||
+            (uint64_t)cc > UINT64_MAX - offsetWrite - toCopy)
+        {
+            TIFFErrorExtR(tif, module, "Maximum TIFF file size exceeded");
+            return (0);
+        }
+        m = offsetWrite + toCopy + (uint64_t)cc;
         if (!(tif->tif_flags & TIFF_BIGTIFF) && m != (uint32_t)m)
         {
             TIFFErrorExtR(tif, module, "Maximum TIFF file size exceeded");

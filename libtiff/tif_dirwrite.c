@@ -348,14 +348,23 @@ int TIFFDeferStrileArrayWriting(TIFF *tif)
  */
 int TIFFCheckpointDirectory(TIFF *tif)
 {
+    static const char module[] = "TIFFCheckpointDirectory";
     int rc;
+    uint64_t eof;
     /* Setup the strips arrays, if they haven't already been. */
     if (tif->tif_dir.td_stripoffset_p == NULL)
     {
         (void)TIFFSetupStrips(tif);
     }
     rc = TIFFWriteDirectorySec(tif, TRUE, FALSE, NULL);
-    (void)TIFFSetWriteOffset(tif, TIFFSeekFile(tif, 0, SEEK_END));
+    /* New data goes at the end of the file, after the directory. */
+    eof = TIFFSeekFile(tif, 0, SEEK_END);
+    if (eof == (uint64_t)-1)
+    {
+        TIFFErrorExtR(tif, module, "Seek error");
+        rc = 0;
+    }
+    TIFFSetWriteOffset(tif, eof);
     return rc;
 }
 

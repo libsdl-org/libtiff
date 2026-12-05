@@ -3209,16 +3209,16 @@ extern "C"
      * Retains directory arrays/codec context for continued writing, although
      * in-place swapping can change array contents. Attempts strip setup without
      * checking its result first. Always seeks to EOF and resets the image write
-     * offset afterwards, even when the IFD write failed; that seek result is
-     * not checked. A checkpoint is not a guarantee that buffered pixel data is
-     * complete or decoder-ready. Read-only handling in the shared writer is a
-     * success no-op, but surrounding setup/seek can still run.
+     * offset afterwards, even when the IFD write failed; a failed seek is
+     * diagnosed and returns zero. A checkpoint is not a guarantee that buffered
+     * pixel data is complete or decoder-ready. Read-only handling in the shared
+     * writer is a success no-op, but surrounding setup/seek can still run.
      *
      * @param[in,out] tif Non-NULL live handle with matching schema/state;
      * serialise access externally.
      * @return Shared writer result: one on completion/read-only no-op, zero on
-     * detected writer failure; EOF reposition/setup failures are not
-     * independently reflected.
+     * detected writer failure or a failed EOF seek; strip setup failures are
+     * not independently reflected.
      */
     extern int TIFFCheckpointDirectory(TIFF *tif);
     /**
