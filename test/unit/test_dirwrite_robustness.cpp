@@ -1757,3 +1757,131 @@ TEST(DeferStrileWriting, AllConfigurations)
         }
     }
 }
+
+/* ===================================================================== */
+/* Regression tests for #970, #1003, #1001 and #979.                     */
+/* ===================================================================== */
+
+namespace
+{
+
+/* Whether any of `msgs` is a diagnostic of `module` containing `phrase`. */
+bool anyDiag(const std::vector<std::string> &msgs, const std::string &module,
+             const std::string &phrase)
+{
+    return std::any_of(
+        msgs.begin(), msgs.end(), [&](const std::string &m)
+        { return static_cast<bool>(isDiag(m, module, {phrase})); });
+}
+
+/* Write a kWidth x 2 image, one strip, to `mem` with the given mode. */
+void writeTwoRowImage(MemoryTiff &mem, ErrorCapture &cap, const char *mode)
+{
+    TiffPtr tif = adopt(mem.open(mode, cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setImage(tif.get(), "rewrite", 2, 2));
+    ASSERT_NO_FATAL_FAILURE(writeFill(tif.get(), 0, 0x5A, 2));
+}
+
+/* #970: _TIFFRewriteField() of a tag that is not in the directory must
+ * report it, stop at the end of the directory and change nothing. */
+class RewriteFieldAbsent : public ::testing::TestWithParam<const char *>
+{
+};
+
+TEST_P(RewriteFieldAbsent, IsReportedAndLeavesTheFileUnchanged)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ASSERT_NO_FATAL_FAILURE(writeTwoRowImage(mem, cap, GetParam()));
+    const std::vector<uint8_t> before = mem.data();
+
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    uint32_t value = 0xDEADBEEF;
+    EXPECT_EQ(
+        _TIFFRewriteField(tif.get(), TIFFTAG_COPYRIGHT, TIFF_LONG, 1, &value),
+        0);
+    EXPECT_TRUE(anyDiag(cap.errors(), "TIFFResetField", "Could not find tag"))
+        << joined(cap.errors());
+    EXPECT_FALSE(anyDiag(cap.errors(), "TIFFResetField", "Can not read"))
+        << "the scan read past the directory:\n"
+        << joined(cap.errors());
+    tif.reset();
+    EXPECT_EQ(mem.data(), before);
+}
+
+INSTANTIATE_TEST_SUITE_P(Formats, RewriteFieldAbsent,
+                         ::testing::Values("w", "w8", "wb", "w8b"));
+
+/* Little-endian 16- and 32-bit stores, for building a file by hand. */
+void put16(std::vector<uint8_t> &f, size_t at, uint16_t v)
+{
+    f[at] = (uint8_t)(v & 0xff);
+    f[at + 1] = (uint8_t)(v >> 8);
+}
+
+void put32(std::vector<uint8_t> &f, size_t at, uint32_t v)
+{
+    for (int i = 0; i < 4; i++)
+    {
+        f[at + (size_t)i] = (uint8_t)(v >> (8 * i));
+    }
+}
+
+TEST(RewriteFieldAbsent, TagNumberInDataAfterTheDirectoryIsNotMatched)
+{
+    /* #970: one 64-byte strip directly follows a six-entry IFD, and bytes
+     * 8-9 of the strip hold the tag number of Copyright, which is not in
+     * the IFD.  The scan used to run past the IFD into the strip, take
+     * those bytes for a Copyright entry and patch the pixel data. */
+    constexpr uint16_t kEntries = 6;
+    constexpr uint32_t kIfd = 8;
+    constexpr uint32_t kStrip = kIfd + 2 + kEntries * 12 + 4;
+    constexpr uint32_t kW = 64;
+    std::vector<uint8_t> f(kStrip + kW, 0);
+    f[0] = 'I';
+    f[1] = 'I';
+    put16(f, 2, 42);
+    put32(f, 4, kIfd);
+    put16(f, kIfd, kEntries);
+    const struct
+    {
+        uint16_t tag, type;
+        uint32_t count, value;
+    } entries[kEntries] = {{TIFFTAG_IMAGEWIDTH, TIFF_SHORT, 1, kW},
+                           {TIFFTAG_IMAGELENGTH, TIFF_SHORT, 1, 1},
+                           {TIFFTAG_BITSPERSAMPLE, TIFF_SHORT, 1, 8},
+                           {TIFFTAG_STRIPOFFSETS, TIFF_LONG, 1, kStrip},
+                           {TIFFTAG_ROWSPERSTRIP, TIFF_SHORT, 1, 1},
+                           {TIFFTAG_STRIPBYTECOUNTS, TIFF_LONG, 1, kW}};
+    for (size_t i = 0; i < kEntries; i++)
+    {
+        const size_t e = kIfd + 2 + i * 12;
+        put16(f, e, entries[i].tag);
+        put16(f, e + 2, entries[i].type);
+        put32(f, e + 4, entries[i].count);
+        put32(f, e + 8, entries[i].value);
+    }
+    for (uint32_t i = 0; i < kW; i++)
+    {
+        f[kStrip + i] = (uint8_t)(i * 4);
+    }
+    put16(f, kStrip + 8, TIFFTAG_COPYRIGHT);
+
+    MemoryTiff mem;
+    mem.data() = f;
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    uint32_t value = 0xDEADBEEF;
+    EXPECT_EQ(
+        _TIFFRewriteField(tif.get(), TIFFTAG_COPYRIGHT, TIFF_LONG, 1, &value),
+        0);
+    EXPECT_TRUE(anyDiag(cap.errors(), "TIFFResetField", "Could not find tag"))
+        << joined(cap.errors());
+    tif.reset();
+    EXPECT_EQ(mem.data(), f) << "bytes after the directory were patched";
+}
+
+} // namespace

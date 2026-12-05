@@ -1844,12 +1844,9 @@ extern "C"
      * are unchecked and the unsupported-conversion path leaks its temporary
      * buffer. Caller must provide a valid positive representable element extent
      * and a supported integer/IFD or same-type representation; byte-width
-     * copying/swapping alone is not general rational conversion.
-     *
-     * @warning The entry scan is not bounded by the IFD entry count (the loop
-     * never decrements it). If the tag is absent it reads beyond the IFD and
-     * either fails with a read error or matches unrelated bytes, which it then
-     * patches. Callers must ensure the tag is present.
+     * copying/swapping alone is not general rational conversion. The entry
+     * scan stops at the IFD entry count; an absent tag is diagnosed and
+     * returns zero without writing.
      *
      * @param[in,out] tif Non-NULL live handle with matching schema/state;
      * serialise access externally.

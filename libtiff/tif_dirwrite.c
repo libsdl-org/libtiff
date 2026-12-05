@@ -5507,9 +5507,10 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
 {
     static const char module[] = "TIFFResetField";
     /* const TIFFField* fip = NULL; */
-    uint16_t dircount;
+    uint64_t dircount;
     tmsize_t dirsize;
     uint8_t direntry_raw[20];
+    int found = 0;
     uint16_t entry_tag = 0;
     uint16_t entry_type = 0;
     uint64_t entry_count = 0;
@@ -5557,7 +5558,8 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
 
     if (!(tif->tif_flags & TIFF_BIGTIFF))
     {
-        if (!ReadOK(tif, &dircount, sizeof(uint16_t)))
+        uint16_t dircount16;
+        if (!ReadOK(tif, &dircount16, sizeof(uint16_t)))
         {
             TIFFErrorExtR(tif, module, "%s: Can not read TIFF directory count",
                           tif->tif_name);
@@ -5565,15 +5567,15 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
         }
         if (tif->tif_flags & TIFF_SWAB)
         {
-            TIFFSwabShort(&dircount);
+            TIFFSwabShort(&dircount16);
         }
+        dircount = dircount16;
         dirsize = 12;
         read_offset += 2;
     }
     else
     {
-        uint64_t dircount64;
-        if (!ReadOK(tif, &dircount64, sizeof(uint64_t)))
+        if (!ReadOK(tif, &dircount, sizeof(uint64_t)))
         {
             TIFFErrorExtR(tif, module, "%s: Can not read TIFF directory count",
                           tif->tif_name);
@@ -5581,17 +5583,18 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
         }
         if (tif->tif_flags & TIFF_SWAB)
         {
-            TIFFSwabLong8(&dircount64);
+            TIFFSwabLong8(&dircount);
         }
-        dircount = (uint16_t)dircount64;
         dirsize = 20;
         read_offset += 8;
     }
 
     /* -------------------------------------------------------------------- */
-    /*      Read through directory to find target tag.                      */
+    /*      Read through directory to find target tag.  The scan stops      */
+    /*      after the last entry, so that bytes following the directory     */
+    /*      are never mistaken for an entry.                                */
     /* -------------------------------------------------------------------- */
-    while (dircount > 0)
+    for (; dircount > 0; dircount--)
     {
         if (!ReadOK(tif, direntry_raw, dirsize))
         {
@@ -5608,13 +5611,14 @@ int _TIFFRewriteField(TIFF *tif, uint16_t tag, TIFFDataType in_datatype,
 
         if (entry_tag == tag)
         {
+            found = 1;
             break;
         }
 
         read_offset += (uint64_t)dirsize;
     }
 
-    if (entry_tag != tag)
+    if (!found)
     {
         TIFFErrorExtR(tif, module, "%s: Could not find tag %" PRIu16 ".",
                       tif->tif_name, tag);
