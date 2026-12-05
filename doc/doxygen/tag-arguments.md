@@ -116,9 +116,14 @@ patterns disagree require care; the legacy registration routine performs only
 limited validation and does not make arbitrary patterns safe.
 
 The fixed ASCII case follows the generic string handling, not the numeric
-fixed-count rule. File type IFD in a hand-written legacy descriptor also needs
-care: the representation mapper chooses IFD8, while generic scalar/array
-storage paths inspect the file type as well. Use the established built-in
+fixed-count rule. Fields of file type IFD registered with TIFFMergeFieldInfo(),
+and unknown IFD fields auto-registered from a file, have IFD8 set/get types
+and 64-bit storage (TIFFFieldSetGetSize() is 8): a scalar takes a uint64_t
+setter argument and a uint64_t* getter output, and arrays have uint64_t
+elements, as for IFD8 fields. ClassicTIFF rejects values above UINT32_MAX when
+they are set. They are written with the IFD file type, or as IFD8 in BigTIFF
+when a value needs 64 bits. A private descriptor that gives an IFD field a
+32-bit set/get type takes uint32_t values instead. Use the established built-in
 schema or a reviewed descriptor rather than inferring a signature from width.
 
 ## Defaults and diagnostics

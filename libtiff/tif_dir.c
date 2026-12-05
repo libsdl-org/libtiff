@@ -1403,8 +1403,11 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                      * ClassicTIFF and delete custom field from custom list */
                     if (!(tif->tif_flags & TIFF_BIGTIFF))
                     {
+                        /* TIFF_IFD fields have 64-bit storage, like TIFF_IFD8,
+                         * when their set_field_type is IFD8. */
                         if (tv->info->field_type == TIFF_LONG8 ||
-                            tv->info->field_type == TIFF_IFD8)
+                            tv->info->field_type == TIFF_IFD8 ||
+                            (tv->info->field_type == TIFF_IFD && tv_size == 8))
                         {
                             uint64_t *pui64 = (uint64_t *)tv->value;
                             for (int i = 0; i < tv->count; i++)
@@ -1420,7 +1423,9 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                                         tif->tif_name,
                                         (tv->info->field_type == TIFF_LONG8
                                              ? "LONG8"
-                                             : "IFD8"),
+                                         : tv->info->field_type == TIFF_IFD8
+                                             ? "IFD8"
+                                             : "IFD"),
                                         pui64[i], i, fip->field_name, tag);
                                     goto badvalueifd8long8;
                                 }
@@ -1481,12 +1486,39 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                         }
                         break;
                         case TIFF_LONG:
-                        case TIFF_IFD:
                         {
                             uint32_t v2 = va_arg(ap, uint32_t);
                             _TIFFmemcpy(val, &v2, tv_size);
                         }
                         break;
+                        case TIFF_IFD:
+                            /* The argument has the storage type given by
+                             * set_field_type: uint64_t for TIFF_SETGET_IFD8,
+                             * which TIFFMergeFieldInfo() and anonymous fields
+                             * use, and uint32_t otherwise. */
+                            if (tv_size == 8)
+                            {
+                                uint64_t v2 = va_arg(ap, uint64_t);
+                                if (!(tif->tif_flags & TIFF_BIGTIFF) &&
+                                    (v2 > 0xffffffffu))
+                                {
+                                    TIFFErrorExtR(
+                                        tif, module,
+                                        "%s: Bad IFD value %" PRIu64
+                                        " for \"%s\" tag %u in ClassicTIFF. "
+                                        "Tag won't be written to file",
+                                        tif->tif_name, v2, fip->field_name,
+                                        tag);
+                                    goto badvalueifd8long8;
+                                }
+                                _TIFFmemcpy(val, &v2, tv_size);
+                            }
+                            else
+                            {
+                                uint32_t v2 = va_arg(ap, uint32_t);
+                                _TIFFmemcpy(val, &v2, tv_size);
+                            }
+                            break;
                         case TIFF_SLONG:
                         {
                             int32_t v2 = va_arg(ap, int32_t);
@@ -2161,8 +2193,20 @@ static int _TIFFVGetField(TIFF *tif, uint32_t tag, va_list ap)
                                 ret_val = 1;
                                 break;
                             case TIFF_LONG:
-                            case TIFF_IFD:
                                 *va_arg(ap, uint32_t *) = *(uint32_t *)val;
+                                ret_val = 1;
+                                break;
+                            case TIFF_IFD:
+                                /* As in the setter, the storage size follows
+                                 * set_field_type. */
+                                if (TIFFFieldSetGetSize(fip) == 8)
+                                {
+                                    *va_arg(ap, uint64_t *) = *(uint64_t *)val;
+                                }
+                                else
+                                {
+                                    *va_arg(ap, uint32_t *) = *(uint32_t *)val;
+                                }
                                 ret_val = 1;
                                 break;
                             case TIFF_SLONG:

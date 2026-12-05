@@ -210,7 +210,16 @@ static void _TIFFPrintField(FILE *fd, const TIFFField *fip,
         }
         else if (fip->field_type == TIFF_IFD)
         {
-            fprintf(fd, "0x%" PRIx32, ((uint32_t *)raw_data)[j]);
+            /* TIFF_IFD fields with IFD8 set/get type (as merged and
+             * anonymous fields have) are stored as 64-bit values. */
+            if (TIFFFieldSetGetSize(fip) == 8)
+            {
+                fprintf(fd, "0x%" PRIx64, ((uint64_t *)raw_data)[j]);
+            }
+            else
+            {
+                fprintf(fd, "0x%" PRIx32, ((uint32_t *)raw_data)[j]);
+            }
         }
         else if (fip->field_type == TIFF_RATIONAL ||
                  fip->field_type == TIFF_SRATIONAL)

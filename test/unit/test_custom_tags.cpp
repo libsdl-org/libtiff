@@ -24,6 +24,7 @@
 
 #include <cstdarg>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -31,6 +32,7 @@
 
 #include <gtest/gtest.h>
 
+#include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
 
@@ -39,6 +41,7 @@ namespace
 
 using tifftest::ErrorCapture;
 using tifftest::MemoryTiff;
+using tifftest::RawTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
 using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
@@ -1473,5 +1476,317 @@ TEST_F(SignedTags, IgnoredTagsAreNotRead)
     EXPECT_EQ(TIFFGetField(tif.get(), kSignedFieldInfo[4].field_tag, &s32l), 0)
         << "tag set to be ignored was read from the file";
 }
+
+/* ------------------------------------------------------------------ */
+/* TIFF_IFD custom and anonymous tags (#995)                           */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Custom and anonymous fields of file type TIFF_IFD have 64-bit
+ * (TIFF_SETGET_IFD8 / C*_IFD8) storage, so TIFFFieldSetGetSize() is 8.  The
+ * setter and getter take uint64_t values and pointers to them, like
+ * TIFF_IFD8, and the printer and writer read the 64-bit storage.  Values are
+ * written with the IFD file type; only in BigTIFF are values above
+ * UINT32_MAX allowed, and they are then written as IFD8.
+ */
+constexpr uint32_t kIfdTag = 65210;
+constexpr uint32_t kIfdArrayTag = 65211;
+constexpr uint32_t kAnonIfdTag = 65212;
+
+const TIFFFieldInfo kIfdFields[] = {
+    {kIfdTag, 1, 1, TIFF_IFD, FIELD_CUSTOM, 1, 0, "UnitTestIfd"},
+    {kIfdArrayTag, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_IFD, FIELD_CUSTOM, 1, 1,
+     "UnitTestIfdArray"},
+};
+
+void ifdExtender(TIFF *tif) { TIFFMergeFieldInfo(tif, kIfdFields, 2); }
+
+/*
+ * Closes a FILE.  A function object rather than decltype(&std::fclose):
+ * taking the address of a standard library function is unspecified, and
+ * GCC drops glibc's attributes on fclose with -Wignored-attributes.
+ */
+struct FileCloser
+{
+    void operator()(FILE *fp) const { std::fclose(fp); }
+};
+
+/* Print the current directory and return the text. */
+std::string printDirectory(TIFF *tif)
+{
+    std::string out;
+    std::unique_ptr<FILE, FileCloser> fp(std::tmpfile());
+    if (!fp)
+    {
+        ADD_FAILURE() << "tmpfile() failed";
+        return out;
+    }
+    TIFFPrintDirectory(tif, fp.get(), 0);
+    std::fflush(fp.get());
+    std::rewind(fp.get());
+    char buf[512];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), fp.get())) > 0)
+    {
+        out.append(buf, n);
+    }
+    return out;
+}
+
+struct IfdFormat
+{
+    const char *name;
+    RawTiff::ByteOrder order;
+    RawTiff::Variant variant;
+};
+
+class IfdTags : public ::testing::TestWithParam<IfdFormat>
+{
+  protected:
+    bool isBig() const
+    {
+        return GetParam().variant == RawTiff::Variant::bigtiff;
+    }
+
+    const char *writeMode() const
+    {
+        const bool be = GetParam().order == RawTiff::ByteOrder::big;
+        if (isBig())
+        {
+            return be ? "w8b" : "w8l";
+        }
+        return be ? "wb" : "wl";
+    }
+
+    /* Encode values of the given byte width in the file byte order. */
+    std::vector<uint8_t> encode(size_t width,
+                                std::initializer_list<uint64_t> values) const
+    {
+        std::vector<uint8_t> out;
+        const bool be = GetParam().order == RawTiff::ByteOrder::big;
+        for (uint64_t value : values)
+        {
+            for (size_t i = 0; i < width; i++)
+            {
+                const size_t shift = 8 * (be ? width - 1 - i : i);
+                out.push_back(static_cast<uint8_t>(value >> shift));
+            }
+        }
+        return out;
+    }
+
+    /* A 1x1 8-bit image with an unknown tag of type IFD holding
+     * 0x08, 0x10 and 0x18. */
+    void writeAnonymousIfdFile()
+    {
+        RawTiff raw(GetParam().order, GetParam().variant);
+        const uint8_t pixel = 0x7F;
+        const uint64_t data = raw.addData(&pixel, 1);
+        raw.addIfd({
+            raw.entryLong(TIFFTAG_IMAGEWIDTH, {1}),
+            raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+            raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+            raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+            raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+            raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
+            raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+            raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+            raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {1}),
+            RawTiff::entryRaw(static_cast<uint16_t>(kAnonIfdTag), TIFF_IFD, 3,
+                              encode(4, {0x08, 0x10, 0x18})),
+        });
+        mem_.data() = raw.bytes();
+    }
+
+    /* Expect the anonymous kAnonIfdTag to hold 0x08, 0x10, 0x18 as type
+     * IFD. */
+    void expectAnonymousIfdValues(TIFF *tif)
+    {
+        const TIFFField *fip = TIFFFindField(tif, kAnonIfdTag, TIFF_ANY);
+        ASSERT_NE(fip, nullptr);
+        EXPECT_NE(TIFFFieldIsAnonymous(fip), 0);
+        EXPECT_EQ(TIFFFieldDataType(fip), TIFF_IFD);
+        EXPECT_EQ(TIFFFieldSetGetSize(fip), 8);
+        uint32_t count = 0;
+        const uint64_t *values = nullptr;
+        ASSERT_EQ(TIFFGetField(tif, kAnonIfdTag, &count, &values), 1);
+        ASSERT_EQ(count, 3u);
+        ASSERT_NE(values, nullptr);
+        EXPECT_EQ(values[0], 0x08u);
+        EXPECT_EQ(values[1], 0x10u);
+        EXPECT_EQ(values[2], 0x18u);
+    }
+
+    /* Write a 1x1 image with the registered TIFF_IFD tags set to the
+     * given values. */
+    void writeRegisteredIfdFile(uint64_t scalar,
+                                const std::vector<uint64_t> &array)
+    {
+        TiffPtr tif = adopt(mem_.open(writeMode(), cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFMergeFieldInfo(tif.get(), kIfdFields, 2), 0);
+        ASSERT_NO_FATAL_FAILURE(setImage(tif.get()));
+        ASSERT_EQ(TIFFSetField(tif.get(), kIfdTag, scalar), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), kIfdArrayTag,
+                               static_cast<uint32_t>(array.size()),
+                               array.data()),
+                  1);
+        ASSERT_NO_FATAL_FAILURE(writeStrip(tif.get()));
+    }
+
+    MemoryTiff mem_;
+    ErrorCapture cap_;
+};
+
+/* The printer shows the 64-bit values of an unknown IFD tag read from a
+ * file (it used to index the storage as uint32_t: "0x8,0x0,0x10"). */
+TEST_P(IfdTags, AnonymousTagIsPrintedWithItsValues)
+{
+    ASSERT_NO_FATAL_FAILURE(writeAnonymousIfdFile());
+    TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(expectAnonymousIfdValues(tif.get()));
+    const std::string text = printDirectory(tif.get());
+    EXPECT_NE(text.find(": 0x8,0x10,0x18\n"), std::string::npos) << text;
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+/* Rewriting the directory keeps the values and the IFD type of an unknown
+ * IFD tag (it used to write the 64-bit storage as uint32_t: <8 0 16>). */
+TEST_P(IfdTags, AnonymousTagSurvivesDirectoryRewrite)
+{
+    ASSERT_NO_FATAL_FAILURE(writeAnonymousIfdFile());
+    {
+        TiffPtr tif = adopt(mem_.open("r+", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SOFTWARE, "rewrite"), 1);
+        ASSERT_EQ(TIFFRewriteDirectory(tif.get()), 1);
+    }
+    TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(expectAnonymousIfdValues(tif.get()));
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+/* A registered scalar TIFF_IFD tag takes and returns a uint64_t (the
+ * setter used to read a uint32_t and copy 8 bytes from it). */
+TEST_P(IfdTags, RegisteredTagsSetGetPrintAndRoundTrip)
+{
+    const std::vector<uint64_t> array = {0x08, 0x10, 0x18};
+    {
+        TiffPtr tif = adopt(mem_.open(writeMode(), cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFMergeFieldInfo(tif.get(), kIfdFields, 2), 0);
+        const TIFFField *fip = TIFFFindField(tif.get(), kIfdTag, TIFF_ANY);
+        ASSERT_NE(fip, nullptr);
+        EXPECT_EQ(TIFFFieldSetGetSize(fip), 8);
+        ASSERT_NO_FATAL_FAILURE(setImage(tif.get()));
+        ASSERT_EQ(TIFFSetField(tif.get(), kIfdTag, uint64_t{0x12345678}), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), kIfdArrayTag,
+                               static_cast<uint32_t>(array.size()),
+                               array.data()),
+                  1);
+
+        uint64_t scalar = 0;
+        ASSERT_EQ(TIFFGetField(tif.get(), kIfdTag, &scalar), 1);
+        EXPECT_EQ(scalar, 0x12345678u);
+
+        const std::string text = printDirectory(tif.get());
+        EXPECT_NE(text.find("  UnitTestIfd: 0x12345678\n"), std::string::npos)
+            << text;
+        EXPECT_NE(text.find("  UnitTestIfdArray: 0x8,0x10,0x18\n"),
+                  std::string::npos)
+            << text;
+        ASSERT_NO_FATAL_FAILURE(writeStrip(tif.get()));
+    }
+    EXPECT_TRUE(cap_.errors().empty());
+
+    {
+        ExtenderGuard guard(&ifdExtender, nullptr);
+        TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        uint64_t scalar = 0;
+        ASSERT_EQ(TIFFGetField(tif.get(), kIfdTag, &scalar), 1);
+        EXPECT_EQ(scalar, 0x12345678u);
+        uint32_t count = 0;
+        const uint64_t *values = nullptr;
+        ASSERT_EQ(TIFFGetField(tif.get(), kIfdArrayTag, &count, &values), 1);
+        ASSERT_EQ(count, 3u);
+        EXPECT_EQ(values[0], 0x08u);
+        EXPECT_EQ(values[1], 0x10u);
+        EXPECT_EQ(values[2], 0x18u);
+    }
+
+    /* Without the definitions, the on-disk type is visible: IFD in both
+     * ClassicTIFF and BigTIFF. */
+    TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    const TIFFField *fip = TIFFFindField(tif.get(), kIfdTag, TIFF_ANY);
+    ASSERT_NE(fip, nullptr);
+    EXPECT_EQ(TIFFFieldDataType(fip), TIFF_IFD);
+    fip = TIFFFindField(tif.get(), kIfdArrayTag, TIFF_ANY);
+    ASSERT_NE(fip, nullptr);
+    EXPECT_EQ(TIFFFieldDataType(fip), TIFF_IFD);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+/* Values above UINT32_MAX cannot be stored in ClassicTIFF and are
+ * rejected by the setter, as for TIFF_IFD8; BigTIFF writes them as IFD8. */
+TEST_P(IfdTags, LargeValuesNeedBigTiff)
+{
+    const uint64_t big = 0x123456789ull;
+    const std::vector<uint64_t> array = {0x08, big};
+    if (!isBig())
+    {
+        TiffPtr tif = adopt(mem_.open(writeMode(), cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFMergeFieldInfo(tif.get(), kIfdFields, 2), 0);
+        EXPECT_EQ(TIFFSetField(tif.get(), kIfdTag, big), 0);
+        EXPECT_TRUE(cap_.errorsContain("ClassicTIFF"));
+        EXPECT_EQ(TIFFSetField(tif.get(), kIfdArrayTag,
+                               static_cast<uint32_t>(array.size()),
+                               array.data()),
+                  0);
+        uint64_t scalar = 0;
+        EXPECT_EQ(TIFFGetField(tif.get(), kIfdTag, &scalar), 0);
+        return;
+    }
+
+    ASSERT_NO_FATAL_FAILURE(writeRegisteredIfdFile(big, array));
+    EXPECT_TRUE(cap_.errors().empty());
+
+    {
+        ExtenderGuard guard(&ifdExtender, nullptr);
+        TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        uint64_t scalar = 0;
+        ASSERT_EQ(TIFFGetField(tif.get(), kIfdTag, &scalar), 1);
+        EXPECT_EQ(scalar, big);
+        uint32_t count = 0;
+        const uint64_t *values = nullptr;
+        ASSERT_EQ(TIFFGetField(tif.get(), kIfdArrayTag, &count, &values), 1);
+        ASSERT_EQ(count, 2u);
+        EXPECT_EQ(values[0], 0x08u);
+        EXPECT_EQ(values[1], big);
+    }
+
+    TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    const TIFFField *fip = TIFFFindField(tif.get(), kIfdTag, TIFF_ANY);
+    ASSERT_NE(fip, nullptr);
+    EXPECT_EQ(TIFFFieldDataType(fip), TIFF_IFD8);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+const IfdFormat kIfdFormats[] = {
+    {"ClassicLE", RawTiff::ByteOrder::little, RawTiff::Variant::classic},
+    {"ClassicBE", RawTiff::ByteOrder::big, RawTiff::Variant::classic},
+    {"BigTiffLE", RawTiff::ByteOrder::little, RawTiff::Variant::bigtiff},
+    {"BigTiffBE", RawTiff::ByteOrder::big, RawTiff::Variant::bigtiff},
+};
+
+INSTANTIATE_TEST_SUITE_P(Formats, IfdTags, ::testing::ValuesIn(kIfdFormats),
+                         [](const ::testing::TestParamInfo<IfdFormat> &info)
+                         { return std::string(info.param.name); });
 
 } // namespace

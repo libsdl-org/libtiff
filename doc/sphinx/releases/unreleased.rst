@@ -293,6 +293,12 @@ Bug fixes:
 * TIFFPrintDirectory(): print the SamplesPerPixel count in decimal rather than
   in hexadecimal without a base marker (:issue:`1033`)
 
+* Custom and unknown tags of type IFD: print, write and set the 64-bit values
+  they are stored as.  TIFFPrintDirectory() printed wrong values, rewriting the
+  directory corrupted the tag, and TIFFSetField() read past a 32-bit argument
+  for a scalar tag registered with TIFFMergeFieldInfo(), whose setter and
+  getter now take uint64_t like IFD8 tags (:issue:`995`)
+
 Other changes:
 
 * The memory used to track directories now counts against the per-handle memory

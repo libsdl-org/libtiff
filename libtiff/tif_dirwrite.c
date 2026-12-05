@@ -1454,9 +1454,66 @@ static int TIFFWriteDirectorySec(TIFF *tif, int isimage, int imagedone,
                     }
                     break;
                 case TIFF_IFD:
-                    if (!TIFFWriteDirectoryTagIfdArray(
-                            tif, &ndir, dir, tag, count,
-                            (uint32_t *)tif->tif_dir.td_customValues[m].value))
+                    if (count > 0 &&
+                        TIFFFieldSetGetSize(
+                            tif->tif_dir.td_customValues[m].info) == 8)
+                    {
+                        /* Merged and anonymous TIFF_IFD fields store 64-bit
+                         * values.  Write them as IFD when they all fit, else
+                         * as IFD8, which only BigTIFF allows. */
+                        uint64_t *v64 =
+                            (uint64_t *)tif->tif_dir.td_customValues[m].value;
+                        uint32_t *v32;
+                        uint32_t i;
+                        int ok;
+                        for (i = 0; i < count; i++)
+                        {
+                            if (v64[i] > 0xFFFFFFFFU)
+                            {
+                                break;
+                            }
+                        }
+                        if (i < count)
+                        {
+                            if (!(tif->tif_flags & TIFF_BIGTIFF))
+                            {
+                                TIFFErrorExtR(tif, module,
+                                              "Cannot write IFD value %" PRIu64
+                                              " of tag %" PRIu16
+                                              " in ClassicTIFF",
+                                              v64[i], tag);
+                                goto bad;
+                            }
+                            if (!TIFFWriteDirectoryTagIfdIfd8Array(
+                                    tif, &ndir, dir, tag, count, v64))
+                            {
+                                goto bad;
+                            }
+                            break;
+                        }
+                        /* Convert to a copy, which the writer may swab. */
+                        v32 = (uint32_t *)_TIFFCheckMalloc(
+                            tif, count, sizeof(uint32_t), module);
+                        if (v32 == NULL)
+                        {
+                            goto bad;
+                        }
+                        for (i = 0; i < count; i++)
+                        {
+                            v32[i] = (uint32_t)v64[i];
+                        }
+                        ok = TIFFWriteDirectoryTagIfdArray(tif, &ndir, dir, tag,
+                                                           count, v32);
+                        _TIFFfreeExt(tif, v32);
+                        if (!ok)
+                        {
+                            goto bad;
+                        }
+                    }
+                    else if (!TIFFWriteDirectoryTagIfdArray(
+                                 tif, &ndir, dir, tag, count,
+                                 (uint32_t *)tif->tif_dir.td_customValues[m]
+                                     .value))
                     {
                         goto bad;
                     }
