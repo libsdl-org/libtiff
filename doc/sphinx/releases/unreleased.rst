@@ -106,6 +106,9 @@ Bug fixes:
 * _TIFFRewriteField(): stop the search at the end of the directory, instead of
   patching bytes after it when the tag is absent (:issue:`970`)
 
+* TIFFWriteCustomDirectory(): report a directory with no fields as such,
+  instead of as out of memory (:issue:`1003`)
+
 * tif_win32: return -1 from the seek procedure on failure, so that seek failures
   are detected on Windows
 

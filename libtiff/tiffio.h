@@ -3178,7 +3178,8 @@ extern "C"
      * image/metadata parent; the caller must store the offset in the
      * appropriate parent tag. Can reuse a recorded fitting custom span or
      * append at EOF. Does not finalise encoder/raw-buffer state. Read-only mode
-     * returns one before assigning the output.
+     * returns one before assigning the output. A directory with no fields is
+     * diagnosed and rejected, since an IFD needs at least one entry.
      *
      * @param[in,out] tif Non-NULL live handle with matching schema/state;
      * serialise access externally.
