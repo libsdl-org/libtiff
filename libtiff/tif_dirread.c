@@ -6791,12 +6791,12 @@ int TIFFReadDirectory(TIFF *tif)
                                     " (0x%" PRIx16 ") encountered",
                                     dp->tdir_tag, dp->tdir_tag);
                 }
-                /* the following knowingly leaks the
-                   anonymous field structure */
-                const TIFFField *fld = _TIFFCreateAnonField(
+                TIFFField *fld = _TIFFCreateAnonField(
                     tif, dp->tdir_tag, (TIFFDataType)dp->tdir_type);
                 if (fld == NULL || !_TIFFMergeFields(tif, fld, 1))
                 {
+                    /* Not registered, so still owned here. */
+                    _TIFFFreeAnonField(tif, fld);
                     TIFFWarningExtR(
                         tif, module,
                         "Registering anonymous field with tag %" PRIu16
@@ -7876,6 +7876,7 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
              * types are accepted as mutually compatible. */
             const TIFFFieldArray *default_fields = _TIFFGetFields();
             const TIFFField *fld = NULL;
+            TIFFField *anon = NULL;
             for (uint32_t k = 0; k < default_fields->count; k++)
             {
                 const TIFFField *candidate = &default_fields->fields[k];
@@ -7927,11 +7928,15 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
                                     " (0x%" PRIx16 ") encountered",
                                     dp->tdir_tag, dp->tdir_tag);
                 }
-                fld = _TIFFCreateAnonField(tif, dp->tdir_tag,
-                                           (TIFFDataType)dp->tdir_type);
+                anon = _TIFFCreateAnonField(tif, dp->tdir_tag,
+                                            (TIFFDataType)dp->tdir_type);
+                fld = anon;
             }
             if (fld == NULL || !_TIFFMergeFields(tif, fld, 1))
             {
+                /* An anonymous field that was not registered is still
+                 * owned here. */
+                _TIFFFreeAnonField(tif, anon);
                 if (tif->tif_warn_about_unknown_tags)
                 {
                     TIFFWarningExtR(

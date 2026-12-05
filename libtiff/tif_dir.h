@@ -1070,9 +1070,9 @@ extern "C"
      *
      * Existing matches remain borrowed. If absent, allocates an anonymous
      * descriptor/name and merges it into the handle table, which owns it on
-     * success. Merge failure follows _TIFFMergeFields() state changes and does
-     * not free the newly allocated descriptor/name in this implementation. No
-     * new ownership is returned on failure; this path can leak. Diagnostics
+     * success. On merge failure the newly allocated descriptor/name is freed
+     * with _TIFFFreeAnonField(); table state follows _TIFFMergeFields(). No
+     * new ownership is returned on failure. Diagnostics
      * follow the allocation/merge helpers. Existing tag numbers prevent a
      * different type from actually being added, so use only for genuinely
      * unknown tags or matching registered types (see @return).
@@ -1113,6 +1113,24 @@ extern "C"
      */
     extern TIFFField *_TIFFCreateAnonField(TIFF *tif, uint32_t tag,
                                            TIFFDataType field_type);
+
+    /**
+     * @brief Free an anonymous field descriptor that was never registered.
+     * @ingroup libtiff_private_fields
+     *
+     * Releases the generated name and then the descriptor allocated by
+     * _TIFFCreateAnonField(), using the matching Ext allocator. For use when
+     * registration with _TIFFMergeFields() fails, so that the caller still
+     * owns both allocations. Must not be called for a descriptor that the
+     * field table owns; registered anonymous storage is released by
+     * field-table/handle cleanup. Does not emit diagnostics.
+     *
+     * @param[in,out] tif Non-NULL live TIFF handle whose allocator created the
+     * descriptor; accessed without internal locking.
+     * @param[in] fld Unregistered descriptor from _TIFFCreateAnonField(), or
+     * NULL (no effect). Invalid after the call.
+     */
+    extern void _TIFFFreeAnonField(TIFF *tif, TIFFField *fld);
 
     /**
      * @brief Filter recognised codec-specific tags against current compression.

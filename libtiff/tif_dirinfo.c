@@ -1122,11 +1122,17 @@ const TIFFField *_TIFFFindOrRegisterField(TIFF *tif, uint32_t tag,
     fld = TIFFFindField(tif, tag, dt);
     if (fld == NULL)
     {
-        fld = _TIFFCreateAnonField(tif, tag, dt);
-        if (fld == NULL || !_TIFFMergeFields(tif, fld, 1))
+        TIFFField *anon = _TIFFCreateAnonField(tif, tag, dt);
+        if (anon == NULL)
         {
             return NULL;
         }
+        if (!_TIFFMergeFields(tif, anon, 1))
+        {
+            _TIFFFreeAnonField(tif, anon);
+            return NULL;
+        }
+        fld = anon;
     }
 
     return fld;
@@ -1219,6 +1225,16 @@ TIFFField *_TIFFCreateAnonField(TIFF *tif, uint32_t tag,
     fld->field_name = field_name_buf;
 
     return fld;
+}
+
+void _TIFFFreeAnonField(TIFF *tif, TIFFField *fld)
+{
+    if (fld == NULL)
+    {
+        return;
+    }
+    _TIFFfreeExt(tif, (void *)fld->field_name);
+    _TIFFfreeExt(tif, fld);
 }
 
 /****************************************************************************
