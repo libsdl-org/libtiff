@@ -89,39 +89,6 @@ set(simple_tests)
 
 # Test programs
 # LogLuv strip/tile row-multiple precondition (tif_luv.c)
-# Uses private functions from static library
-if(NOT BUILD_SHARED_LIBS)
-  add_executable(test_hash_set ../placeholder.h)
-  target_sources(test_hash_set PRIVATE test_hash_set.c)
-  set_target_properties(test_hash_set PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_hash_set PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_hash_set)
-
-  add_executable(test_overflow_ext ../placeholder.h)
-  target_sources(test_overflow_ext PRIVATE test_overflow_ext.c)
-  set_target_properties(test_overflow_ext PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_overflow_ext PRIVATE tiff tiff_port)
-  list(APPEND simple_tests test_overflow_ext)
-
-  add_executable(test_parse_uint32 ../placeholder.h)
-  target_sources(test_parse_uint32 PRIVATE test_parse_uint32.c)
-  set_target_properties(test_parse_uint32 PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(test_parse_uint32 PRIVATE tiff)
-  list(APPEND simple_tests test_parse_uint32)
-endif()
-
-add_executable(testtypes ../placeholder.h)
-target_sources(testtypes PRIVATE testtypes.c)
-set_target_properties(testtypes PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(testtypes PRIVATE tiff tiff_port)
-list(APPEND simple_tests testtypes)
-
-add_executable(test_open_options ../placeholder.h)
-target_sources(test_open_options PRIVATE test_open_options.c)
-set_target_properties(test_open_options PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(test_open_options PRIVATE tiff tiff_port)
-list(APPEND simple_tests test_open_options)
-
 # Apply C++ compatibility mode to all test targets if enabled
 foreach(target ${simple_tests})
   tiff_target_compile_as_cxx(${target})

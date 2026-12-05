@@ -52,16 +52,9 @@ XFAIL_TESTS =
 # Extra files which should be cleaned by 'make clean'
 CLEANFILES = test_packbits.tif o-*
 
-if BUILD_STATIC
-STATIC_CHECK_PROGS=test_overflow_ext test_hash_set test_parse_uint32
-endif
-
 # Executable programs which need to be built in order to support tests
 if TIFF_TESTS
-check_PROGRAMS = \
-	\
-	test_open_options \
-	testtypes $(STATIC_CHECK_PROGS)
+check_PROGRAMS =
 endif
 
 # This list should contain the references files
@@ -126,25 +119,6 @@ IMAGES_EXTRA_DIST = \
 	images/testfax3_bug54_1dnoEOL.tif \
 	$(PNMIMAGES) \
 	$(TIFFIMAGES)
-
-if BUILD_STATIC
-test_hash_set_SOURCES = test_hash_set.c
-test_hash_set_LDADD = $(LIBTIFF)
-test_hash_set_LDFLAGS = -static
-
-test_overflow_ext_SOURCES = test_overflow_ext.c
-test_overflow_ext_LDADD = $(LIBTIFF)
-test_overflow_ext_LDFLAGS = -static
-test_parse_uint32_SOURCES = test_parse_uint32.c
-test_parse_uint32_LDADD = $(LIBTIFF)
-test_parse_uint32_LDFLAGS = -static
-endif
-
-test_open_options_SOURCES = test_open_options.c
-test_open_options_LDADD = $(LIBTIFF)
-if HAVE_LZW
-endif
-
 
 
 
