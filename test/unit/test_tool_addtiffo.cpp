@@ -12,8 +12,8 @@
  * directories it appended: their count, dimensions and layout, and their
  * pixels (each nearest-resampled overview pixel must be the value of a
  * source pixel in the factor x factor cell it covers).  The
- * failure cases check that bad arguments, unreadable files and image
- * data that fails to read give a non-zero exit status.
+ * failure cases check that bad arguments, unreadable files, unsupported
+ * images and image data that fails to read give a non-zero exit status.
  */
 
 #include <algorithm>
@@ -25,11 +25,13 @@
 
 #include <gtest/gtest.h>
 
+#include "raw_tiff.h"
 #include "tiff_image_compare.h"
 #include "tiffio.h"
 #include "tool_runner.h"
 
 using tifftest::directoryCount;
+using tifftest::RawTiff;
 using tifftest::runTool;
 using tifftest::ToolResult;
 
@@ -579,5 +581,118 @@ TEST(AddtiffoErrors, FactorTooLarge)
 {
     expectRefused("toolarge", {}, {"1025"});
 }
+
+TEST(AddtiffoErrors, UnsupportedBitsPerSample)
+{
+    /* Samples of less than 8 bits are refused by TIFFBuildOverviews(),
+     * which must be reported as a failure. */
+    const std::string path = "tool_addtiffo_bilevel.tif";
+    TIFF *tif = TIFFOpen(path.c_str(), "w");
+    ASSERT_NE(tif, nullptr);
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 16);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 16);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 1);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 16);
+    std::vector<unsigned char> row(2, 0x5a);
+    for (uint32_t y = 0; y < 16; y++)
+    {
+        ASSERT_GE(TIFFWriteScanline(tif, row.data(), y, 0), 0);
+    }
+    TIFFClose(tif);
+
+    ToolResult result = runTool("addtiffo", {path, "2"});
+    EXPECT_NE(result.exitCode, 0);
+    EXPECT_FALSE(result.signalled);
+    EXPECT_NE(result.errors.find("not supported"), std::string::npos)
+        << "stderr:\n"
+        << result.errors;
+
+    std::remove(path.c_str());
+}
+
+/* Write a 32x32 8-bit grey image of four 8-row strips, or four 16x16
+ * tiles, whose third block's offset points past the end of the file, so
+ * that reading it fails part way through the image. */
+bool writeTruncatedInput(const std::string &path, bool tiled)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint32_t blockBytes = tiled ? 16 * 16 : 32 * 8;
+    std::vector<unsigned char> block(blockBytes, 0x40);
+    std::vector<uint32_t> offsets;
+    for (int i = 0; i < 4; i++)
+    {
+        offsets.push_back(
+            static_cast<uint32_t>(raw.addData(block.data(), block.size())));
+    }
+    offsets[2] = 0x7ff00000;
+    std::vector<RawTiff::Entry> entries = {
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {32}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {32}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryShort(TIFFTAG_PLANARCONFIG, {PLANARCONFIG_CONTIG}),
+    };
+    if (tiled)
+    {
+        entries.push_back(raw.entryLong(TIFFTAG_TILEWIDTH, {16}));
+        entries.push_back(raw.entryLong(TIFFTAG_TILELENGTH, {16}));
+        entries.push_back(
+            raw.entryLong(TIFFTAG_TILEOFFSETS,
+                          {offsets[0], offsets[1], offsets[2], offsets[3]}));
+        entries.push_back(
+            raw.entryLong(TIFFTAG_TILEBYTECOUNTS,
+                          {blockBytes, blockBytes, blockBytes, blockBytes}));
+    }
+    else
+    {
+        entries.push_back(raw.entryLong(TIFFTAG_ROWSPERSTRIP, {8}));
+        entries.push_back(
+            raw.entryLong(TIFFTAG_STRIPOFFSETS,
+                          {offsets[0], offsets[1], offsets[2], offsets[3]}));
+        entries.push_back(
+            raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
+                          {blockBytes, blockBytes, blockBytes, blockBytes}));
+    }
+    raw.addIfd(entries);
+
+    std::FILE *fp = std::fopen(path.c_str(), "wb");
+    if (fp == nullptr)
+    {
+        return false;
+    }
+    const std::vector<uint8_t> &bytes = raw.bytes();
+    const bool ok =
+        std::fwrite(bytes.data(), 1, bytes.size(), fp) == bytes.size();
+    return std::fclose(fp) == 0 && ok;
+}
+
+/* A block that fails to read must stop addtiffo with a non-zero exit
+ * status, rather than building the overviews from stale buffer
+ * contents. */
+void expectReadFailure(const char *name, bool tiled)
+{
+    const std::string path = std::string("tool_addtiffo_") + name + ".tif";
+    ASSERT_TRUE(writeTruncatedInput(path, tiled));
+
+    ToolResult result = runTool("addtiffo", {path, "2", "4"});
+    EXPECT_NE(result.exitCode, 0) << "stderr:\n" << result.errors;
+    EXPECT_FALSE(result.signalled);
+    EXPECT_NE(result.errors.find("Read error"), std::string::npos)
+        << "stderr:\n"
+        << result.errors;
+
+    std::remove(path.c_str());
+}
+
+TEST(AddtiffoErrors, StripReadFailure)
+{
+    expectReadFailure("bad_strip", false);
+}
+
+TEST(AddtiffoErrors, TileReadFailure) { expectReadFailure("bad_tile", true); }
 
 } /* namespace */
