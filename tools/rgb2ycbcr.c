@@ -82,33 +82,50 @@ int main(int argc, char *argv[])
 #endif
 
     while ((c = getopt(argc, argv, "c:h:r:v:z")) != -1)
+    {
         switch (c)
         {
             case 'c':
                 if (streq(optarg, "none"))
+                {
                     compression = COMPRESSION_NONE;
+                }
                 else if (streq(optarg, "packbits"))
+                {
                     compression = COMPRESSION_PACKBITS;
+                }
                 else if (streq(optarg, "lzw"))
+                {
                     compression = COMPRESSION_LZW;
+                }
                 else if (streq(optarg, "jpeg"))
+                {
                     compression = COMPRESSION_JPEG;
+                }
                 else if (streq(optarg, "zip"))
+                {
                     compression = COMPRESSION_ADOBE_DEFLATE;
+                }
                 else
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'h':
                 horizSubSampling = (uint16_t)atoi(optarg);
                 if (horizSubSampling != 1 && horizSubSampling != 2 &&
                     horizSubSampling != 4)
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'v':
                 vertSubSampling = (uint16_t)atoi(optarg);
                 if (vertSubSampling != 1 && vertSubSampling != 2 &&
                     vertSubSampling != 4)
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'r':
                 rowsperstrip = (uint32_t)atoi(optarg);
@@ -128,11 +145,16 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     if (argc - optind < 2)
+    {
         usage(EXIT_FAILURE);
+    }
     out = TIFFOpen(argv[argc - 1], "w");
     if (out == NULL)
+    {
         return (EXIT_FAILURE);
+    }
     setupLumaTables();
     for (; optind < argc - 1; optind++)
     {
@@ -171,7 +193,9 @@ static float *setupLuma(float c)
         exit(EXIT_FAILURE);
     }
     for (i = 0; i < 256; i++)
+    {
         v[i] = c * (float)i;
+    }
     return (v);
 }
 
@@ -215,12 +239,16 @@ static void cvtClump(unsigned char *op, uint32_t *raster, uint32_t ch,
                                           255);
         }
         for (; j < horizSubSampling; j++)
+        {
             *op++ = (unsigned char)Yzero;
+        }
     }
     for (; k < vertSubSampling; k++)
     {
         for (j = 0; j < horizSubSampling; j++)
+        {
             *op++ = (unsigned char)Yzero;
+        }
     }
     /* emit sampled chrominance values */
     *op++ = (unsigned char)V2Code(Cb / ((float)ch * (float)cw),
@@ -244,14 +272,20 @@ static int checkedRoundup32(TIFF *tif, uint32_t *result, uint32_t value,
     uint32_t rounded32;
 
     if (multiple == 0)
+    {
         return 0;
+    }
     rounded64 = _TIFFAdd64(tif, value, (uint64_t)multiple - 1U, where);
     if (rounded64 == 0 && value != 0)
+    {
         return 0;
+    }
     rounded64 = _TIFFMultiply64(tif, rounded64 / multiple, multiple, where);
     rounded32 = _TIFFCastUInt64ToUInt32(tif, rounded64, where);
     if ((rounded64 == 0 && value != 0) || (rounded32 == 0 && rounded64 != 0))
+    {
         return 0;
+    }
     *result = rounded32;
     return 1;
 }
@@ -268,7 +302,9 @@ static tmsize_t computeYCbCrStripSize(TIFF *tif, uint32_t rows, uint32_t width,
     tmsize_t total;
 
     if ((luma64 == 0 && rows != 0 && width != 0) || subsampling64 == 0)
+    {
         return 0;
+    }
     chroma_samples64 = luma64 / subsampling64;
     chroma64 = _TIFFMultiply64(tif, chroma_samples64, 2, where);
     total64 = _TIFFAdd64(tif, luma64, chroma64, where);
@@ -276,7 +312,9 @@ static tmsize_t computeYCbCrStripSize(TIFF *tif, uint32_t rows, uint32_t width,
     if ((chroma64 == 0 && chroma_samples64 != 0) ||
         (total64 == 0 && (luma64 != 0 || chroma64 != 0)) ||
         (total == 0 && total64 != 0))
+    {
         return 0;
+    }
     return total;
 }
 
@@ -290,7 +328,9 @@ static int cvtStrip(TIFF *tif, unsigned char *op, uint32_t *raster,
         _TIFFComputeRowOffset(tif, width, vertSubSampling, "raster row offset");
 
     if (row_advance == 0 && width != 0 && vertSubSampling != 0)
+    {
         return 0;
+    }
 
     for (; nrows >= vertSubSampling; nrows -= vertSubSampling)
     {
@@ -318,7 +358,9 @@ static int cvtStrip(TIFF *tif, unsigned char *op, uint32_t *raster,
             tp += horizSubSampling;
         }
         if (x > 0)
+        {
             cvtClump(op, tp, nrows, x, width);
+        }
     }
     return 1;
 }
@@ -339,21 +381,31 @@ static int cvtRaster(TIFF *tif, uint32_t *raster, uint32_t width,
                           "rounded raster width") ||
         !checkedRoundup32(tif, &rheight, height, vertSubSampling,
                           "rounded raster height"))
+    {
         return 0;
+    }
     nrows = (rowsperstrip > rheight ? rheight : rowsperstrip);
     if (nrows == 0)
+    {
         return 0;
+    }
     if (!checkedRoundup32(tif, &rnrows, nrows, vertSubSampling,
                           "rounded strip height"))
+    {
         return 0;
+    }
 
     cc = computeYCbCrStripSize(tif, rnrows, rwidth, "YCbCr strip size");
     if (cc == 0)
+    {
         return 0;
+    }
     buf = (unsigned char *)_TIFFCheckMalloc(tif, cc, sizeof(unsigned char),
                                             "YCbCr strip buffer");
     if (buf == NULL)
+    {
         return 0;
+    }
     for (y = height; (int32_t)y > 0; y -= nrows)
     {
         uint32_t nr = (y > nrows ? nrows : y);
@@ -442,7 +494,9 @@ static int tiffcvt(TIFF *in, TIFF *out)
     TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
     TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR);
     if (compression == COMPRESSION_JPEG)
+    {
         TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, JPEGCOLORMODE_RAW);
+    }
     CopyField(TIFFTAG_FILLORDER, shortv);
     TIFFSetField(out, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
     TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, 3);
@@ -510,6 +564,8 @@ static void usage(int code)
 
     fprintf(out, "%s\n\n", TIFFGetVersion());
     for (i = 0; usage_info[i] != NULL; i++)
+    {
         fprintf(out, "%s\n", usage_info[i]);
+    }
     exit(code);
 }

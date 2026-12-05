@@ -59,7 +59,9 @@ std::vector<uint8_t> pagePixels(unsigned page, uint32_t width, uint32_t length)
 {
     std::vector<uint8_t> pixels(static_cast<size_t>(width) * length);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>((page + 1) * 37 + i * 11);
+    }
     return pixels;
 }
 
@@ -153,7 +155,9 @@ std::vector<uint8_t> readRawStrip(TIFF *tif)
     const tmsize_t size = TIFFRawStripSize(tif, 0);
     EXPECT_GT(size, 0);
     if (size <= 0)
+    {
         return {};
+    }
     std::vector<uint8_t> raw(static_cast<size_t>(size));
     EXPECT_EQ(TIFFReadRawStrip(tif, 0, raw.data(), size), size);
     return raw;
@@ -168,10 +172,16 @@ class TiffSplit : public ::testing::Test
     {
         std::error_code ec;
         for (const std::string &file : files_)
+        {
             std::filesystem::remove(file, ec);
+        }
         for (const std::string &prefix : prefixes_)
+        {
             for (const std::string &name : filesWithPrefix(prefix))
+            {
                 std::filesystem::remove(name, ec);
+            }
+        }
     }
 
     /* Register a file for removal and return its name. */
@@ -197,7 +207,9 @@ class TiffSplit : public ::testing::Test
         {
             const std::string name = entry.path().filename().string();
             if (name.rfind(prefix, 0) == 0)
+            {
                 names.push_back(name);
+            }
         }
         std::sort(names.begin(), names.end());
         return names;
@@ -352,7 +364,9 @@ TEST_F(TiffSplit, SplitCopiesKnownTagsAndPixelsPerPage)
     TIFF *w = TIFFOpen(input.c_str(), "w");
     ASSERT_NE(w, nullptr);
     for (unsigned i = 0; i < kPages; i++)
+    {
         ASSERT_NO_FATAL_FAILURE(writeSpecPage(w, pages[i], pixels[i])) << i;
+    }
     TIFFClose(w);
 
     const ToolResult result = runTool("tiffsplit", {input, prefix});
@@ -468,7 +482,9 @@ TEST_F(TiffSplit, DefaultPrefixIsXWithSevenDigitDecimalSuffix)
 TEST_F(TiffSplit, CompressionAndRawStripBytesArePreserved)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "PackBits codec not configured";
+    }
 
     const std::string input = regFile("tsplit-compression-in.tif");
     const std::string prefix = regPrefix("tsplit-compression-out-");
@@ -478,7 +494,9 @@ TEST_F(TiffSplit, CompressionAndRawStripBytesArePreserved)
     /* Page 0 PackBits (with compressible runs), page 1 uncompressed. */
     std::vector<uint8_t> packedPixels(kWidth * kLength);
     for (size_t i = 0; i < packedPixels.size(); i++)
+    {
         packedPixels[i] = static_cast<uint8_t>(i / 8);
+    }
     const std::vector<uint8_t> plainPixels = pagePixels(1, kWidth, kLength);
 
     TIFF *w = TIFFOpen(input.c_str(), "w");
@@ -538,7 +556,9 @@ TEST_F(TiffSplit, TiledPageIsCopiedWithTileTagsAndData)
     {
         std::vector<uint8_t> tile(kTileSize);
         for (size_t i = 0; i < tile.size(); i++)
+        {
             tile[i] = static_cast<uint8_t>(t * 51 + i * 3);
+        }
         tiles.push_back(tile);
     }
 
@@ -554,9 +574,11 @@ TEST_F(TiffSplit, TiledPageIsCopiedWithTileTagsAndData)
     ASSERT_EQ(TIFFSetField(w, TIFFTAG_TILELENGTH, kTileDim), 1);
     ASSERT_EQ(TIFFTileSize(w), static_cast<tmsize_t>(kTileSize));
     for (uint32_t t = 0; t < kTiles; t++)
+    {
         ASSERT_EQ(TIFFWriteEncodedTile(w, t, tiles[t].data(), kTileSize),
                   static_cast<tmsize_t>(kTileSize))
             << t;
+    }
     TIFFClose(w);
 
     const ToolResult result = runTool("tiffsplit", {input, prefix});
@@ -715,7 +737,9 @@ TEST_F(TiffSplit, MemoryLimitBlocksOversizedStripAllocation)
     const std::string prefix = regPrefix("tsplit-mlimit-out-");
     std::vector<uint8_t> strip(static_cast<size_t>(kWidth) * kRowsPerStrip);
     for (size_t i = 0; i < strip.size(); i++)
+    {
         strip[i] = static_cast<uint8_t>(i);
+    }
     TIFF *w = TIFFOpen(input.c_str(), "w");
     ASSERT_NE(w, nullptr);
     ASSERT_EQ(TIFFSetField(w, TIFFTAG_IMAGEWIDTH, kWidth), 1);
@@ -726,10 +750,12 @@ TEST_F(TiffSplit, MemoryLimitBlocksOversizedStripAllocation)
     ASSERT_EQ(TIFFSetField(w, TIFFTAG_COMPRESSION, COMPRESSION_NONE), 1);
     ASSERT_EQ(TIFFSetField(w, TIFFTAG_ROWSPERSTRIP, kRowsPerStrip), 1);
     for (uint32_t s = 0; s < 2; s++)
+    {
         ASSERT_EQ(TIFFWriteEncodedStrip(w, s, strip.data(),
                                         static_cast<tmsize_t>(strip.size())),
                   static_cast<tmsize_t>(strip.size()))
             << s;
+    }
     TIFFClose(w);
 
     const ToolResult result = runTool("tiffsplit", {"-M", "1", input, prefix});

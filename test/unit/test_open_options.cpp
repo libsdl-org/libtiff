@@ -98,8 +98,12 @@ int nullDataHandler(TIFF *tif, void *user_data, const char *module,
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -122,7 +126,9 @@ void writeImageWithStrings(MemoryTiff &mem, const std::vector<uint32_t> &tags,
                            static_cast<uint16_t>(PHOTOMETRIC_MINISBLACK)),
               1);
     for (uint32_t tag : tags)
+    {
         ASSERT_EQ(TIFFSetField(tif.get(), tag, text.c_str()), 1);
+    }
     std::vector<uint8_t> row(kWidth, 0);
     ASSERT_EQ(TIFFWriteScanline(tif.get(), row.data(), 0, 0), 1);
 }
@@ -262,7 +268,9 @@ TEST(OpenOptionsAlloc, DefaultsBehaveLikeNoOptions)
     TiffPtr tif = adopt(mem.open("r", opts.get()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t tag : kStringTags)
+    {
         EXPECT_TRUE(hasString(tif.get(), tag, big)) << "tag " << tag;
+    }
     EXPECT_TRUE(GlobalDiagnostics::errors().empty());
     EXPECT_TRUE(GlobalDiagnostics::warnings().empty());
 }
@@ -672,7 +680,9 @@ TEST(OpenOptionsMaxCumulatedMemAlloc, SameValueAsSingleLimitOpensCleanly)
     TiffPtr tif = adopt(mem.open("r", capture.options()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t tag : kStringTags)
+    {
         EXPECT_TRUE(hasString(tif.get(), tag, kEightK)) << "tag " << tag;
+    }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
 }
@@ -688,8 +698,12 @@ TEST(OpenOptionsMaxCumulatedMemAlloc, LimitCountsAcrossAllocations)
     EXPECT_FALSE(capture.errors().empty());
     int present = 0;
     for (uint32_t tag : kStringTags)
+    {
         if (hasString(tif.get(), tag, kEightK))
+        {
             ++present;
+        }
+    }
     EXPECT_LT(present, static_cast<int>(kStringTags.size()));
 }
 
@@ -702,7 +716,9 @@ TEST(OpenOptionsMaxCumulatedMemAlloc, GenerousLimitOpensCleanly)
     TiffPtr tif = adopt(mem.open("r", capture.options()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t tag : kStringTags)
+    {
         EXPECT_TRUE(hasString(tif.get(), tag, kEightK)) << "tag " << tag;
+    }
     EXPECT_TRUE(capture.errors().empty());
     EXPECT_TRUE(capture.warnings().empty());
 }
@@ -717,7 +733,9 @@ TEST(OpenOptionsMaxCumulatedMemAlloc, ZeroRemovesLimit)
     TiffPtr tif = adopt(mem.open("r", capture.options()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t tag : kStringTags)
+    {
         EXPECT_TRUE(hasString(tif.get(), tag, kEightK)) << "tag " << tag;
+    }
     EXPECT_TRUE(capture.errors().empty());
 }
 
@@ -863,7 +881,9 @@ void ooCheckSingleLimit(tmsize_t limit, bool expectOpenFail,
         EXPECT_EQ(tif, nullptr)
             << "TIFFOpenExt() should fail due to the memory limitation";
         if (tif)
+        {
             TIFFClose(tif);
+        }
     }
     else
     {
@@ -890,7 +910,9 @@ void ooCheckCumulatedLimit(tmsize_t limit, bool expectOpenFail,
         EXPECT_EQ(tif, nullptr)
             << "TIFFOpenExt() should fail due to the memory limitation";
         if (tif)
+        {
             TIFFClose(tif);
+        }
     }
     else
     {
@@ -948,19 +970,25 @@ namespace
 {
     if (tif->tif_header.common.tiff_magic != TIFF_BIGENDIAN &&
         tif->tif_header.common.tiff_magic != TIFF_LITTLEENDIAN)
+    {
         return ::testing::AssertionFailure()
                << "bad magic number " << tif->tif_header.common.tiff_magic
                << " for '" << mode << "'";
+    }
     if (tif->tif_header.common.tiff_version != TIFF_VERSION_CLASSIC &&
         tif->tif_header.common.tiff_version != TIFF_VERSION_BIG)
+    {
         return ::testing::AssertionFailure()
                << "bad version number " << tif->tif_header.common.tiff_version
                << " for '" << mode << "'";
+    }
     if (TIFFIsBigTIFF(tif) && tif->tif_header.big.tiff_offsetsize != 8)
+    {
         return ::testing::AssertionFailure()
                << "bad BigTIFF offset-size "
                << tif->tif_header.big.tiff_offsetsize << " for '" << mode
                << "'";
+    }
     return ::testing::AssertionSuccess();
 }
 
@@ -972,7 +1000,9 @@ void ooOpenAndWrite(const char *filename, const char *mode, bool writeIfd,
 {
     TIFF *tif = TIFFOpen(filename, mode);
     if (tifOut != nullptr)
+    {
         *tifOut = tif;
+    }
     ASSERT_NE(tif, nullptr) << mode;
     EXPECT_TRUE(ooHeaderInHostOrder(tif, mode));
     if (writeIfd)
@@ -990,7 +1020,9 @@ void ooOpenAndWrite(const char *filename, const char *mode, bool writeIfd,
     {
         TIFFClose(tif);
         if (tifOut != nullptr)
+        {
             *tifOut = nullptr;
+        }
     }
 }
 
@@ -1069,7 +1101,9 @@ TEST(OpenOptionsMemLimits, FailedFieldTableReallocKeepsCoreFields)
         TIFF *tif = TIFFOpenExt(filename, "w", opts);
         TIFFOpenOptionsFree(opts);
         if (!tif)
+        {
             continue;
+        }
         if (TIFFMergeFieldInfo(tif, fields, 64) != 0)
         {
             ++rejected;
@@ -1125,7 +1159,9 @@ TEST(OpenOptionsMemLimits, LimitsStopDirectoryTraversalWithoutLeaks)
                            const char *, va_list)
         {
             if (module != nullptr && strcmp(module, "TIFFCleanup") == 0)
+            {
                 *(bool *)userData = true;
+            }
             return 1;
         }
     };
@@ -1157,7 +1193,9 @@ TEST(OpenOptionsMemLimits, LimitsStopDirectoryTraversalWithoutLeaks)
         ASSERT_NE(tif, nullptr) << "single " << singleLimit;
         uint32_t directoriesRead = 1;
         while (TIFFReadDirectory(tif))
+        {
             ++directoriesRead;
+        }
         EXPECT_LT(directoriesRead, kDirectoryCount)
             << (singleLimit ? "single-allocation" : "cumulative")
             << " memory limit did not stop the directory traversal";

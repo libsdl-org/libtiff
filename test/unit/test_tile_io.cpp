@@ -79,8 +79,12 @@ size_t warningsSince(ErrorCapture &cap, const Mark &m)
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -188,7 +192,9 @@ std::vector<uint8_t> expectedTile(const Config &c, uint32_t tile)
     std::vector<uint8_t> buf;
     buf.reserve(tileBytes(c));
     for (uint32_t r = 0; r < c.tileLength; r++)
+    {
         for (uint32_t col = 0; col < c.tileWidth; col++)
+        {
             for (uint16_t i = 0; i < tileSpp(c); i++)
             {
                 const uint16_t s = c.planar == PLANARCONFIG_CONTIG ? i : plane;
@@ -196,6 +202,8 @@ std::vector<uint8_t> expectedTile(const Config &c, uint32_t tile)
                 buf.push_back(inside ? pixel(row0 + r, col0 + col, s)
                                      : padding(tile, r, col, s));
             }
+        }
+    }
     return buf;
 }
 
@@ -272,7 +280,9 @@ void expectImage(MemoryTiff &mt, const Config &c)
     ASSERT_EQ(TIFFNumberOfTiles(tif.get()), numTiles(c));
     ASSERT_EQ(TIFFTileSize(tif.get()), static_cast<tmsize_t>(tileBytes(c)));
     for (uint32_t t = 0; t < numTiles(c); t++)
+    {
         ASSERT_NO_FATAL_FAILURE(expectTile(tif.get(), c, t));
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -285,7 +295,9 @@ std::vector<uint8_t> readRaw(TIFF *tif, uint32_t tile)
     const tmsize_t n = TIFFReadRawTile(tif, tile, raw.data(), kWholeTile);
     EXPECT_EQ(n, static_cast<tmsize_t>(count)) << "tile " << tile;
     if (n < 0)
+    {
         raw.clear();
+    }
     return raw;
 }
 
@@ -491,10 +503,14 @@ TEST(TileIOPlanes, SampleSelectsIndependentPlane)
                   static_cast<tmsize_t>(tileBytes(c)))
             << "sample " << s;
         if (s == 1)
+        {
             EXPECT_EQ(buf, std::vector<uint8_t>(tileBytes(c), 0))
                 << "sample " << s;
+        }
         else
+        {
             EXPECT_EQ(buf, expectedTile(c, t)) << "sample " << s;
+        }
     }
     /* The neighbouring green tiles are untouched. */
     ASSERT_NO_FATAL_FAILURE(expectTile(tif.get(), c, tileAt(c, 0, 0, 1)));
@@ -956,7 +972,9 @@ TEST(TileIORaw, WriteRawAppendsAndReadsBack)
     auto tif = adopt(mt.open("r", cap.options()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t t = 0; t < numTiles(c); t++)
+    {
         EXPECT_EQ(readRaw(tif.get(), t), expectedTile(c, t)) << "tile " << t;
+    }
     EXPECT_TRUE(cap.errors().empty());
 }
 
@@ -1089,7 +1107,9 @@ void writeStrippedImage(MemoryTiff &mt)
               1);
     std::vector<uint8_t> strip(256);
     for (size_t i = 0; i < strip.size(); i++)
+    {
         strip[i] = static_cast<uint8_t>(i);
+    }
     ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, strip.data(), 256), 256);
     tif.reset();
     EXPECT_TRUE(cap.errors().empty());
@@ -1169,7 +1189,9 @@ TEST(TileIOWrongLayout, TileWritesOnStrippedImageFail)
     const char *message = "Can not write tiles to a striped image";
     std::vector<uint8_t> buf(256);
     for (size_t i = 0; i < buf.size(); i++)
+    {
         buf[i] = static_cast<uint8_t>(i);
+    }
 
     Mark m = mark(cap);
     EXPECT_EQ(TIFFWriteEncodedTile(tif.get(), 0, buf.data(), 256), -1);

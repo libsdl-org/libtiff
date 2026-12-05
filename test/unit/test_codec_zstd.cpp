@@ -40,7 +40,9 @@ class Zstd : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_ZSTD))
+        {
             GTEST_SKIP() << "ZSTD codec not configured";
+        }
     }
 };
 
@@ -64,7 +66,9 @@ std::vector<uint8_t> patternPixels(size_t count)
 {
     std::vector<uint8_t> pixels(count);
     for (size_t i = 0; i < count; i++)
+    {
         pixels[i] = static_cast<uint8_t>((i * 7 + (i >> 4) * 3) & 0xFF);
+    }
     return pixels;
 }
 
@@ -300,7 +304,9 @@ class ZstdFormat : public ::testing::TestWithParam<Format>
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_ZSTD))
+        {
             GTEST_SKIP() << "ZSTD codec not configured";
+        }
     }
 };
 
@@ -324,10 +330,12 @@ TEST_P(ZstdFormat, MultiStripRoundTrip)
     ASSERT_NE(w, nullptr);
     setFields(w, kWidth, kLength, kRowsPerStrip);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(
                       w, const_cast<uint8_t *>(&pixels[y * kWidth]), y, 0),
                   1)
             << y;
+    }
     TIFFClose(w);
 
     ErrorCapture capture;
@@ -356,7 +364,9 @@ TEST_F(Zstd, SixteenBitSamplesRoundTripBothOrders)
     constexpr uint32_t kLength = 3;
     std::vector<uint16_t> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint16_t>(0x0102 * (i % 7) + 0x3344);
+    }
 
     for (const char *mode : {"wl", "wb"})
     {
@@ -461,7 +471,9 @@ TEST_F(Zstd, ShortFrameKeepsPrefixAndZeroFills)
               static_cast<tmsize_t>(-1));
     EXPECT_EQ(std::memcmp(out.data(), half.data(), half.size()), 0);
     for (size_t i = half.size(); i < out.size(); i++)
+    {
         EXPECT_EQ(out[i], 0) << i;
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "ZSTDDecode",
                        {"Not enough data at scanline"}));
@@ -488,7 +500,9 @@ TEST_F(Zstd, GarbageStreamFailsAndZeroFills)
                                    static_cast<tmsize_t>(out.size())),
               static_cast<tmsize_t>(-1));
     for (size_t i = 0; i < out.size(); i++)
+    {
         EXPECT_EQ(out[i], 0) << i;
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "ZSTDDecode",
                        {"Error in ZSTD_decompressStream()"}));
@@ -518,7 +532,9 @@ TEST_F(Zstd, TruncatedFrameFailsDecode)
               static_cast<tmsize_t>(-1));
     EXPECT_EQ(std::memcmp(out.data(), pixels.data(), 4), 0);
     for (size_t i = 4; i < out.size(); i++)
+    {
         EXPECT_EQ(out[i], 0) << i;
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "ZSTDDecode",
                        {"Not enough data at scanline"}));

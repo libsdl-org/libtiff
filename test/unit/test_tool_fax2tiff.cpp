@@ -87,8 +87,12 @@ TEST(Fax2Tiff, G3RawDecodesToTheExpectedPage)
      * distributed file. */
     size_t black = 0;
     for (uint32_t pixel : page->pixels)
+    {
         if ((pixel & 0x00FFFFFFu) == 0)
+        {
             black++;
+        }
+    }
     EXPECT_EQ(black, 1728u);
 
     std::remove(out.c_str());

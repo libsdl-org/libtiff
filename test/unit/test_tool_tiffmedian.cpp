@@ -47,7 +47,9 @@ bool writeQuadInput(const std::string &path, unsigned bps, unsigned spp)
 {
     TIFF *tif = TIFFOpen(path.c_str(), "w");
     if (tif == nullptr)
+    {
         return false;
+    }
     const unsigned bytes = bps / 8;
     const uint16_t extra = EXTRASAMPLE_UNASSALPHA;
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kSize);
@@ -58,7 +60,9 @@ bool writeQuadInput(const std::string &path, unsigned bps, unsigned spp)
     TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, kSize);
     if (spp > 3)
+    {
         TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, &extra);
+    }
     std::vector<unsigned char> row(static_cast<size_t>(kSize) * spp * bytes);
     for (uint32_t y = 0; y < kSize; y++)
     {
@@ -72,7 +76,9 @@ bool writeQuadInput(const std::string &path, unsigned bps, unsigned spp)
                     &row[(static_cast<size_t>(x) * spp + s) * bytes];
                 p[0] = v;
                 if (bytes == 2)
+                {
                     p[1] = v;
+                }
             }
         }
         if (TIFFWriteScanline(tif, row.data(), y, 0) < 0)
@@ -99,8 +105,10 @@ testing::AssertionResult reproducesQuadrants(const std::string &path,
 {
     TIFF *tif = TIFFOpen(path.c_str(), "r");
     if (tif == nullptr)
+    {
         return testing::AssertionFailure()
                << "can not open tiffmedian output " << path;
+    }
     uint16_t photo = 0;
     uint16_t bps = 0;
     uint16_t *cr = nullptr;
@@ -154,7 +162,9 @@ void expectConverted(const char *name, unsigned spp, bool dither)
 
     std::vector<std::string> args;
     if (dither)
+    {
         args.push_back("-f");
+    }
     args.push_back(in);
     args.push_back(out);
     ToolResult result = runTool("tiffmedian", args);

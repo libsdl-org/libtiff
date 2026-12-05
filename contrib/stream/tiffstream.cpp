@@ -20,7 +20,9 @@ TiffStream::TiffStream()
 TiffStream::~TiffStream()
 {
     if (m_tif != NULL)
+    {
         TIFFClose(m_tif);
+    }
 }
 
 TIFF *TiffStream::makeFileStream(istream *str)
@@ -100,9 +102,13 @@ toff_t TiffStream::seek(thandle_t fd, toff_t offset, int origin)
 {
     TiffStream *ts = reinterpret_cast<TiffStream *>(fd);
     if (ts->seekInt(fd, offset, origin) == true)
+    {
         return offset;
+    }
     else
+    {
         return -1;
+    }
 }
 
 int TiffStream::close(thandle_t fd)
@@ -139,7 +145,9 @@ void TiffStream::unmap(thandle_t fd, tdata_t base, tsize_t size) {}
 unsigned int TiffStream::getSize(thandle_t fd)
 {
     if (!isOpen(fd))
+    {
         return 0;
+    }
 
     unsigned int pos = tell(fd);
     seekInt(fd, 0, end);
@@ -170,7 +178,9 @@ unsigned int TiffStream::tell(thandle_t fd)
 bool TiffStream::seekInt(thandle_t fd, unsigned int offset, int origin)
 {
     if (!isOpen(fd))
+    {
         return false;
+    }
 
     ios::seek_dir org;
     switch (origin)

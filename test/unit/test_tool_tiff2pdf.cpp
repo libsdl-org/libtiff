@@ -71,25 +71,39 @@ testing::AssertionResult findJpegInPdf(const std::string &pdf, size_t &start,
 {
     size_t i = pdf.find("/DCTDecode");
     if (i == std::string::npos)
+    {
         return testing::AssertionFailure() << "no /DCTDecode stream in PDF";
+    }
     i = pdf.find("stream", i);
     if (i == std::string::npos)
+    {
         return testing::AssertionFailure()
                << "no stream keyword after /DCTDecode";
+    }
     i += 6;
     if (i < pdf.size() && pdf[i] == '\r')
+    {
         i++;
+    }
     if (i < pdf.size() && pdf[i] == '\n')
+    {
         i++;
+    }
     start = i;
     size_t end = pdf.find("endstream", i);
     if (end == std::string::npos)
+    {
         return testing::AssertionFailure()
                << "no endstream keyword after stream";
+    }
     while (end > start && (pdf[end - 1] == '\n' || pdf[end - 1] == '\r'))
+    {
         end--;
+    }
     if (end <= start)
+    {
         return testing::AssertionFailure() << "empty JPEG stream in PDF";
+    }
     length = end - start;
     return testing::AssertionSuccess();
 }
@@ -105,54 +119,82 @@ testing::AssertionResult checkJpegStructure(const unsigned char *d, size_t len,
     bool haveEoi = false;
 
     if (len < 4 || d[0] != 0xff || d[1] != 0xd8)
+    {
         return testing::AssertionFailure()
                << "JPEG stream does not start with SOI";
+    }
     i = 2;
     /* marker segments up to the start of scan */
     while (!haveEoi)
     {
         if (i >= len || d[i] != 0xff)
+        {
             return testing::AssertionFailure()
                    << "expected marker at offset " << i;
+        }
         size_t j = i + 1;
         while (j < len && d[j] == 0xff)
+        {
             j++;
+        }
         if (j >= len)
+        {
             return testing::AssertionFailure()
                    << "truncated marker at offset " << i;
+        }
         const unsigned char marker = d[j];
         if (marker == 0xd8)
+        {
             return testing::AssertionFailure()
                    << "duplicate SOI marker at offset " << i;
+        }
         if (marker == 0xd9)
+        {
             return testing::AssertionFailure()
                    << "EOI marker before start of scan";
+        }
         if (marker >= 0xd0 && marker <= 0xd7)
+        {
             return testing::AssertionFailure()
                    << "restart marker outside a scan";
+        }
         if (j + 2 >= len)
+        {
             return testing::AssertionFailure() << "truncated marker segment";
+        }
         const size_t datalen = (static_cast<size_t>(d[j + 1]) << 8) | d[j + 2];
         if (datalen < 2 || j + 1 + datalen > len)
+        {
             return testing::AssertionFailure() << "bad marker segment length";
+        }
         if (marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 &&
             marker != 0xc8 && marker != 0xcc)
+        {
             nsof++;
+        }
         else if (marker == 0xdd)
         {
             if (datalen != 4)
+            {
                 return testing::AssertionFailure() << "bad DRI marker length";
+            }
             const unsigned int interval =
                 (static_cast<unsigned int>(d[j + 3]) << 8) | d[j + 4];
             if (strips > 1 && interval == 0)
+            {
                 return testing::AssertionFailure() << "zero restart interval";
+            }
             ndri++;
         }
         else if (marker == 0xee)
+        {
             napp14++;
+        }
         i = j + 1 + datalen;
         if (marker == 0xda)
+        {
             break; /* start of scan */
+        }
     }
     /* entropy-coded data */
     while (i < len)
@@ -163,7 +205,9 @@ testing::AssertionResult checkJpegStructure(const unsigned char *d, size_t len,
             continue;
         }
         if (i + 1 >= len)
+        {
             return testing::AssertionFailure() << "truncated marker in scan";
+        }
         if (d[i + 1] == 0x00)
         {
             i += 2; /* stuffed 0xff data byte */
@@ -171,8 +215,10 @@ testing::AssertionResult checkJpegStructure(const unsigned char *d, size_t len,
         else if (d[i + 1] >= 0xd0 && d[i + 1] <= 0xd7)
         {
             if (static_cast<unsigned int>(d[i + 1] - 0xd0) != nrst % 8)
+            {
                 return testing::AssertionFailure()
                        << "restart marker out of sequence";
+            }
             nrst++;
             i += 2;
         }
@@ -190,26 +236,40 @@ testing::AssertionResult checkJpegStructure(const unsigned char *d, size_t len,
         }
     }
     if (!haveEoi)
+    {
         return testing::AssertionFailure() << "missing EOI marker";
+    }
     if (i != len)
+    {
         return testing::AssertionFailure() << "trailing data after EOI marker";
+    }
     if (nsof != 1)
+    {
         return testing::AssertionFailure()
                << nsof << " SOF markers instead of 1";
+    }
     if (napp14 > 1 || (expectApp14 && napp14 != 1))
+    {
         return testing::AssertionFailure() << napp14 << " APP14 markers";
+    }
     if (strips > 1)
     {
         if (ndri != 1)
+        {
             return testing::AssertionFailure()
                    << ndri << " DRI markers instead of 1";
+        }
         if (nrst != strips - 1)
+        {
             return testing::AssertionFailure()
                    << nrst << " restart markers instead of " << strips - 1;
+        }
     }
     else if (nrst != 0)
+    {
         return testing::AssertionFailure()
                << nrst << " restart markers in a single-strip image";
+    }
     return testing::AssertionSuccess();
 }
 
@@ -231,7 +291,9 @@ bool readStripLayout(const std::string &path, StripLayout &layout)
 {
     TIFF *tif = TIFFOpen(path.c_str(), "r");
     if (tif == nullptr)
+    {
         return false;
+    }
     TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &layout.width);
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &layout.height);
     TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &layout.bps);
@@ -240,11 +302,15 @@ bool readStripLayout(const std::string &path, StripLayout &layout)
     TIFFGetField(tif, TIFFTAG_PLANARCONFIG, &layout.planar);
     TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &layout.rowsPerStrip);
     if (layout.rowsPerStrip == 0 || layout.rowsPerStrip > layout.height)
+    {
         layout.rowsPerStrip = layout.height;
+    }
     layout.strips = TIFFNumberOfStrips(tif);
     if (layout.photometric == PHOTOMETRIC_YCBCR)
+    {
         TIFFGetFieldDefaulted(tif, TIFFTAG_YCBCRSUBSAMPLING,
                               &layout.subsampling[0], &layout.subsampling[1]);
+    }
     TIFFClose(tif);
     return true;
 }
@@ -256,7 +322,9 @@ bool wrapJpegStream(const std::string &path, const StripLayout &layout,
 {
     TIFF *tmp = TIFFOpen(path.c_str(), "w");
     if (tmp == nullptr)
+    {
         return false;
+    }
     TIFFSetField(tmp, TIFFTAG_IMAGEWIDTH, layout.width);
     TIFFSetField(tmp, TIFFTAG_IMAGELENGTH, layout.height);
     TIFFSetField(tmp, TIFFTAG_BITSPERSAMPLE, layout.bps);
@@ -266,8 +334,10 @@ bool wrapJpegStream(const std::string &path, const StripLayout &layout,
     TIFFSetField(tmp, TIFFTAG_ROWSPERSTRIP, layout.height);
     TIFFSetField(tmp, TIFFTAG_COMPRESSION, COMPRESSION_JPEG);
     if (layout.photometric == PHOTOMETRIC_YCBCR)
+    {
         TIFFSetField(tmp, TIFFTAG_YCBCRSUBSAMPLING, layout.subsampling[0],
                      layout.subsampling[1]);
+    }
     const bool written =
         TIFFWriteRawStrip(tmp, 0, const_cast<unsigned char *>(jpeg),
                           static_cast<tmsize_t>(jpeglen)) >= 0;
@@ -285,7 +355,9 @@ testing::AssertionResult decodesIdentically(const DecodedImage &expected,
                                             const StripLayout &layout)
 {
     if (expected.width != actual.width || expected.height != actual.height)
+    {
         return testing::AssertionFailure() << "dimensions differ";
+    }
     const bool boundaryTolerance =
         layout.photometric == PHOTOMETRIC_YCBCR && layout.strips > 1 &&
         (layout.subsampling[0] > 1 || layout.subsampling[1] > 1);
@@ -299,19 +371,25 @@ testing::AssertionResult decodesIdentically(const DecodedImage &expected,
         const int diff =
             std::abs(static_cast<int>(pe[off]) - static_cast<int>(pa[off]));
         if (diff == 0)
+        {
             continue;
+        }
         const uint32_t row = static_cast<uint32_t>(off / 4 / expected.width);
         const uint32_t dist = row % layout.rowsPerStrip;
         if (!boundaryTolerance || (dist >= 2 && dist < layout.rowsPerStrip - 2))
+        {
             return testing::AssertionFailure()
                    << "JPEG stream decodes differently away from a strip "
                       "boundary (row "
                    << row << ")";
+        }
         if (diff > 64)
+        {
             return testing::AssertionFailure()
                    << "JPEG stream decodes too differently at a strip "
                       "boundary (row "
                    << row << ", difference " << diff << ")";
+        }
     }
     return testing::AssertionSuccess();
 }

@@ -41,7 +41,9 @@ class AuxTest : public ::testing::Test
     void TearDown() override
     {
         if (tif_)
+        {
             TIFFClose(tif_);
+        }
     }
 
     tifftest::ErrorCapture capture_;
@@ -490,11 +492,15 @@ TEST_F(AuxTest, CheckReallocGrowsAndPreserves)
         _TIFFCheckRealloc(tif_, nullptr, 4, 1, "buf"));
     ASSERT_NE(p, nullptr);
     for (int i = 0; i < 4; i++)
+    {
         p[i] = static_cast<unsigned char>(i + 1);
+    }
     p = static_cast<unsigned char *>(_TIFFCheckRealloc(tif_, p, 64, 1, "buf"));
     ASSERT_NE(p, nullptr);
     for (int i = 0; i < 4; i++)
+    {
         EXPECT_EQ(p[i], i + 1);
+    }
     _TIFFfreeExt(tif_, p);
     EXPECT_TRUE(capture_.errors().empty());
 }
@@ -668,7 +674,9 @@ TEST(ParseUInt32, ValidMalformedNegativeAndOutOfRangeInput)
         {"1", 0, 7},
     };
     for (const Case &c : kCases)
+    {
         EXPECT_EQ(_TIFFParseUInt32(c.str, 7, c.maxValue), c.expected)
             << "input \"" << (c.str ? c.str : "(null)") << "\" max "
             << c.maxValue;
+    }
 }

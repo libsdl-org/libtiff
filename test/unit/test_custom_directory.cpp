@@ -83,7 +83,9 @@ std::string joined(const std::vector<std::string> &v)
 {
     std::string out;
     for (const auto &s : v)
+    {
         out += s + "\n";
+    }
     return out;
 }
 
@@ -208,7 +210,9 @@ std::string desc(TIFF *tif)
     const char *value = nullptr;
     if (TIFFGetField(tif, TIFFTAG_IMAGEDESCRIPTION, &value) != 1 ||
         value == nullptr)
+    {
         return "<unset>";
+    }
     return value;
 }
 
@@ -244,7 +248,9 @@ void writeWithCustom(MemoryTiff &mt, const char *mode,
     ASSERT_NE(tif, nullptr);
     ASSERT_NO_FATAL_FAILURE(writeMainImage(tif.get()));
     for (Kind k : kinds)
+    {
         ASSERT_EQ(TIFFSetField(tif.get(), pointerTag(k), uint64_t{0}), 1);
+    }
     ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
 
     offs.assign(kinds.size(), 0);
@@ -263,7 +269,9 @@ void writeWithCustom(MemoryTiff &mt, const char *mode,
 
     ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1);
     for (size_t i = 0; i < kinds.size(); i++)
+    {
         ASSERT_EQ(TIFFSetField(tif.get(), pointerTag(kinds[i]), offs[i]), 1);
+    }
     ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
     tif.reset();
     EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
@@ -828,19 +836,27 @@ TEST(CustomDirFile, ConflictingTagsAndNullFieldArray)
 {
     const TIFFField *fld = TIFFFieldWithTag(tif, tag);
     if (fld == nullptr)
+    {
         return ::testing::AssertionFailure()
                << "tag " << tag << " not registered";
+    }
     if (!TIFFFieldIsAnonymous(fld))
+    {
         return ::testing::AssertionFailure()
                << "tag " << tag << " not anonymous";
+    }
     if (!TIFFFieldPassCount(fld))
+    {
         return ::testing::AssertionFailure()
                << "tag " << tag << " not passcount";
+    }
     uint32_t count = 0;
     void *data = nullptr;
     if (!TIFFGetField(tif, tag, &count, &data) || count == 0 || data == nullptr)
+    {
         return ::testing::AssertionFailure()
                << "tag " << tag << " not readable as an anonymous field";
+    }
     return ::testing::AssertionSuccess();
 }
 

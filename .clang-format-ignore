@@ -1,0 +1,18 @@
+# Files that must not be reformatted by clang-format.  This list is used
+# by clang-format itself, so it applies to pre-commit, the CI format check
+# and direct clang-format invocations alike.
+
+# Generated file
+libtiff/tif_fax3sm.c
+# Generated; its formatting is parsed by FindTIFF.cmake to detect the
+# version number
+libtiff/tiffvers.h
+# Configuration headers and templates; the .in files are formatting
+# sensitive for CMake and Autotools substitution
+libtiff/tiffvers.h.in
+libtiff/tif_config.h
+libtiff/tif_config.h.in
+libtiff/tif_config.h.cmake.in
+libtiff/tiffconf.h
+libtiff/tiffconf.h.in
+libtiff/tiffconf.h.cmake.in

@@ -45,7 +45,9 @@ class Jbig : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_JBIG))
+        {
             GTEST_SKIP() << "JBIG codec not configured";
+        }
     }
 };
 
@@ -83,7 +85,9 @@ tmsize_t readJbigStrip(MemoryTiff &mem, unsigned char *buffer, tmsize_t size)
     TIFF *tif = mem.open("r", cap.options());
     EXPECT_NE(tif, nullptr);
     if (tif == nullptr)
+    {
         return -1;
+    }
     const tmsize_t n = TIFFReadEncodedStrip(tif, 0, buffer, size);
     TIFFClose(tif);
     return n;
@@ -95,7 +99,9 @@ TEST_F(Jbig, BilevelStripRoundTrips)
 {
     unsigned char data[kJbigWidth * kJbigHeight / 8];
     for (size_t i = 0; i < sizeof(data); i++)
+    {
         data[i] = (unsigned char)(i * 29u + (i >> 4));
+    }
     MemoryTiff mem;
     ASSERT_NO_FATAL_FAILURE(writeJbigFile(mem, data, sizeof(data)));
     unsigned char out[sizeof(data)];
@@ -147,7 +153,9 @@ jbg_dec_getsize(const struct jbg_dec_state *s)
     (void)s;
     g_interposedCalls = g_interposedCalls + 1;
     if (g_injectOversize)
+    {
         return (unsigned long)-1; /* larger than TIFF_TMSIZE_T_MAX */
+    }
     return kJbigDecodedSize;
 }
 
@@ -174,8 +182,10 @@ TEST_F(Jbig, OversizeDecodedSizeIsRejected)
      * resolves the symbol to this image's definition (for example ELF
      * shared builds). */
     if (g_interposedCalls == 0)
+    {
         GTEST_SKIP() << "jbg_dec_getsize() interposition unavailable with "
                         "this linkage; size gate not exercised";
+    }
 
     /* Trigger: an oversize decoded size must be rejected without any
      * out-of-bounds access; an unpatched decoder accepts it and writes

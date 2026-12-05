@@ -77,8 +77,12 @@ size_t warningsSince(ErrorCapture &cap, const Mark &m)
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -122,8 +126,10 @@ uint16_t planes(const Config &c)
 uint16_t pixel(const Config &c, uint32_t row, uint32_t col, uint16_t sample)
 {
     if (c.bitsPerSample == 8)
+    {
         return static_cast<uint16_t>(
             (row * 37u + col * 11u + sample * 79u + 5u) & 0xFFu);
+    }
     /* Both bytes differ, so a missing or extra byte swap is visible. */
     return static_cast<uint16_t>(
         (row * 0x1003u + col * 0x0101u + sample * 0x3301u + 0x0102u) & 0xFFFFu);
@@ -146,9 +152,13 @@ std::vector<uint8_t> expectedRow(const Config &c, uint32_t row, uint16_t sample)
         {
             const uint16_t v = pixel(c, row, col, s);
             if (c.bitsPerSample == 8)
+            {
                 buf[i] = static_cast<uint8_t>(v);
+            }
             else
+            {
                 std::memcpy(&buf[i * 2], &v, 2);
+            }
         }
     }
     return buf;
@@ -265,8 +275,12 @@ TEST_P(RoundTrip, SequentialReadMatchesWrite)
     /* Nothing read yet: the pre-increment sentinel. */
     EXPECT_EQ(TIFFCurrentRow(tif.get()), kNoRow);
     for (uint16_t s = 0; s < planes(c); s++)
+    {
         for (uint32_t row = 0; row < c.length; row++)
+        {
             ASSERT_NO_FATAL_FAILURE(expectRow(tif.get(), c, row, s));
+        }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -300,8 +314,12 @@ TEST(ScanlineIOSeparate, InterleavedPlaneReadsAreIndependent)
     auto tif = adopt(mt.open("r", cap.options()));
     ASSERT_NE(tif, nullptr);
     for (uint32_t row = 0; row < c.length; row++)
+    {
         for (uint16_t s = 0; s < c.spp; s++)
+        {
             ASSERT_NO_FATAL_FAILURE(expectRow(tif.get(), c, row, s));
+        }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -339,8 +357,12 @@ TEST(ScanlineIOSeparate, InterleavedPlaneWritesWithOneRowStripsRoundTrip)
     auto tif = adopt(mt.open("r", cap.options()));
     ASSERT_NE(tif, nullptr);
     for (uint16_t s = 0; s < c.spp; s++)
+    {
         for (uint32_t row = 0; row < c.length; row++)
+        {
             ASSERT_NO_FATAL_FAILURE(expectRow(tif.get(), c, row, s));
+        }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -435,7 +457,9 @@ TEST_P(RandomAccess, OutOfOrderReadsReturnRequestedRows)
     ASSERT_NE(tif, nullptr);
     const uint32_t order[] = {5, 2, 7, 0, 3, 3, 1, 6, 4, 2};
     for (uint32_t row : order)
+    {
         ASSERT_NO_FATAL_FAILURE(expectRow(tif.get(), c, row, 0));
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -525,7 +549,9 @@ TEST(ScanlineIOWrite, ContigWritePastImageLengthGrowsImage)
     EXPECT_EQ(length, grown.length);
     EXPECT_EQ(TIFFNumberOfStrips(tif.get()), 4u);
     for (uint32_t row = 0; row < grown.length; row++)
+    {
         ASSERT_NO_FATAL_FAILURE(expectRow(tif.get(), grown, row, 0));
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -645,7 +671,9 @@ TEST_P(ByteOrder, SixteenBitRoundTripsInHostOrder)
             {
                 std::vector<uint8_t> swapped = expected;
                 for (size_t i = 0; i + 1 < swapped.size(); i += 2)
+                {
                     std::swap(swapped[i], swapped[i + 1]);
+                }
                 EXPECT_EQ(buf, swapped) << "row " << row;
             }
             else
@@ -674,7 +702,9 @@ TEST_P(ByteOrder, SixteenBitRoundTripsInHostOrder)
     EXPECT_EQ(mt.data()[offset + 1], fileBigEndian ? lo : hi);
 
     for (uint32_t row = 0; row < c.length; row++)
+    {
         ASSERT_NO_FATAL_FAILURE(expectRow(tif.get(), c, row, 0));
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }

@@ -51,7 +51,9 @@ class Predictor : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+        {
             GTEST_SKIP() << "LZW codec not configured";
+        }
     }
 };
 
@@ -94,7 +96,9 @@ std::vector<uint8_t> readRawStrip0(MemoryTiff &mem)
     TIFF *r = mem.open("r");
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     const tmsize_t rawSize = TIFFRawStripSize(r, 0);
     EXPECT_GT(rawSize, 0);
     std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
@@ -137,7 +141,9 @@ std::vector<uint8_t> minimalLzwStrip()
     TIFF *w = mem.open("wl");
     EXPECT_NE(w, nullptr);
     if (w == nullptr)
+    {
         return {};
+    }
     setLzwFields(w, 1, 1, 8, 1, PREDICTOR_NONE, 1);
     uint8_t pixel = 0x55;
     EXPECT_EQ(TIFFWriteEncodedStrip(w, 0, &pixel, 1), 1);
@@ -197,9 +203,11 @@ void floatingPointRoundTrip(const char *mode, MemoryTiff &mem)
     constexpr uint32_t kLength = 2;
     std::vector<Sample> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] =
             static_cast<Sample>((i % 2 ? -1.0 : 1.0) *
                                 (static_cast<double>(i) * 0.3125 + 1.0 / 3.0));
+    }
     const tmsize_t byteCount =
         static_cast<tmsize_t>(pixels.size() * sizeof(Sample));
 
@@ -470,16 +478,22 @@ TEST_F(Predictor, MultiStripScanlineRoundTrip)
 
     std::vector<uint8_t> pixels(kWidth * kLength);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         for (uint32_t x = 0; x < kWidth; x++)
+        {
             pixels[y * kWidth + x] =
                 static_cast<uint8_t>(y * 40 + x * x * 7 + 3);
+        }
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open("wl");
     ASSERT_NE(w, nullptr);
     setLzwFields(w, kWidth, kLength, 8, 1, PREDICTOR_HORIZONTAL, kRowsPerStrip);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(w, &pixels[y * kWidth], y, 0), 1) << y;
+    }
     TIFFClose(w);
 
     ErrorCapture capture;
@@ -579,7 +593,9 @@ std::vector<uint8_t> encodeYCbCrTile(uint16_t predictor,
     TIFF *r = mem.open("r");
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     uint64_t *byteCounts = nullptr;
     EXPECT_EQ(TIFFGetField(r, TIFFTAG_TILEBYTECOUNTS, &byteCounts), 1);
     const tmsize_t rawSize =
@@ -606,7 +622,9 @@ std::vector<uint8_t> decodeYCbCrTile(uint16_t predictor,
     TIFF *r = mem.open("r", capture.options());
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     std::vector<uint8_t> out(static_cast<size_t>(TIFFTileSize(r)));
     const tmsize_t size = static_cast<tmsize_t>(out.size());
     EXPECT_EQ(TIFFReadEncodedTile(r, 0, out.data(), size), size);
@@ -631,12 +649,18 @@ TEST_F(Predictor, SubsampledYCbCrTileDifferencesFullWidthRows)
 
     std::vector<uint8_t> pixels(kTileBytes);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i * 7 + (i >> 3));
+    }
     std::vector<uint8_t> deltas(pixels);
     for (size_t row = 0; row < kTileBytes; row += kRowBytes)
+    {
         for (size_t i = kRowBytes - 1; i >= kStride; i--)
+        {
             deltas[row + i] = static_cast<uint8_t>(pixels[row + i] -
                                                    pixels[row + i - kStride]);
+        }
+    }
 
     {
         SCOPED_TRACE("encode: PREDICTOR 2 file holds 48-byte-row deltas");
@@ -783,7 +807,9 @@ int writeFpTile(MemoryTiff &mem, tmsize_t limit, const float *data)
     TIFFOpenOptionsSetMaxCumulatedMemAlloc(cap.options(), limit);
     TIFF *tif = mem.open("w", cap.options());
     if (tif == nullptr)
+    {
         return 0;
+    }
     if (!TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kFpTileDim) ||
         !TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kFpTileDim) ||
         !TIFFSetField(tif, TIFFTAG_TILEWIDTH, kFpTileDim) ||
@@ -813,15 +839,19 @@ int writeFpTile(MemoryTiff &mem, tmsize_t limit, const float *data)
     ErrorCapture cap;
     TIFF *tif = mem.open("r", cap.options());
     if (tif == nullptr)
+    {
         return ::testing::AssertionFailure() << "cannot reopen";
+    }
     const bool ok =
         TIFFReadEncodedTile(tif, 0, readback, (tmsize_t)sizeof(readback)) ==
             (tmsize_t)sizeof(readback) &&
         memcmp(readback, data, sizeof(readback)) == 0;
     TIFFClose(tif);
     if (!ok)
+    {
         return ::testing::AssertionFailure()
                << "the tile does not read back correctly";
+    }
     return ::testing::AssertionSuccess();
 }
 
@@ -838,7 +868,9 @@ TEST_F(Predictor, FailedFloatingPointRowBufferNeverReportsSuccess)
      * success, the tile must read back unchanged. */
     float data[kFpPixels];
     for (int i = 0; i < kFpPixels; i++)
+    {
         data[i] = (float)i * 1.25f + 0.5f;
+    }
 
     /* Sanity check: without a memory limit the tile round-trips. */
     {
@@ -859,9 +891,13 @@ TEST_F(Predictor, FailedFloatingPointRowBufferNeverReportsSuccess)
         const tmsize_t mid = lo + (hi - lo) / 2;
         MemoryTiff mem;
         if (writeFpTile(mem, mid, data) == 1)
+        {
             hi = mid;
+        }
         else
+        {
             lo = mid + 1;
+        }
     }
 
     /* Around that threshold, every write that reports success must have
@@ -870,10 +906,12 @@ TEST_F(Predictor, FailedFloatingPointRowBufferNeverReportsSuccess)
     {
         MemoryTiff mem;
         if (writeFpTile(mem, limit, data) == 1)
+        {
             ASSERT_TRUE(fpTileReadsBack(mem, data))
                 << "TIFFWriteEncodedTile() reported success with a "
                    "cumulated limit of "
                 << limit;
+        }
     }
 }
 
@@ -902,7 +940,9 @@ TIFF *openYcbcrTiled(MemoryTiff &mem, const char *mode, uint16_t h, uint16_t v,
 {
     TIFF *tif = mem.open(mode, opts);
     if (tif == nullptr)
+    {
         return nullptr;
+    }
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, kYtrImgDim);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kYtrImgDim);
     TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bps);
@@ -914,14 +954,18 @@ TIFF *openYcbcrTiled(MemoryTiff &mem, const char *mode, uint16_t h, uint16_t v,
     TIFFSetField(tif, TIFFTAG_TILELENGTH, kYtrTileDim);
     TIFFSetField(tif, TIFFTAG_YCBCRSUBSAMPLING, h, v);
     if (predictor != 0)
+    {
         TIFFSetField(tif, TIFFTAG_PREDICTOR, predictor);
+    }
     return tif;
 }
 
 void ytrFillPattern(unsigned char *buf, tmsize_t size, unsigned int seed)
 {
     for (tmsize_t i = 0; i < size; i++)
+    {
         buf[i] = (unsigned char)((seed + (unsigned int)i * 7u + 13u) & 0xFFu);
+    }
 }
 
 /* LZW+Predictor=2 round-trip: the decoded bytes must equal the written
@@ -1236,7 +1280,9 @@ TEST(YcbcrTileRowSize, TileSizeIsTileRowSizeTimesTileLength)
     /* The documented invariant, for every supported sampling factor pair
      * and bit depth, on an uncompressed handle. */
     for (uint16_t h : {1, 2, 4})
+    {
         for (uint16_t v : {1, 2, 4})
+        {
             for (uint16_t bps : {8, 16})
             {
                 MemoryTiff mem;
@@ -1252,6 +1298,8 @@ TEST(YcbcrTileRowSize, TileSizeIsTileRowSizeTimesTileLength)
                     << ": TIFFTileSize() != TIFFTileRowSize() * TileLength";
                 TIFFClose(tif);
             }
+        }
+    }
 }
 
 TEST_F(Predictor, YcbcrTileRoundTripsWhereRowsDivideTheTile)
@@ -1260,16 +1308,20 @@ TEST_F(Predictor, YcbcrTileRoundTripsWhereRowsDivideTheTile)
      * full-width differencing rows. */
     for (auto [h, v] :
          {std::pair<uint16_t, uint16_t>{1, 1}, {2, 2}, {4, 1}, {1, 4}, {4, 4}})
+    {
         ASSERT_NO_FATAL_FAILURE(ytrCheckPredictorRoundtrip(h, v))
             << h << "x" << v;
+    }
 }
 
 TEST_F(Predictor, YcbcrTileWithFractionalRowsIsRejectedAtEncode)
 {
     for (auto [h, v] :
          {std::pair<uint16_t, uint16_t>{2, 1}, {1, 2}, {4, 2}, {2, 4}})
+    {
         ASSERT_NO_FATAL_FAILURE(ytrCheckPredictorRejected(h, v))
             << h << "x" << v;
+    }
 }
 
 TEST_F(Predictor, YcbcrGoldenFilesKeepDecoding)

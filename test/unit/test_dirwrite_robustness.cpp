@@ -57,7 +57,9 @@ std::string joined(const std::vector<std::string> &v)
 {
     std::string out;
     for (const auto &s : v)
+    {
         out += s + "\n";
+    }
     return out;
 }
 
@@ -117,7 +119,9 @@ std::string desc(TIFF *tif)
     const char *value = nullptr;
     if (TIFFGetField(tif, TIFFTAG_IMAGEDESCRIPTION, &value) != 1 ||
         value == nullptr)
+    {
         return "<unset>";
+    }
     return value;
 }
 
@@ -168,10 +172,13 @@ std::vector<std::string> chainDescs(MemoryTiff &mt)
     auto tif = adopt(mt.open("r", cap.options()));
     EXPECT_NE(tif, nullptr);
     if (!tif)
+    {
         return out;
+    }
     do
+    {
         out.push_back(desc(tif.get()));
-    while (TIFFReadDirectory(tif.get()));
+    } while (TIFFReadDirectory(tif.get()));
     tif.reset();
     EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
     return out;
@@ -577,8 +584,10 @@ TEST(StripGrowth, DeclaredHeightAllocatesEveryStripUpFront)
     ASSERT_NE(rd, nullptr);
     ASSERT_EQ(TIFFNumberOfStrips(rd.get()), 4u);
     for (uint32_t s = 0; s < 4; s++)
+    {
         ASSERT_NO_FATAL_FAILURE(
             expectFill(rd.get(), s, static_cast<uint8_t>(0xB0 + s), 1));
+    }
     EXPECT_TRUE(rcap.errors().empty()) << joined(rcap.errors());
 }
 
@@ -615,8 +624,10 @@ TEST(StripGrowth, ScanlinesPastTheDeclaredHeightGrowTheImage)
     EXPECT_EQ(length, 4u);
     ASSERT_EQ(TIFFNumberOfStrips(rd.get()), 4u);
     for (uint32_t s = 0; s < 4; s++)
+    {
         ASSERT_NO_FATAL_FAILURE(
             expectFill(rd.get(), s, static_cast<uint8_t>(0xB0 + s), 1));
+    }
     EXPECT_TRUE(rcap.errors().empty()) << joined(rcap.errors());
 }
 
@@ -700,10 +711,14 @@ SweepOutcome runCanonical(MemoryTiff &mt, const char *mode, ErrorCapture &cap)
         if (TIFFWriteEncodedStrip(tif, s, buf.data(),
                                   static_cast<tmsize_t>(buf.size())) !=
             static_cast<tmsize_t>(buf.size()))
+        {
             out.callFailed = true;
+        }
     }
     if (TIFFWriteDirectory(tif) != 1)
+    {
         out.callFailed = true;
+    }
     TIFFClose(tif);
     return out;
 }
@@ -770,9 +785,13 @@ TEST_P(FaultSweep, EveryFaultIndexSurfacesAnErrorWithoutCrashing)
             " fault at call " + std::to_string(i));
         MemoryTiff mt;
         if (c.kind == FaultKind::write)
+        {
             mt.failWritesAfter(i);
+        }
         else
+        {
             mt.failSeeksAfter(i);
+        }
         ErrorCapture cap;
         const SweepOutcome out = runCanonical(mt, c.mode, cap);
         /* The fault surfaces as a failing call or an error diagnostic. */
@@ -829,7 +848,9 @@ FileState classify(const std::vector<uint8_t> &bytes)
     ErrorCapture cap;
     auto rd = adopt(snap.open("r", cap.options()));
     if (rd == nullptr)
+    {
         return FileState::unreadable;
+    }
     const std::string d = desc(rd.get());
     std::vector<uint8_t> buf(size_t{kWidth} * 2, 0xEE);
     const bool pixels =
@@ -839,11 +860,17 @@ FileState classify(const std::vector<uint8_t> &bytes)
         std::all_of(buf.begin(), buf.end(),
                     [](uint8_t b) { return b == 0x3C; });
     if (!pixels)
+    {
         return FileState::unreadable;
+    }
     if (d == kDescBase)
+    {
         return FileState::original;
+    }
     if (d == kDescGrown)
+    {
         return FileState::rewritten;
+    }
     return FileState::corruptedTag;
 }
 
@@ -862,7 +889,9 @@ FileState faultedRewrite(const std::vector<uint8_t> &original, bool relocate,
     TIFF *tif = mt.open("r+", cap.options());
     EXPECT_NE(tif, nullptr);
     if (tif == nullptr)
+    {
         return FileState::unreadable;
+    }
     EXPECT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEDESCRIPTION, kDescGrown), 1);
     mt.failWritesAfter(faultIndex);
     const int wrote =
@@ -870,11 +899,17 @@ FileState faultedRewrite(const std::vector<uint8_t> &original, bool relocate,
     TIFFClose(tif); /* must not crash on the faulted handle */
     mt.resetFaults();
     if (writesTaken != nullptr)
+    {
         *writesTaken = mt.writeCalls();
+    }
     if (wrote != 1) /* every faulted run is diagnosed */
+    {
         EXPECT_FALSE(cap.errors().empty());
+    }
     else
+    {
         EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    }
     return classify(mt.data());
 }
 
@@ -982,42 +1017,64 @@ uint32_t rat32(bool bigEndian, const uint8_t *p)
                                               uint32_t num, uint32_t denom)
 {
     if (data.size() < 8)
+    {
         return ::testing::AssertionFailure() << "short header";
+    }
     bool bigEndian;
     if (data[0] == 'I' && data[1] == 'I')
+    {
         bigEndian = false;
+    }
     else if (data[0] == 'M' && data[1] == 'M')
+    {
         bigEndian = true;
+    }
     else
+    {
         return ::testing::AssertionFailure() << "bad byte-order mark";
+    }
     if (rat16(bigEndian, &data[2]) != 42)
+    {
         return ::testing::AssertionFailure() << "not a classic TIFF";
+    }
     uint32_t offset = rat32(bigEndian, &data[4]);
     if (offset + 2 > data.size())
+    {
         return ::testing::AssertionFailure() << "IFD offset out of range";
+    }
     const uint16_t nentries = rat16(bigEndian, &data[offset]);
     for (uint16_t n = 0; n < nentries; n++)
     {
         const size_t entry = offset + 2 + (size_t)n * 12;
         if (entry + 12 > data.size())
+        {
             return ::testing::AssertionFailure() << "truncated IFD";
+        }
         if (rat16(bigEndian, &data[entry]) != tag)
+        {
             continue;
+        }
         /* A single (S)RATIONAL is 8 bytes, so it never fits in the entry
          * and the last word is always an offset. */
         if (rat16(bigEndian, &data[entry + 2]) != type ||
             rat32(bigEndian, &data[entry + 4]) != 1)
+        {
             return ::testing::AssertionFailure()
                    << "tag " << tag << " is not a single rational";
+        }
         const uint32_t valOff = rat32(bigEndian, &data[entry + 8]);
         if (valOff + 8 > data.size())
+        {
             return ::testing::AssertionFailure() << "value out of range";
+        }
         const uint32_t gotNum = rat32(bigEndian, &data[valOff]);
         const uint32_t gotDenom = rat32(bigEndian, &data[valOff + 4]);
         if (gotNum != num || gotDenom != denom)
+        {
             return ::testing::AssertionFailure()
                    << "tag " << tag << " written as " << gotNum << "/"
                    << gotDenom << ", expected " << num << "/" << denom;
+        }
         return ::testing::AssertionSuccess();
     }
     return ::testing::AssertionFailure() << "tag " << tag << " not found";
@@ -1029,7 +1086,9 @@ TiffPtr makeRationalTiff(MemoryTiff &mem, ErrorCapture &cap)
     TiffPtr tif = adopt(mem.open("w", cap.options()));
     EXPECT_NE(tif, nullptr);
     if (!tif)
+    {
         return tif;
+    }
     EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, (uint32_t)1), 1);
     EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, (uint32_t)1), 1);
     EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, (uint16_t)8), 1);
@@ -1129,7 +1188,9 @@ TEST(RewriteField, PackBitsStripRewrite)
     /* Writing a strip of a PackBits file opened "r+" rewrites it in
      * place through the rewrite path. */
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "PackBits codec not configured";
+    }
     constexpr uint32_t kW = 10;
     constexpr int kL = 20;
     MemoryTiff mem;
@@ -1149,7 +1210,9 @@ TEST(RewriteField, PackBitsStripRewrite)
         ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
                   1);
         for (int i = 0; i < kL; i++)
+        {
             ASSERT_NE(TIFFWriteEncodedStrip(t, (uint32_t)i, buf, 10), 0);
+        }
     }
     TiffPtr tif = adopt(mem.open("r+", cap.options()));
     ASSERT_NE(tif, nullptr);
@@ -1184,7 +1247,9 @@ void runRewriteField(const char *mode, uint32_t width, int length,
         ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
                   1);
         for (int i = 0; i < length; i++)
+        {
             ASSERT_NE(TIFFWriteScanline(t, buf.data(), (uint32_t)i, 0), -1);
+        }
     }
     {
         TiffPtr tif = adopt(mem.open("r+", cap.options()));
@@ -1197,7 +1262,9 @@ void runRewriteField(const char *mode, uint32_t width, int length,
 
         std::vector<uint64_t> updRowoffset((size_t)length);
         for (int i = 0; i < length; i++)
+        {
             updRowoffset[(size_t)i] = baseValue + (uint32_t)i * width;
+        }
         ASSERT_EQ(_TIFFRewriteField(t, TIFFTAG_STRIPOFFSETS, TIFF_LONG8, length,
                                     updRowoffset.data()),
                   1)
@@ -1205,7 +1272,9 @@ void runRewriteField(const char *mode, uint32_t width, int length,
 
         std::vector<uint64_t> updBytecount((size_t)length);
         for (int i = 0; i < length; i++)
+        {
             updBytecount[(size_t)i] = 100 + (uint64_t)i * width;
+        }
         ASSERT_EQ(_TIFFRewriteField(t, TIFFTAG_STRIPBYTECOUNTS, TIFF_LONG8,
                                     length, updBytecount.data()),
                   1)
@@ -1219,12 +1288,16 @@ void runRewriteField(const char *mode, uint32_t width, int length,
     uint64_t *rowbytes = nullptr;
     ASSERT_EQ(TIFFGetField(t, TIFFTAG_STRIPOFFSETS, &rowoffset), 1);
     for (int i = 0; i < length; i++)
+    {
         ASSERT_EQ(rowoffset[i], baseValue + (uint32_t)i * width)
             << "StripOffsets[" << i << "]";
+    }
     ASSERT_EQ(TIFFGetField(t, TIFFTAG_STRIPBYTECOUNTS, &rowbytes), 1);
     for (int i = 0; i < length; i++)
+    {
         ASSERT_EQ(rowbytes[i], 100 + (uint64_t)i * width)
             << "StripByteCounts[" << i << "]";
+    }
 }
 
 } // namespace
@@ -1232,7 +1305,9 @@ void runRewriteField(const char *mode, uint32_t width, int length,
 TEST(RewriteField, OffsetsAndByteCountsAllConfigurations)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "PackBits codec not configured";
+    }
     struct Config
     {
         const char *name;
@@ -1271,7 +1346,9 @@ TEST(RewriteField, OffsetsAndByteCountsAllConfigurations)
 TEST(PostencodeDirSwitch, PendingStripIsDroppedOnDirectorySwitch)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
         GTEST_SKIP() << "LZW codec not configured";
+    }
     constexpr int kW = 16;
     constexpr int kH = 16;
     MemoryTiff mem;
@@ -1306,13 +1383,19 @@ TEST(PostencodeDirSwitch, PendingStripIsDroppedOnDirectorySwitch)
     {
         unsigned char rd[kW * kH];
         if (TIFFReadEncodedStrip(t, 0, rd, sizeof(rd)) != (tmsize_t)sizeof(rd))
+        {
             return ::testing::AssertionFailure()
                    << "TIFFReadEncodedStrip() of directory 1 failed";
+        }
         for (size_t i = 0; i < sizeof(rd); i++)
+        {
             if (rd[i] != 0x20)
+            {
                 return ::testing::AssertionFailure()
                        << "directory 1 byte " << i << " is " << (int)rd[i]
                        << ", expected 0x20";
+            }
+        }
         return ::testing::AssertionSuccess();
     };
 
@@ -1362,10 +1445,14 @@ tmsize_t seekFailRead(thandle_t handle, void *buffer, tmsize_t size)
 {
     SeekFailFile *file = (SeekFailFile *)handle;
     if (size <= 0 || file->offset >= file->size)
+    {
         return 0;
+    }
     toff_t available = file->size - file->offset;
     if ((toff_t)size > available)
+    {
         size = (tmsize_t)available;
+    }
     memcpy(buffer, file->bytes + file->offset, (size_t)size);
     file->offset += (toff_t)size;
     return size;
@@ -1376,11 +1463,15 @@ tmsize_t seekFailWrite(thandle_t handle, void *buffer, tmsize_t size)
     SeekFailFile *file = (SeekFailFile *)handle;
     if (size < 0 || file->offset > (toff_t)kSeekFailBufferSize ||
         (toff_t)size > (toff_t)kSeekFailBufferSize - file->offset)
+    {
         return 0;
+    }
     memcpy(file->bytes + file->offset, buffer, (size_t)size);
     file->offset += (toff_t)size;
     if (file->offset > file->size)
+    {
         file->size = file->offset;
+    }
     return size;
 }
 
@@ -1395,16 +1486,26 @@ toff_t seekFailSeek(thandle_t handle, toff_t offset, int whence)
         return (toff_t)-1;
     }
     if (whence == SEEK_SET)
+    {
         base = 0;
+    }
     else if (whence == SEEK_CUR)
+    {
         base = file->offset;
+    }
     else if (whence == SEEK_END)
+    {
         base = file->size;
+    }
     else
+    {
         return (toff_t)-1;
+    }
     if (offset > (toff_t)kSeekFailBufferSize ||
         base > (toff_t)kSeekFailBufferSize - offset)
+    {
         return (toff_t)-1;
+    }
     file->offset = base + offset;
     return file->offset;
 }
@@ -1595,7 +1696,9 @@ void runDeferStrileWriting(const char *mode, bool tiled, int height)
                 unsigned char c = (unsigned char)i;
                 ASSERT_EQ(TIFFWriteEncodedStrip(t, (uint32_t)i, &c, 1), 1);
                 if (i == 1 && height > 100000)
+                {
                     i = height - 2;
+                }
             }
         }
     }

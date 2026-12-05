@@ -127,7 +127,9 @@ class CodecRegistration
     void reset()
     {
         if (codec_)
+        {
             TIFFUnRegisterCODEC(codec_);
+        }
         codec_ = nullptr;
     }
 
@@ -172,7 +174,9 @@ size_t countCodecs(const TIFFCodec *codecs)
 {
     size_t n = 0;
     while (codecs[n].name != nullptr)
+    {
         ++n;
+    }
     return n;
 }
 
@@ -378,7 +382,9 @@ TEST_F(CodecTest, ConfiguredListContainsExactlyTheConfiguredBuiltins)
         EXPECT_STREQ(c.name, found->name);
         EXPECT_EQ(c.init, found->init);
         if (c.scheme == COMPRESSION_NONE)
+        {
             sawNone = true;
+        }
     }
     EXPECT_TRUE(sawNone);
 
@@ -386,12 +392,18 @@ TEST_F(CodecTest, ConfiguredListContainsExactlyTheConfiguredBuiltins)
     for (uint16_t scheme : kBuiltinSchemes)
     {
         if (!TIFFIsCODECConfigured(scheme))
+        {
             continue;
+        }
         SCOPED_TRACE(scheme);
         size_t matches = 0;
         for (size_t i = 0; i < n; ++i)
+        {
             if (list.get()[i].scheme == scheme)
+            {
                 ++matches;
+            }
+        }
         EXPECT_EQ(matches, 1u);
     }
 }
@@ -429,7 +441,9 @@ TEST_F(CodecTest, ConfiguredListIncludesRegisteredCodecFirst)
     ASSERT_NE(list, nullptr);
     EXPECT_EQ(countCodecs(list.get()), before);
     for (size_t i = 0; i < before; ++i)
+    {
         EXPECT_NE(list.get()[i].scheme, kCustomScheme);
+    }
 }
 
 TEST_F(CodecTest, ConfiguredListShowsOverriddenBuiltinTwice)
@@ -446,8 +460,12 @@ TEST_F(CodecTest, ConfiguredListShowsOverriddenBuiltinTwice)
     const size_t n = countCodecs(list.get());
     std::vector<std::string> names;
     for (size_t i = 0; i < n; ++i)
+    {
         if (list.get()[i].scheme == COMPRESSION_NONE)
+        {
             names.push_back(list.get()[i].name);
+        }
+    }
     ASSERT_EQ(names.size(), 2u);
     EXPECT_EQ(names[0], "UnitTestNone");
     EXPECT_EQ(names[1], "None");
@@ -717,11 +735,15 @@ TEST_F(CodecTest, MaxCompressionRatioForDeflate)
                                              ? "legacy Deflate codec identifier"
                                              : nullptr));
         if (TIFFIsCODECConfigured(scheme))
+        {
             /* Current implementation value (zlib's worst-case bound). */
             EXPECT_EQ(ratio, 1032u);
+        }
         else
+        {
             /* An unconfigured codec leaves the ratio unknown. */
             EXPECT_EQ(ratio, 0u);
+        }
     }
 }
 
@@ -729,7 +751,9 @@ TEST_F(CodecTest, MaxCompressionRatioForLZWAndPackBits)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_LZW) &&
         !TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+    {
         GTEST_SKIP() << "neither LZW nor PackBits is configured";
+    }
     if (TIFFIsCODECConfigured(COMPRESSION_LZW))
     {
         uint64_t ratio = 99;
@@ -789,19 +813,27 @@ uint32_t ccwGet32(const uint8_t *p, bool big)
                                       uint32_t tag)
 {
     if (data.size() < 8)
+    {
         return ::testing::AssertionFailure() << "short header";
+    }
     const bool big = data[0] == 'M';
     const uint32_t off = ccwGet32(&data[4], big);
     if (off + 2 > data.size())
+    {
         return ::testing::AssertionFailure() << "IFD offset out of range";
+    }
     const uint32_t n = ccwGet16(&data[off], big);
     for (uint32_t i = 0; i < n; i++)
     {
         const size_t entry = off + 2 + (size_t)i * 12;
         if (entry + 12 > data.size())
+        {
             return ::testing::AssertionFailure() << "truncated IFD";
+        }
         if (ccwGet16(&data[entry], big) == tag)
+        {
             return ::testing::AssertionSuccess();
+        }
     }
     return ::testing::AssertionFailure() << "tag " << tag << " not present";
 }
@@ -824,10 +856,14 @@ void writeCodecChangeFile(MemoryTiff &mem, ErrorCapture &cap, uint16_t first,
     ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1), 1);
     ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, first), 1);
     if (firstPredictor)
+    {
         ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL), 1);
+    }
     ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, second), 1);
     if (secondPredictor)
+    {
         ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL), 1);
+    }
     unsigned char row[kW];
     memset(row, 0x42, sizeof(row));
     ASSERT_GE(TIFFWriteScanline(t, row, 0, 0), 0);
@@ -861,7 +897,9 @@ TEST(CodecChangeWrite, PreviousCodecTagsAreNotWritten)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_JPEG) ||
         !TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
         GTEST_SKIP() << "JPEG and LZW codecs both needed";
+    }
     {
         /* JPEG then LZW + predictor: no stale JPEGTables. */
         MemoryTiff mem;

@@ -51,7 +51,9 @@ class Thunder : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_THUNDERSCAN))
+        {
             GTEST_SKIP() << "ThunderScan codec not configured";
+        }
     }
 };
 
@@ -403,8 +405,10 @@ void writeThunderTiff(MemoryTiff &mem, uint32_t width, uint32_t length,
         /* Two or more strips need an array, parked in the unused tail of
          * the header. */
         for (uint32_t i = 0; i < nstrips; i++)
+        {
             thunderPut32(header + kThunderStripArrayOffset + i * 4,
                          kThunderStripOffset);
+        }
         thunderEntry(e + 5 * 12, TIFFTAG_STRIPOFFSETS, 4, nstrips,
                      kThunderStripArrayOffset);
     }
@@ -417,8 +421,10 @@ void writeThunderTiff(MemoryTiff &mem, uint32_t width, uint32_t length,
     else
     {
         for (uint32_t i = 0; i < nstrips; i++)
+        {
             thunderPut32(header + kThunderStripCountArrayOffset + i * 4,
                          paylen);
+        }
         thunderEntry(e + 8 * 12, TIFFTAG_STRIPBYTECOUNTS, 4, nstrips,
                      kThunderStripCountArrayOffset);
     }
@@ -468,9 +474,11 @@ TEST_F(Thunder, TruncatedStripClearsTheWholeBuffer)
     EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf.data(), stripsize), -1)
         << "the truncated strip read did not fail";
     for (tmsize_t i = 0; i < stripsize; i++)
+    {
         ASSERT_NE(buf[(size_t)i], kThunderCanary)
             << "byte " << i << " still holds the caller's data after the "
             << "failed decode";
+    }
 }
 
 TEST_F(Thunder, SeparateScanlineIgnoresSamplesPerPixel)

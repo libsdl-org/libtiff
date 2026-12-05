@@ -59,6 +59,7 @@ int main(int argc, char *argv[])
 #endif
 
     while ((c = getopt(argc, argv, "c:p:r:")) != -1)
+    {
         switch (c)
         {
             case 'b': /* save as b&w */
@@ -66,35 +67,53 @@ int main(int argc, char *argv[])
                 break;
             case 'c': /* compression scheme */
                 if (streq(optarg, "none"))
+                {
                     compression = COMPRESSION_NONE;
+                }
                 else if (streq(optarg, "packbits"))
+                {
                     compression = COMPRESSION_PACKBITS;
+                }
                 else if (strneq(optarg, "jpeg", 4))
                 {
                     char *cp = strchr(optarg, ':');
                     if (cp && isdigit((unsigned char)cp[1]))
+                    {
                         quality = atoi(cp + 1);
+                    }
                     if (cp && strchr(cp, 'r'))
+                    {
                         jpegcolormode = JPEGCOLORMODE_RAW;
+                    }
                     compression = COMPRESSION_JPEG;
                 }
                 else if (strneq(optarg, "lzw", 3))
                 {
                     char *cp = strchr(optarg, ':');
                     if (cp)
+                    {
                         predictor = atoi(cp + 1);
+                    }
                     compression = COMPRESSION_LZW;
                 }
                 else
+                {
                     usage();
+                }
                 break;
             case 'p': /* planar configuration */
                 if (streq(optarg, "separate"))
+                {
                     config = PLANARCONFIG_SEPARATE;
+                }
                 else if (streq(optarg, "contig"))
+                {
                     config = PLANARCONFIG_CONTIG;
+                }
                 else
+                {
                     usage();
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = atoi(optarg);
@@ -103,18 +122,25 @@ int main(int argc, char *argv[])
                 usage();
                 /*NOTREACHED*/
         }
+    }
     if (argc - optind != 1 && argc - optind != 5)
+    {
         usage();
+    }
     xmaxscreen = getgdesc(GD_XPMAX) - 1;
     ymaxscreen = getgdesc(GD_YPMAX) - 1;
     foreground();
     noport();
     winopen("tiffsv");
     if (argc - optind == 5)
+    {
         tiffsv(argv[optind], atoi(argv[optind + 1]), atoi(argv[optind + 2]),
                atoi(argv[optind + 3]), atoi(argv[optind + 4]));
+    }
     else
+    {
         tiffsv(argv[optind], 0, xmaxscreen, 0, ymaxscreen);
+    }
     return (0);
 }
 
@@ -148,7 +174,9 @@ static void usage(void)
 
     setbuf(stderr, buf);
     for (i = 0; stuff[i] != NULL; i++)
+    {
         fprintf(stderr, "%s\n", stuff[i]);
+    }
     exit(-1);
 }
 
@@ -175,7 +203,9 @@ static void svRGBSeparate(TIFF *tif, uint32_t *ss, int xsize, int ysize)
 
         n = rowsperstrip;
         if (n > ysize - y + 1)
+        {
             n = ysize - y + 1;
+        }
         rp = rbuf;
         gp = gbuf;
         bp = bbuf;
@@ -193,13 +223,19 @@ static void svRGBSeparate(TIFF *tif, uint32_t *ss, int xsize, int ysize)
         } while (--n);
         if (TIFFWriteEncodedStrip(tif, TIFFComputeStrip(tif, y, 0), rbuf,
                                   stripsize) < 0)
+        {
             break;
+        }
         if (TIFFWriteEncodedStrip(tif, TIFFComputeStrip(tif, y, 1), gbuf,
                                   stripsize) < 0)
+        {
             break;
+        }
         if (TIFFWriteEncodedStrip(tif, TIFFComputeStrip(tif, y, 2), bbuf,
                                   stripsize) < 0)
+        {
             break;
+        }
     }
     _TIFFfree(rbuf);
 }
@@ -222,7 +258,9 @@ static void svRGBContig(TIFF *tif, uint32_t *ss, int xsize, int ysize)
 
         n = rowsperstrip;
         if (n > ysize - y + 1)
+        {
             n = ysize - y + 1;
+        }
         do
         {
             for (x = 0; x <= xsize; x++)
@@ -237,7 +275,9 @@ static void svRGBContig(TIFF *tif, uint32_t *ss, int xsize, int ysize)
         } while (--n);
         if (TIFFWriteEncodedStrip(tif, TIFFComputeStrip(tif, y, 0), strip,
                                   stripsize) < 0)
+        {
             break;
+        }
     }
     _TIFFfree(strip);
 }
@@ -268,7 +308,9 @@ static void svGrey(TIFF *tif, uint32_t *ss, int xsize, int ysize)
             buf[x] = (RED * cp[3] + GREEN * cp[2] + BLUE * cp[1]) >> 8;
         }
         if (TIFFWriteScanline(tif, buf, (uint32_t)y, 0) < 0)
+        {
             break;
+        }
         ss += xsize + 1;
     }
     _TIFFfree(buf);
@@ -287,15 +329,23 @@ static void tiffsv(char *name, int x1, int x2, int y1, int y2)
     xorg = MIN(x1, x2);
     yorg = MIN(y1, y2);
     if (xorg < 0)
+    {
         xorg = 0;
+    }
     if (yorg < 0)
+    {
         yorg = 0;
+    }
     xsize = ABS(x2 - x1);
     ysize = ABS(y2 - y1);
     if (xorg + xsize > xmaxscreen)
+    {
         xsize = xmaxscreen - xorg;
+    }
     if (yorg + ysize > ymaxscreen)
+    {
         ysize = ymaxscreen - yorg;
+    }
     tif = TIFFOpen(name, "w");
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, (uint32_t)(xsize + 1));
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, (uint32_t)(ysize + 1));
@@ -309,13 +359,17 @@ static void tiffsv(char *name, int x1, int x2, int y1, int y2)
         case COMPRESSION_JPEG:
             if (photometric == PHOTOMETRIC_RGB &&
                 jpegcolormode == JPEGCOLORMODE_RGB)
+            {
                 photometric = PHOTOMETRIC_YCBCR;
+            }
             TIFFSetField(tif, TIFFTAG_JPEGQUALITY, quality);
             TIFFSetField(tif, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
             break;
         case COMPRESSION_LZW:
             if (predictor != 0)
+            {
                 TIFFSetField(tif, TIFFTAG_PREDICTOR, predictor);
+            }
             break;
     }
     TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photometric);
@@ -334,12 +388,18 @@ static void tiffsv(char *name, int x1, int x2, int y1, int y2)
     if (photometric == PHOTOMETRIC_RGB)
     {
         if (config == PLANARCONFIG_SEPARATE)
+        {
             svRGBSeparate(tif, scrbuf, xsize, ysize);
+        }
         else
+        {
             svRGBContig(tif, scrbuf, xsize, ysize);
+        }
     }
     else
+    {
         svGrey(tif, scrbuf, xsize, ysize);
+    }
     TIFFClose(tif);
     _TIFFfree((char *)scrbuf);
 }

@@ -44,7 +44,9 @@ class Lerc : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_LERC))
+        {
             GTEST_SKIP() << "LERC codec not configured";
+        }
     }
 };
 
@@ -76,10 +78,14 @@ template <typename T> std::vector<T> makePixels(size_t count)
     for (size_t i = 0; i < count; i++)
     {
         if constexpr (std::is_floating_point_v<T>)
+        {
             pixels[i] =
                 static_cast<T>(i) * static_cast<T>(0.25) - static_cast<T>(100);
+        }
         else
+        {
             pixels[i] = static_cast<T>(i * 2654435761u + 12345u);
+        }
     }
     return pixels;
 }
@@ -102,7 +108,9 @@ std::vector<T> stripRoundTrip(MemoryTiff &mem, ErrorCapture &capture,
     TIFF *w = mem.open("w", capture.options());
     EXPECT_NE(w, nullptr);
     if (w == nullptr)
+    {
         return out;
+    }
     setFields(w, width, length, length, static_cast<uint16_t>(sizeof(T) * 8),
               sampleFormat);
     if (maxZError != 0.0)
@@ -122,7 +130,9 @@ std::vector<T> stripRoundTrip(MemoryTiff &mem, ErrorCapture &capture,
     TIFF *r = mem.open("r", capture.options());
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return out;
+    }
     out.resize(pixels.size());
     EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), nbytes), nbytes);
     TIFFClose(r);
@@ -152,7 +162,9 @@ std::vector<uint8_t> encodeLercStrip(MemoryTiff &mem,
     TIFF *tif = mem.open("wl");
     EXPECT_NE(tif, nullptr);
     if (tif == nullptr)
+    {
         return {};
+    }
     setFields(tif, width, length, length, 8, SAMPLEFORMAT_UINT);
     std::vector<uint8_t> src = pixels;
     EXPECT_EQ(TIFFWriteEncodedStrip(tif, 0, src.data(),
@@ -163,7 +175,9 @@ std::vector<uint8_t> encodeLercStrip(MemoryTiff &mem,
     TIFF *r = mem.open("r");
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     const tmsize_t rawSize = TIFFRawStripSize(r, 0);
     EXPECT_GT(rawSize, 0);
     std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
@@ -293,7 +307,9 @@ TEST_F(Lerc, FloatMaxZErrorBoundsTheErrorAndQuantizes)
     constexpr double kMaxZError = 0.5;
     std::vector<float> pixels(kDim * kDim);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = -30.0f + 0.1f * static_cast<float>(i);
+    }
 
     MemoryTiff mem;
     ErrorCapture capture;
@@ -309,7 +325,9 @@ TEST_F(Lerc, FloatMaxZErrorBoundsTheErrorAndQuantizes)
                   kMaxZError + 1e-6)
             << i;
         if (std::memcmp(&out[i], &pixels[i], sizeof(float)) != 0)
+        {
             changed++;
+        }
     }
     /* Values spaced 0.1 apart cannot all survive quantization to a grid
      * coarse enough for a 0.5 error bound, so the round trip is lossy. */
@@ -345,10 +363,12 @@ TEST_F(Lerc, IntegerMaxZErrorStaysWithinBound)
             mem, capture, pixels, kDim, kDim, SAMPLEFORMAT_UINT, 8.0);
         ASSERT_EQ(out.size(), pixels.size());
         for (size_t i = 0; i < pixels.size(); i++)
+        {
             EXPECT_LE(std::fabs(static_cast<double>(out[i]) -
                                 static_cast<double>(pixels[i])),
                       8.0)
                 << i;
+        }
         EXPECT_TRUE(capture.errors().empty());
     }
 }
@@ -464,7 +484,9 @@ TEST_F(Lerc, AdditionalCompressionRoundTripsAndPersists)
     {
         SCOPED_TRACE(c.name);
         if (!c.available)
+        {
             continue;
+        }
 
         MemoryTiff mem;
         ErrorCapture capture;
@@ -508,7 +530,9 @@ class LercFormat : public ::testing::TestWithParam<Format>
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_LERC))
+        {
             GTEST_SKIP() << "LERC codec not configured";
+        }
     }
 };
 
@@ -528,8 +552,12 @@ TEST_P(LercFormat, MultiStripSixteenBitRoundTrip)
 
     std::vector<uint16_t> pixels(kWidth * kLength);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         for (uint32_t x = 0; x < kWidth; x++)
+        {
             pixels[y * kWidth + x] = static_cast<uint16_t>(y * 4096 + x * 17);
+        }
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open(GetParam().mode);
@@ -584,7 +612,9 @@ TEST_F(Lerc, TiledBigEndianInt32RoundTripWithPartialEdgeTile)
     const std::vector<int32_t> tile0 = makePixels<int32_t>(kTileDim * kTileDim);
     std::vector<int32_t> tile1(kTileDim * kTileDim);
     for (size_t i = 0; i < tile1.size(); i++)
+    {
         tile1[i] = static_cast<int32_t>(i * 9973) - 70000;
+    }
     /* Write copies: TIFFWriteTile swabs the supplied buffer in place when
      * the file byte order differs from the host. */
     std::vector<int32_t> scratch = tile0;
@@ -658,10 +688,12 @@ TEST_F(Lerc, SeparatePlanarRoundTripsLosslessly)
         makePixels<uint16_t>(kPlanePixels * kSamples);
     const tmsize_t planeBytes = static_cast<tmsize_t>(kPlanePixels * 2);
     for (uint16_t s = 0; s < kSamples; s++)
+    {
         ASSERT_EQ(
             TIFFWriteEncodedStrip(w, s, &pixels[s * kPlanePixels], planeBytes),
             planeBytes)
             << s;
+    }
     TIFFClose(w);
 
     TIFF *r = mem.open("r", capture.options());
@@ -686,7 +718,9 @@ TEST_F(Lerc, GarbageStripFailsAtPreDecode)
 {
     std::vector<uint8_t> garbage(32);
     for (size_t i = 0; i < garbage.size(); i++)
+    {
         garbage[i] = static_cast<uint8_t>(0x21 * (i + 3));
+    }
 
     MemoryTiff mem;
     buildLercFile(mem, garbage, 4, 4, 4);
@@ -698,7 +732,9 @@ TEST_F(Lerc, GarbageStripFailsAtPreDecode)
     /* The failed read zero-fills the destination, so no stale bytes
      * leak through. */
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0);
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "LERCPreDecode",
                        {"lerc_getBlobInfo() failed"}));
@@ -802,7 +838,9 @@ TEST_F(Lerc, ZeroByteCountStripFailsCleanly)
     std::vector<uint8_t> out(8, 0xAA);
     EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(), 8), -1);
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0); /* the failed read zero-fills the output */
+    }
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "TIFFFillStrip",
                        {"Invalid strip byte count"}));

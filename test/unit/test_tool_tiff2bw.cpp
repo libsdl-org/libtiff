@@ -77,7 +77,9 @@ std::string readTagAscii(const std::string &path, uint32_t tag)
     {
         char *text = nullptr;
         if (TIFFGetField(tif, tag, &text) && text != nullptr)
+        {
             value = text;
+        }
         TIFFClose(tif);
     }
     return value;
@@ -118,7 +120,9 @@ TEST_P(Tiff2BwConvert, OutputIsTheWeightedLuminanceOfTheSource)
 {
     const ToolImage &param = GetParam();
     if (param.requiredCodec != 0)
+    {
         SKIP_WITHOUT_CODEC(param.requiredCodec, param.name);
+    }
 
     const std::string source = imagePath(param.name);
     const std::string out = std::string("tool_tiff2bw_") + param.name;
@@ -158,8 +162,12 @@ std::string convertName(const testing::TestParamInfo<ToolImage> &info)
 {
     std::string name = info.param.name;
     for (char &c : name)
+    {
         if (c == '.' || c == '-')
+        {
             c = '_';
+        }
+    }
     return name;
 }
 

@@ -85,10 +85,14 @@ DecodedImage rotate90(const DecodedImage &src)
     dst.height = src.width;
     dst.pixels.resize(src.pixels.size());
     for (uint32_t y = 0; y < dst.height; y++)
+    {
         for (uint32_t x = 0; x < dst.width; x++)
+        {
             dst.pixels[static_cast<size_t>(y) * dst.width + x] =
                 src.pixels[static_cast<size_t>(src.height - 1 - x) * src.width +
                            y];
+        }
+    }
     return dst;
 }
 
@@ -135,9 +139,13 @@ void runTransformCase(const ToolImage &param,
     EXPECT_EQ(outImage->width, expected.width);
     EXPECT_EQ(outImage->height, expected.height);
     if (param.requiredCodec == COMPRESSION_JPEG)
+    {
         EXPECT_TRUE(imagesClose(expected, *outImage, kJpegTolerance));
+    }
     else
+    {
         EXPECT_TRUE(imagesIdentical(expected, *outImage));
+    }
 
     std::remove(out.c_str());
 }
@@ -146,8 +154,12 @@ std::string transformName(const testing::TestParamInfo<ToolImage> &info)
 {
     std::string name = info.param.name;
     for (char &c : name)
+    {
         if (c == '.' || c == '-')
+        {
             c = '_';
+        }
+    }
     return name;
 }
 
@@ -161,7 +173,9 @@ TEST_P(TiffcropR90, RotatesNinetyDegrees)
 {
     const ToolImage &param = GetParam();
     if (param.requiredCodec != 0)
+    {
         SKIP_WITHOUT_CODEC(param.requiredCodec, param.name);
+    }
 
     std::string error;
     std::optional<DecodedImage> sourceImage =
@@ -185,7 +199,9 @@ TEST_P(TiffcropDoubleflip, FlipsHorizontallyAndVertically)
 {
     const ToolImage &param = GetParam();
     if (param.requiredCodec != 0)
+    {
         SKIP_WITHOUT_CODEC(param.requiredCodec, param.name);
+    }
 
     std::string error;
     std::optional<DecodedImage> sourceImage =
@@ -212,9 +228,13 @@ DecodedImage extractRegion(const DecodedImage &src, uint32_t width,
     dst.height = std::min(height, src.height);
     dst.pixels.resize(static_cast<size_t>(dst.width) * dst.height);
     for (uint32_t y = 0; y < dst.height; y++)
+    {
         for (uint32_t x = 0; x < dst.width; x++)
+        {
             dst.pixels[static_cast<size_t>(y) * dst.width + x] =
                 src.pixels[static_cast<size_t>(y) * src.width + x];
+        }
+    }
     return dst;
 }
 
@@ -226,7 +246,9 @@ TEST_P(TiffcropExtract, ExtractsTheTopLeftRegion)
 {
     const ToolImage &param = GetParam();
     if (param.requiredCodec != 0)
+    {
         SKIP_WITHOUT_CODEC(param.requiredCodec, param.name);
+    }
 
     std::string error;
     std::optional<DecodedImage> sourceImage =
@@ -259,22 +281,34 @@ DecodedImage zoneComposite(const DecodedImage &src,
             static_cast<uint32_t>(src.width * 1.0 * (seg - 1) / total);
         uint32_t x2 = static_cast<uint32_t>(src.width * 1.0 * seg / total);
         if (x2 > 0)
+        {
             x2 = x2 - 1;
+        }
         if (x2 < x1)
+        {
             x2 = x1;
+        }
         if (x2 >= src.width)
+        {
             x2 = src.width - 1;
+        }
         for (uint32_t x = x1; x <= x2; x++)
+        {
             columns.push_back(x);
+        }
     }
     DecodedImage dst;
     dst.width = static_cast<uint32_t>(columns.size());
     dst.height = src.height;
     dst.pixels.resize(static_cast<size_t>(dst.width) * dst.height);
     for (uint32_t y = 0; y < dst.height; y++)
+    {
         for (uint32_t x = 0; x < dst.width; x++)
+        {
             dst.pixels[static_cast<size_t>(y) * dst.width + x] =
                 src.pixels[static_cast<size_t>(y) * src.width + columns[x]];
+        }
+    }
     return dst;
 }
 
@@ -286,7 +320,9 @@ TEST_P(TiffcropZones, CompositesTheFirstTwoQuartersFromTheLeft)
 {
     const ToolImage &param = GetParam();
     if (param.requiredCodec != 0)
+    {
         SKIP_WITHOUT_CODEC(param.requiredCodec, param.name);
+    }
 
     std::string error;
     std::optional<DecodedImage> sourceImage =

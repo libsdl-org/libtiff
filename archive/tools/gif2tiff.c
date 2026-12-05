@@ -63,7 +63,9 @@ void makegamtab(float gam)
     int i;
 
     for (i = 0; i < 256; i++)
+    {
         gamtab[i] = (unsigned short)(IMAX * pow(i / 255.0, gam) + 0.5);
+    }
 }
 
 char *stuff[] = {
@@ -90,7 +92,9 @@ static void usage(void)
     setbuf(stderr, buf);
     fprintf(stderr, "%s\n\n", TIFFGetVersion());
     for (i = 0; stuff[i] != NULL; i++)
+    {
         fprintf(stderr, "%s\n", stuff[i]);
+    }
     exit(-1);
 }
 
@@ -140,11 +144,14 @@ int main(int argc, char *argv[])
     int c, status;
 
     while ((c = getopt(argc, argv, "c:r:")) != -1)
+    {
         switch (c)
         {
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage();
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = atoi(optarg);
@@ -153,8 +160,11 @@ int main(int argc, char *argv[])
                 usage();
                 /*NOTREACHED*/
         }
+    }
     if (argc - optind != 2)
+    {
         usage();
+    }
 
     makegamtab(GIFGAMMA);
     filename = argv[optind];
@@ -167,7 +177,9 @@ int main(int argc, char *argv[])
         fflush(stdout);
         c = getc(stdin);
         if (c != 'y' && c != 'Y')
+        {
             return (1);
+        }
     }
     if ((infile = fopen(filename, "rb")) == NULL)
     {
@@ -182,25 +194,35 @@ int main(int argc, char *argv[])
 static int processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (streq(opt, "packbits"))
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 
@@ -210,9 +232,13 @@ int convert(void)
     char *mode = "w";
 
     if (!checksignature())
+    {
         return (-1);
+    }
     if (!readscreen())
+    {
         return (-1);
+    }
     while ((ch = getc(infile)) != ';' && ch != EOF)
     {
         switch (ch)
@@ -221,12 +247,16 @@ int convert(void)
                 break; /* this kludge for non-standard files */
             case ',':
                 if (!readgifimage(mode))
+                {
                     return (-1);
+                }
                 mode = "a"; /* subsequent images append */
                 break;
             case '!':
                 if (!readextension())
+                {
                     return (-1);
+                }
                 break;
             default:
                 fprintf(stderr, "illegal GIF block type\n");
@@ -352,7 +382,9 @@ int readgifimage(char *mode)
         initcolors(globalmap, 1 << globalbits);
     }
     if ((status = readraster()))
+    {
         rasterize(interleaved, mode);
+    }
     _TIFFfree(raster);
     return status;
 }
@@ -370,6 +402,7 @@ int readextension(void)
 
     (void)getc(infile);
     while ((count = getc(infile)) && count <= 255)
+    {
         if (fread(buf, 1, count, infile) != (size_t)count)
         {
             fprintf(stderr, "short read from file %s (%s)\n", filename,
@@ -377,6 +410,7 @@ int readextension(void)
             status = 0;
             break;
         }
+    }
     return status;
 }
 
@@ -397,7 +431,9 @@ int readraster(void)
 
     datasize = getc(infile);
     if (datasize > 12)
+    {
         return 0;
+    }
     clear = 1 << datasize;
     eoi = clear + 1;
     avail = clear + 2;
@@ -585,7 +621,9 @@ void rasterize(int interleaved, char *mode)
         DRAWSEGMENT(1, 2);
     }
     else
+    {
         DRAWSEGMENT(0, 1);
+    }
 #undef DRAWSEGMENT
 
     tif = TIFFOpen(imagename, mode);
@@ -609,7 +647,9 @@ void rasterize(int interleaved, char *mode)
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
             if (predictor != 0)
+            {
                 TIFFSetField(tif, TIFFTAG_PREDICTOR, predictor);
+            }
             break;
     }
     TIFFSetField(tif, TIFFTAG_COLORMAP, red, green, blue);
@@ -625,7 +665,9 @@ void rasterize(int interleaved, char *mode)
         }
         if (TIFFWriteEncodedStrip(tif, strip, newras + row * width, stripsize) <
             0)
+        {
             break;
+        }
         strip++;
     }
     TIFFClose(tif);

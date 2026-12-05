@@ -76,8 +76,12 @@ std::vector<std::string> warningsSince(ErrorCapture &cap, const Mark &m)
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -101,7 +105,9 @@ struct Rgba
     const unsigned b = TIFFGetB(v);
     const unsigned a = TIFFGetA(v);
     if (r == e.r && g == e.g && b == e.b && a == e.a)
+    {
         return ::testing::AssertionSuccess();
+    }
     return ::testing::AssertionFailure()
            << "got (" << r << ", " << g << ", " << b << ", " << a
            << "), expected (" << unsigned{e.r} << ", " << unsigned{e.g} << ", "
@@ -130,9 +136,15 @@ std::vector<uint8_t> imageBytes(uint32_t width, uint32_t length, uint16_t spp)
 {
     std::vector<uint8_t> buf;
     for (uint32_t row = 0; row < length; row++)
+    {
         for (uint32_t col = 0; col < width; col++)
+        {
             for (uint16_t s = 0; s < spp; s++)
+            {
                 buf.push_back(sample(row, col, s));
+            }
+        }
+    }
     return buf;
 }
 
@@ -227,11 +239,15 @@ void writeStripped(MemoryTiff &mt, const Layout &l,
                 static_cast<std::ptrdiff_t>((row0 + rows) * scanline));
         const tmsize_t size = static_cast<tmsize_t>(buf.size());
         if (s == shortStrip)
+        {
             ASSERT_EQ(TIFFWriteRawStrip(tif.get(), s, buf.data(), size / 2),
                       size / 2);
+        }
         else
+        {
             ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), s, buf.data(), size),
                       size);
+        }
     }
     tif.reset();
     EXPECT_TRUE(cap.errors().empty());
@@ -257,11 +273,14 @@ void writeTiled(MemoryTiff &mt, const Layout &l,
     const uint32_t down = (l.length + l.tileLength - 1) / l.tileLength;
     ASSERT_EQ(TIFFNumberOfTiles(tif.get()), across * down);
     for (uint32_t ty = 0; ty < down; ty++)
+    {
         for (uint32_t tx = 0; tx < across; tx++)
         {
             std::vector<uint8_t> buf;
             for (uint32_t r = 0; r < l.tileLength; r++)
+            {
                 for (uint32_t c = 0; c < l.tileWidth; c++)
+                {
                     for (uint16_t s = 0; s < l.spp; s++)
                     {
                         const uint32_t row = ty * l.tileLength + r;
@@ -270,15 +289,22 @@ void writeTiled(MemoryTiff &mt, const Layout &l,
                                           ? sample(row, col, s)
                                           : kTilePadding);
                     }
+                }
+            }
             const uint32_t t = ty * across + tx;
             const tmsize_t size = static_cast<tmsize_t>(buf.size());
             if (t == shortTile)
+            {
                 ASSERT_EQ(TIFFWriteRawTile(tif.get(), t, buf.data(), size / 2),
                           size / 2);
+            }
             else
+            {
                 ASSERT_EQ(TIFFWriteEncodedTile(tif.get(), t, buf.data(), size),
                           size);
+            }
         }
+    }
     tif.reset();
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -302,10 +328,14 @@ void expectBottomUp(const std::vector<uint32_t> &raster, uint32_t width,
 {
     ASSERT_EQ(raster.size(), size_t{width} * length);
     for (uint32_t row = 0; row < length; row++)
+    {
         for (uint32_t col = 0; col < width; col++)
+        {
             EXPECT_TRUE(isPixel(raster[(length - 1 - row) * width + col],
                                 expected(spp, row, col)))
                 << "image row " << row << " col " << col;
+        }
+    }
 }
 
 /* ===================================================================
@@ -417,6 +447,7 @@ TEST(ReadRGBAImage, OrientedPlacesOriginInRequestedCorner)
                   1)
             << "orientation " << c.orientation;
         for (uint32_t row = 0; row < h; row++)
+        {
             for (uint32_t col = 0; col < w; col++)
             {
                 const uint32_t rr = c.bottomUp ? h - 1 - row : row;
@@ -425,6 +456,7 @@ TEST(ReadRGBAImage, OrientedPlacesOriginInRequestedCorner)
                     << "orientation " << c.orientation << " image row " << row
                     << " col " << col;
             }
+        }
     }
 
     /* BOTLEFT is exactly what TIFFReadRGBAImage returns. */
@@ -461,15 +493,21 @@ TEST(ReadRGBAImage, LargerRasterPlacesImageInLastRows)
     std::vector<uint32_t> raster(rw * rh, kPoison);
     EXPECT_EQ(TIFFReadRGBAImage(tif.get(), rw, rh, raster.data(), 0), 1);
     for (uint32_t y = 0; y < rh; y++)
+    {
         for (uint32_t x = 0; x < rw; x++)
         {
             const uint32_t v = raster[y * rw + x];
             if (y >= rh - 3 && x < 4)
+            {
                 EXPECT_TRUE(isPixel(v, expected(3, rh - 1 - y, x)))
                     << "raster y " << y << " x " << x;
+            }
             else
+            {
                 EXPECT_EQ(v, kPoison) << "raster y " << y << " x " << x;
+            }
         }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -637,12 +675,18 @@ TEST(RGBAImageGet, HonoursPartialRasterHeight)
     TIFFRGBAImageEnd(&img);
 
     for (uint32_t y = 0; y < 2; y++)
+    {
         for (uint32_t x = 0; x < w; x++)
+        {
             EXPECT_TRUE(isPixel(raster[y * w + x], expected(3, 1 - y, x)))
                 << "raster y " << y << " x " << x;
+        }
+    }
     /* Nothing is written past the raster. */
     for (size_t i = w * 2; i < raster.size(); i++)
+    {
         EXPECT_EQ(raster[i], kPoison) << "entry " << i;
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -675,17 +719,23 @@ TEST(ReadRGBAStrip, WholeStripsIncludingFinalShortStrip)
         EXPECT_EQ(TIFFReadRGBAStrip(tif.get(), row0, raster.data()), 1)
             << "row " << row0;
         for (uint32_t y = 0; y < rps; y++)
+        {
             for (uint32_t x = 0; x < w; x++)
             {
                 const uint32_t v = raster[y * w + x];
                 if (y < rows)
+                {
                     EXPECT_TRUE(isPixel(v, expected(3, row0 + rows - 1 - y, x)))
                         << "strip row " << row0 << " raster y " << y << " x "
                         << x;
+                }
                 else
+                {
                     EXPECT_EQ(v, kPoison) << "strip row " << row0
                                           << " raster y " << y << " x " << x;
+                }
             }
+        }
     }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -710,9 +760,13 @@ TEST(ReadRGBAStrip, ExtMatchesOnGoodFile)
         EXPECT_EQ(ext, plain) << "stop " << stop;
     }
     for (uint32_t y = 0; y < 3; y++)
+    {
         for (uint32_t x = 0; x < w; x++)
+        {
             EXPECT_TRUE(isPixel(plain[y * w + x], expected(1, 5 - y, x)))
                 << "raster y " << y << " x " << x;
+        }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -749,6 +803,7 @@ TEST(ReadRGBAStrip, PatchedUncompressedDataIsNotDetected)
         EXPECT_EQ(TIFFReadRGBAStripExt(tif.get(), 0, raster.data(), stop), 1)
             << "stop " << stop;
         for (uint32_t y = 0; y < 2; y++)
+        {
             for (uint32_t x = 0; x < w; x++)
             {
                 const uint32_t row = 1 - y;
@@ -757,6 +812,7 @@ TEST(ReadRGBAStrip, PatchedUncompressedDataIsNotDetected)
                 EXPECT_TRUE(isPixel(raster[y * w + x], e))
                     << "stop " << stop << " raster y " << y << " x " << x;
             }
+        }
     }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -794,7 +850,9 @@ TEST(ReadRGBAStrip, ExtStopOnErrorWithShortStrip)
         EXPECT_EQ(errors.size(), 1u);
         EXPECT_TRUE(anyContains(errors, "Not enough data"));
         for (size_t i = 0; i < raster.size(); i++)
+        {
             EXPECT_TRUE(isPixel(raster[i], {0, 0, 0, 255})) << "entry " << i;
+        }
     }
     {
         const Mark m = mark(cap);
@@ -819,9 +877,13 @@ TEST(ReadRGBAStrip, ExtStopOnErrorWithShortStrip)
         EXPECT_EQ(TIFFReadRGBAStripExt(tif.get(), 0, raster.data(), 1), 1);
         EXPECT_TRUE(errorsSince(cap, m).empty());
         for (uint32_t y = 0; y < 3; y++)
+        {
             for (uint32_t x = 0; x < w; x++)
+            {
                 EXPECT_TRUE(isPixel(raster[y * w + x], expected(3, 2 - y, x)))
                     << "raster y " << y << " x " << x;
+            }
+        }
     }
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -845,7 +907,9 @@ void patchStripOffsetPastEof(MemoryTiff &mt, uint32_t strip)
     {
         const size_t e = ifd + 2 + 12 * size_t{i};
         if (get16(e) != TIFFTAG_STRIPOFFSETS)
+        {
             continue;
+        }
         const uint32_t type = get16(e + 2);
         const uint32_t count = get32(e + 4);
         ASSERT_LT(strip, count);
@@ -857,7 +921,9 @@ void patchStripOffsetPastEof(MemoryTiff &mt, uint32_t strip)
         const uint32_t past = static_cast<uint32_t>(d.size() + 4096);
         ASSERT_LT(past, type == TIFF_SHORT ? 0x10000u : 0xFFFFFFFFu);
         for (size_t b = 0; b < width; b++)
+        {
             d.at(at + b) = static_cast<uint8_t>(past >> (8 * b));
+        }
         return;
     }
     FAIL() << "no StripOffsets entry";
@@ -895,10 +961,14 @@ TEST(ReadRGBAImage, UnreadableStripStopOnError)
         EXPECT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 0), 1);
         EXPECT_EQ(errorsSince(cap, m).size(), 1u);
         for (uint32_t row = 0; row < h; row++)
+        {
             for (uint32_t x = 0; x < w; x++)
+            {
                 EXPECT_TRUE(isPixel(raster[(h - 1 - row) * w + x],
                                     expected(3, row % 3, x)))
                     << "image row " << row << " x " << x;
+            }
+        }
     }
     {
         const Mark m = mark(cap);
@@ -946,6 +1016,7 @@ TEST(ReadRGBATile, EdgeTilesAreAnchoredAtTileTop)
     ASSERT_NE(tif, nullptr);
 
     for (uint32_t row0 : {0u, th})
+    {
         for (uint32_t col0 : {0u, tw})
         {
             const uint32_t rows = std::min(th, l.length - row0);
@@ -954,19 +1025,26 @@ TEST(ReadRGBATile, EdgeTilesAreAnchoredAtTileTop)
             EXPECT_EQ(TIFFReadRGBATile(tif.get(), col0, row0, raster.data()), 1)
                 << "tile at " << col0 << "," << row0;
             for (uint32_t y = 0; y < th; y++)
+            {
                 for (uint32_t x = 0; x < tw; x++)
                 {
                     const uint32_t i = th - 1 - y; /* row within the tile */
                     const uint32_t v = raster[y * tw + x];
                     if (i < rows && x < cols)
+                    {
                         EXPECT_TRUE(isPixel(v, expected(3, row0 + i, col0 + x)))
                             << "tile at " << col0 << "," << row0 << " raster y "
                             << y << " x " << x;
+                    }
                     else
+                    {
                         EXPECT_EQ(v, 0u) << "tile at " << col0 << "," << row0
                                          << " raster y " << y << " x " << x;
+                    }
                 }
+            }
         }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -1065,10 +1143,14 @@ TEST(ReadRGBATile, UncompressedOddSizeTileReads)
         EXPECT_EQ(TIFFReadRGBATileExt(tif.get(), 0, 0, raster.data(), stop), 1)
             << "stop " << stop;
         for (uint32_t y = 0; y < th; y++)
+        {
             for (uint32_t x = 0; x < tw; x++)
+            {
                 EXPECT_TRUE(
                     isPixel(raster[y * tw + x], expected(3, th - 1 - y, x)))
                     << "stop " << stop << " raster y " << y << " x " << x;
+            }
+        }
     }
     std::vector<uint32_t> whole(tw * th, kPoison);
     EXPECT_EQ(TIFFReadRGBAImage(tif.get(), tw, th, whole.data(), 0), 1);
@@ -1110,9 +1192,13 @@ TEST(ReadRGBAImage, Rgb16IsScaledTo8Bits)
     std::vector<uint32_t> raster(4, kPoison);
     EXPECT_EQ(TIFFReadRGBAImage(tif.get(), 2, 2, raster.data(), 0), 1);
     for (uint32_t row = 0; row < 2; row++)
+    {
         for (uint32_t col = 0; col < 2; col++)
+        {
             EXPECT_TRUE(isPixel(raster[(1 - row) * 2 + col], out[row][col]))
                 << "row " << row << " col " << col;
+        }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -1132,7 +1218,9 @@ TEST(ReadRGBAImage, PaletteWith16BitColormap)
     }
     std::vector<uint8_t> indices(16);
     for (uint32_t i = 0; i < 16; i++)
+    {
         indices[i] = static_cast<uint8_t>(i * 15u + 3u);
+    }
     MemoryTiff mt;
     ASSERT_NO_FATAL_FAILURE(writePalette(mt, indices, 4, 4, cmap));
     ErrorCapture cap;
@@ -1141,6 +1229,7 @@ TEST(ReadRGBAImage, PaletteWith16BitColormap)
     std::vector<uint32_t> raster(16, kPoison);
     EXPECT_EQ(TIFFReadRGBAImage(tif.get(), 4, 4, raster.data(), 0), 1);
     for (uint32_t row = 0; row < 4; row++)
+    {
         for (uint32_t col = 0; col < 4; col++)
         {
             const uint32_t idx = indices[row * 4 + col];
@@ -1149,6 +1238,7 @@ TEST(ReadRGBAImage, PaletteWith16BitColormap)
             EXPECT_TRUE(isPixel(raster[(3 - row) * 4 + col], e))
                 << "row " << row << " col " << col;
         }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -1161,7 +1251,9 @@ TEST(ReadRGBAImage, PaletteWith8BitColormapWarns)
 {
     std::vector<uint8_t> indices(4);
     for (uint32_t i = 0; i < 4; i++)
+    {
         indices[i] = static_cast<uint8_t>(i * 70u + 9u);
+    }
     MemoryTiff mt;
     ASSERT_NO_FATAL_FAILURE(writePalette(mt, indices, 2, 2, smallColormap()));
     ErrorCapture cap;
@@ -1174,6 +1266,7 @@ TEST(ReadRGBAImage, PaletteWith8BitColormapWarns)
     EXPECT_EQ(warnings.size(), 1u);
     EXPECT_TRUE(anyContains(warnings, "Assuming 8-bit colormap"));
     for (uint32_t row = 0; row < 2; row++)
+    {
         for (uint32_t col = 0; col < 2; col++)
         {
             const uint8_t idx = indices[row * 2 + col];
@@ -1182,6 +1275,7 @@ TEST(ReadRGBAImage, PaletteWith8BitColormapWarns)
                         {idx, static_cast<uint8_t>(255 - idx), 0x12, 255}))
                 << "row " << row << " col " << col;
         }
+    }
     EXPECT_TRUE(cap.errors().empty());
 }
 
@@ -1267,12 +1361,17 @@ void writeRgbaImageData(TIFF *tif, uint32_t width, uint32_t length, bool tiled,
         uint32_t lastWidth = width % tlwidth;
         uint32_t lastLength = length % tllength;
         if (lastWidth == 0)
+        {
             lastWidth = tlwidth;
+        }
         if (lastLength == 0)
+        {
             lastLength = tllength;
+        }
         const uint32_t thisSpp =
             planarconfig == PLANARCONFIG_CONTIG ? 0 : (kRgbaSpp - 1);
         for (uint32_t s = 0; s <= thisSpp; s++)
+        {
             for (uint32_t coltile = 0; coltile < tilesPerCol; coltile++)
             {
                 const uint32_t thisTllength =
@@ -1289,20 +1388,32 @@ void writeRgbaImageData(TIFF *tif, uint32_t width, uint32_t length, bool tiled,
                         for (; k < thisTlwidth; k++)
                         {
                             if (planarconfig == PLANARCONFIG_CONTIG || s == 0)
+                            {
                                 buf[j++] = (uint8_t)(row + coltile * tllength);
+                            }
                             if (planarconfig == PLANARCONFIG_CONTIG || s == 1)
+                            {
                                 buf[j++] = (uint8_t)(k + rowtile * tlwidth);
+                            }
                             if (planarconfig == PLANARCONFIG_CONTIG || s == 2)
+                            {
                                 buf[j++] = 0xfe;
+                            }
                         }
                         for (; k < tlwidth; k++)
                         {
                             if (planarconfig == PLANARCONFIG_CONTIG || s == 0)
+                            {
                                 buf[j++] = 0;
+                            }
                             if (planarconfig == PLANARCONFIG_CONTIG || s == 1)
+                            {
                                 buf[j++] = 0;
+                            }
                             if (planarconfig == PLANARCONFIG_CONTIG || s == 2)
+                            {
                                 buf[j++] = 0x2c;
+                            }
                         }
                     }
                     const uint32_t i = s * tilesPerRow * tilesPerCol +
@@ -1311,6 +1422,7 @@ void writeRgbaImageData(TIFF *tif, uint32_t width, uint32_t length, bool tiled,
                         << "tile " << i;
                 }
             }
+        }
     }
     else
     {
@@ -1322,7 +1434,9 @@ void writeRgbaImageData(TIFF *tif, uint32_t width, uint32_t length, bool tiled,
         uint32_t lastLength = length % rowsPerStrip;
         const uint32_t lastStripStart = (length / rowsPerStrip) * rowsPerStrip;
         if (lastLength == 0)
+        {
             lastLength = rowsPerStrip;
+        }
         for (uint16_t s = 0; s < kRgbaSpp; s++)
         {
             tmsize_t thisStripSize = stripSize;
@@ -1336,15 +1450,23 @@ void writeRgbaImageData(TIFF *tif, uint32_t width, uint32_t length, bool tiled,
                 }
                 size_t m = 0;
                 for (uint32_t j = 0; j < thisRowsPerStrip; j++)
+                {
                     for (uint32_t k = 0; k < width; k++)
                     {
                         if (s == 0)
+                        {
                             buf[m++] = (uint8_t)(i + j);
+                        }
                         else if (s == 1)
+                        {
                             buf[m++] = (uint8_t)k;
+                        }
                         else
+                        {
                             buf[m++] = 0xfe;
+                        }
                     }
+                }
                 ASSERT_EQ(TIFFWriteEncodedStrip(tif, thisStrip, buf.data(),
                                                 thisStripSize),
                           thisStripSize)
@@ -1404,7 +1526,9 @@ checkRgbaCornerPixels(const RgbaGeom &geom, const uint32_t *raster, uint32_t rw,
     };
 
     if (rh == 0 || rw == 0)
+    {
         return ::testing::AssertionSuccess();
+    }
 
     const uint64_t rasterSize = (uint64_t)rw * rh;
     const uint32_t rwmin = std::min(rw, geom.width - (uint32_t)geom.colOffset);
@@ -1429,38 +1553,62 @@ checkRgbaCornerPixels(const RgbaGeom &geom, const uint32_t *raster, uint32_t rw,
         case ORIENTATION_TOPLEFT:
         case ORIENTATION_LEFTTOP:
             if (req == ORIENTATION_TOPRIGHT || req == ORIENTATION_RIGHTTOP)
+            {
                 firstPixelAt = ORIENTATION_TOPRIGHT;
+            }
             else if (req == ORIENTATION_BOTRIGHT || req == ORIENTATION_RIGHTBOT)
+            {
                 firstPixelAt = ORIENTATION_BOTRIGHT;
+            }
             else if (req == ORIENTATION_BOTLEFT || req == ORIENTATION_LEFTBOT)
+            {
                 firstPixelAt = ORIENTATION_BOTLEFT;
+            }
             break;
         case ORIENTATION_TOPRIGHT:
         case ORIENTATION_RIGHTTOP:
             if (req == ORIENTATION_TOPLEFT || req == ORIENTATION_LEFTTOP)
+            {
                 firstPixelAt = ORIENTATION_TOPRIGHT;
+            }
             else if (req == ORIENTATION_BOTRIGHT || req == ORIENTATION_RIGHTBOT)
+            {
                 firstPixelAt = ORIENTATION_BOTLEFT;
+            }
             else if (req == ORIENTATION_BOTLEFT || req == ORIENTATION_LEFTBOT)
+            {
                 firstPixelAt = ORIENTATION_BOTRIGHT;
+            }
             break;
         case ORIENTATION_BOTRIGHT:
         case ORIENTATION_RIGHTBOT:
             if (req == ORIENTATION_TOPLEFT || req == ORIENTATION_LEFTTOP)
+            {
                 firstPixelAt = ORIENTATION_BOTRIGHT;
+            }
             else if (req == ORIENTATION_TOPRIGHT || req == ORIENTATION_RIGHTTOP)
+            {
                 firstPixelAt = ORIENTATION_BOTLEFT;
+            }
             else if (req == ORIENTATION_BOTLEFT || req == ORIENTATION_LEFTBOT)
+            {
                 firstPixelAt = ORIENTATION_TOPRIGHT;
+            }
             break;
         case ORIENTATION_BOTLEFT:
         case ORIENTATION_LEFTBOT:
             if (req == ORIENTATION_TOPLEFT || req == ORIENTATION_LEFTTOP)
+            {
                 firstPixelAt = ORIENTATION_BOTLEFT;
+            }
             else if (req == ORIENTATION_TOPRIGHT || req == ORIENTATION_RIGHTTOP)
+            {
                 firstPixelAt = ORIENTATION_BOTRIGHT;
+            }
             else if (req == ORIENTATION_BOTRIGHT || req == ORIENTATION_RIGHTBOT)
+            {
                 firstPixelAt = ORIENTATION_TOPRIGHT;
+            }
             break;
         default:
             break;
@@ -1552,16 +1700,20 @@ checkRgbaCornerPixels(const RgbaGeom &geom, const uint32_t *raster, uint32_t rw,
     {
         const uint64_t roff = (uint64_t)P[i].y * rw + P[i].x;
         if (roff >= rasterSize)
+        {
             return ::testing::AssertionFailure()
                    << "corner " << i << " offset " << roff
                    << " exceeds the raster size";
+        }
         if (raster[roff] != I[i])
+        {
             return ::testing::AssertionFailure()
                    << "corner P" << i << " at raster (" << P[i].x << ", "
                    << P[i].y << ") holds 0x" << std::hex << raster[roff]
                    << ", expected 0x" << I[i] << std::dec
                    << " (file orientation " << orientation << ", requested "
                    << req << ")";
+        }
     }
     return ::testing::AssertionSuccess();
 }
@@ -1573,7 +1725,9 @@ TEST(ReadRGBAStrip, CornerPixelsForEveryOrientationAndPlanarConfig)
     constexpr uint32_t kW = 28, kL = 24, kRps = 16;
     for (const uint16_t planar :
          {(uint16_t)PLANARCONFIG_CONTIG, (uint16_t)PLANARCONFIG_SEPARATE})
+    {
         for (uint16_t orientation = 1; orientation <= 8; orientation++)
+        {
             for (const bool lastStrip : {false, true})
             {
                 MemoryTiff mem;
@@ -1598,6 +1752,8 @@ TEST(ReadRGBAStrip, CornerPixelsForEveryOrientationAndPlanarConfig)
                     << (lastStrip ? " last strip" : " first strip");
                 TIFFClose(tif);
             }
+        }
+    }
 }
 
 TEST(ReadRGBATile, CornerPixelsForEveryOrientationAndPlanarConfig)
@@ -1605,7 +1761,9 @@ TEST(ReadRGBATile, CornerPixelsForEveryOrientationAndPlanarConfig)
     constexpr uint32_t kW = 28, kL = 24, kTile = 16;
     for (const uint16_t planar :
          {(uint16_t)PLANARCONFIG_CONTIG, (uint16_t)PLANARCONFIG_SEPARATE})
+    {
         for (uint16_t orientation = 1; orientation <= 8; orientation++)
+        {
             for (const bool lastTile : {false, true})
             {
                 MemoryTiff mem;
@@ -1631,4 +1789,6 @@ TEST(ReadRGBATile, CornerPixelsForEveryOrientationAndPlanarConfig)
                     << (lastTile ? " last tile" : " first tile");
                 TIFFClose(tif);
             }
+        }
+    }
 }

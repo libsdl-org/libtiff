@@ -40,7 +40,9 @@ std::vector<uint8_t> makePixels()
 {
     std::vector<uint8_t> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i * 7 + 3);
+    }
     return pixels;
 }
 
@@ -86,7 +88,9 @@ TEST(MemoryTiff, WriteReadRoundTrip)
     TIFF *r = mem.open("r");
     expectReadBack(r, pixels);
     if (r)
+    {
         TIFFClose(r);
+    }
 }
 
 TEST(MemoryTiff, ReadsBigEndian)
@@ -135,7 +139,9 @@ TEST(MemoryTiffFaults, WriteFaultFailsTheWriteAndResetClears)
     TIFF *r = mem.open("r");
     expectReadBack(r, pixels);
     if (r)
+    {
         TIFFClose(r);
+    }
 }
 
 TEST(MemoryTiffFaults, ReadFaultFailsTheRead)
@@ -163,7 +169,9 @@ TEST(MemoryTiffFaults, ReadFaultFailsTheRead)
     TIFF *again = mem.open("r");
     expectReadBack(again, pixels);
     if (again)
+    {
         TIFFClose(again);
+    }
 }
 
 TEST(MemoryTiffFaults, SeekFaultFailsTheRead)
@@ -237,7 +245,9 @@ TEST(MemoryTiffFaults, CallCountersObserveTraffic)
     TIFF *r = mem.open("r");
     expectReadBack(r, pixels);
     if (r)
+    {
         TIFFClose(r);
+    }
     EXPECT_GT(mem.readCalls(), readsBefore);
 }
 
@@ -271,7 +281,9 @@ TEST(MemoryTiffMap, NotMappedUnlessEnabled)
     TIFF *r = mem.open("rM");
     expectReadBack(r, pixels);
     if (r)
+    {
         TIFFClose(r);
+    }
     EXPECT_EQ(mem.mapCalls(), 0u);
     EXPECT_EQ(mem.unmapCalls(), 0u);
 }
@@ -286,7 +298,9 @@ TEST(ErrorCapture, CapturesError)
     TIFF *tif = mem.open("r", capture.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(capture.errorsContain("Not a TIFF"));
     EXPECT_FALSE(capture.errorsContain("no such message"));
     EXPECT_TRUE(capture.warnings().empty());

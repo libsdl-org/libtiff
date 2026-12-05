@@ -63,27 +63,42 @@ int main(int argc, char *argv[])
 #endif
 
     while ((c = getopt(argc, argv, "c:p:r:")) != -1)
+    {
         switch (c)
         {
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage();
+                }
                 break;
             case 'f': /* fill order */
                 if (streq(optarg, "lsb2msb"))
+                {
                     fillorder = FILLORDER_LSB2MSB;
+                }
                 else if (streq(optarg, "msb2lsb"))
+                {
                     fillorder = FILLORDER_MSB2LSB;
+                }
                 else
+                {
                     usage();
+                }
                 break;
             case 'p': /* planar configuration */
                 if (streq(optarg, "separate"))
+                {
                     config = PLANARCONFIG_SEPARATE;
+                }
                 else if (streq(optarg, "contig"))
+                {
                     config = PLANARCONFIG_CONTIG;
+                }
                 else
+                {
                     usage();
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = atoi(optarg);
@@ -92,28 +107,41 @@ int main(int argc, char *argv[])
                 usage();
                 /*NOTREACHED*/
         }
+    }
     if (argc - optind != 2)
+    {
         usage();
+    }
     in = iopen(argv[optind], "r");
     if (in == NULL)
+    {
         return (-1);
+    }
     out = TIFFOpen(argv[optind + 1], "w");
     if (out == NULL)
+    {
         return (-2);
+    }
     TIFFSetField(out, TIFFTAG_IMAGEWIDTH, (uint32_t)in->xsize);
     TIFFSetField(out, TIFFTAG_IMAGELENGTH, (uint32_t)in->ysize);
     TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, 8);
     TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
     if (in->zsize == 1)
+    {
         photometric = PHOTOMETRIC_MINISBLACK;
+    }
     else
+    {
         photometric = PHOTOMETRIC_RGB;
+    }
     switch (compression)
     {
         case COMPRESSION_JPEG:
             if (photometric == PHOTOMETRIC_RGB &&
                 jpegcolormode == JPEGCOLORMODE_RGB)
+            {
                 photometric = PHOTOMETRIC_YCBCR;
+            }
             TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
             TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
             break;
@@ -121,12 +149,16 @@ int main(int argc, char *argv[])
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
             if (predictor != 0)
+            {
                 TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+            }
             break;
     }
     TIFFSetField(out, TIFFTAG_PHOTOMETRIC, photometric);
     if (fillorder != 0)
+    {
         TIFFSetField(out, TIFFTAG_FILLORDER, fillorder);
+    }
     TIFFSetField(out, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
     TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, in->zsize);
     if (in->zsize > 3)
@@ -139,16 +171,26 @@ int main(int argc, char *argv[])
     TIFFSetField(out, TIFFTAG_MAXSAMPLEVALUE, (uint16_t)in->max);
     TIFFSetField(out, TIFFTAG_PLANARCONFIG, config);
     if (config != PLANARCONFIG_SEPARATE)
+    {
         TIFFSetField(out, TIFFTAG_ROWSPERSTRIP,
                      TIFFDefaultStripSize(out, rowsperstrip));
+    }
     else /* force 1 row/strip for library limitation */
+    {
         TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, 1L);
+    }
     if (in->name[0] != '\0')
+    {
         TIFFSetField(out, TIFFTAG_IMAGEDESCRIPTION, in->name);
+    }
     if (config == PLANARCONFIG_CONTIG)
+    {
         cpContig(in, out);
+    }
     else
+    {
         cpSeparate(in, out);
+    }
     (void)iclose(in);
     TIFFClose(out);
     return (0);
@@ -157,9 +199,13 @@ int main(int argc, char *argv[])
 static int processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (streq(opt, "packbits"))
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strneq(opt, "jpeg", 4))
     {
         char *cp = strchr(opt, ':');
@@ -168,11 +214,17 @@ static int processCompressOptions(char *opt)
         while (cp)
         {
             if (isdigit((int)cp[1]))
+            {
                 quality = atoi(cp + 1);
+            }
             else if (cp[1] == 'r')
+            {
                 jpegcolormode = JPEGCOLORMODE_RAW;
+            }
             else
+            {
                 usage();
+            }
 
             cp = strchr(cp + 1, ':');
         }
@@ -181,18 +233,24 @@ static int processCompressOptions(char *opt)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 
@@ -234,7 +292,9 @@ static int cpContig(IMAGE *in, TIFF *out)
                 pp += 3;
             }
             if (TIFFWriteScanline(out, buf, in->ysize - y - 1, 0) < 0)
+            {
                 goto bad;
+            }
         }
     }
     else if (in->zsize == 4)
@@ -267,7 +327,9 @@ static int cpContig(IMAGE *in, TIFF *out)
                 pp += 4;
             }
             if (TIFFWriteScanline(out, buf, in->ysize - y - 1, 0) < 0)
+            {
                 goto bad;
+            }
         }
     }
     else
@@ -284,18 +346,26 @@ static int cpContig(IMAGE *in, TIFF *out)
         {
             getrow(in, r, y, 0);
             for (x = in->xsize - 1; x >= 0; x--)
+            {
                 pp[x] = r[x];
+            }
             if (TIFFWriteScanline(out, buf, in->ysize - y - 1, 0) < 0)
+            {
                 goto bad;
+            }
         }
     }
     if (r)
+    {
         _TIFFfree(r);
+    }
     _TIFFfree(buf);
     return (1);
 bad:
     if (r)
+    {
         _TIFFfree(r);
+    }
     _TIFFfree(buf);
     return (0);
 }
@@ -318,9 +388,13 @@ static int cpSeparate(IMAGE *in, TIFF *out)
         {
             getrow(in, r, y, z);
             for (x = 0; x < in->xsize; x++)
+            {
                 pp[x] = r[x];
+            }
             if (TIFFWriteScanline(out, buf, in->ysize - y - 1, z) < 0)
+            {
                 goto bad;
+            }
         }
     }
     _TIFFfree(r);
@@ -366,6 +440,8 @@ static void usage(void)
 
     setbuf(stderr, buf);
     for (i = 0; stuff[i] != NULL; i++)
+    {
         fprintf(stderr, "%s\n", stuff[i]);
+    }
     exit(-1);
 }

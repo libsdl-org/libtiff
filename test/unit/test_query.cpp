@@ -119,7 +119,9 @@ void writeTiled(MemoryTiff &mem, ErrorCapture &cap)
     ASSERT_GT(size, 0);
     std::vector<uint8_t> buf(static_cast<size_t>(size), 0);
     for (uint32_t t = 0; t < 4; t++)
+    {
         ASSERT_EQ(TIFFWriteEncodedTile(tif.get(), t, buf.data(), size), size);
+    }
 }
 
 /* Print the current directory with the given flags and return the text. */
@@ -134,7 +136,9 @@ void printDirectory(TIFF *tif, long flags, std::string &out)
     char buf[512];
     size_t n;
     while ((n = std::fread(buf, 1, sizeof(buf), fp.get())) > 0)
+    {
         out.append(buf, n);
+    }
     ASSERT_EQ(std::ferror(fp.get()), 0);
 }
 
@@ -414,7 +418,9 @@ TEST(IsUpSampled, FalseForUncompressedSubsampledYCbCr)
 TEST(IsUpSampled, TrueForYCbCrJpegWithRGBColorMode)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_JPEG))
+    {
         GTEST_SKIP() << "JPEG codec not configured";
+    }
 
     MemoryTiff mem;
     ErrorCapture cap;

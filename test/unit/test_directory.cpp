@@ -72,8 +72,12 @@ size_t warningsSince(ErrorCapture &cap, const Mark &m)
 bool anyContains(const std::vector<std::string> &v, const char *substr)
 {
     for (const auto &s : v)
+    {
         if (s.find(substr) != std::string::npos)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -82,7 +86,9 @@ std::string joined(const std::vector<std::string> &v)
 {
     std::string out;
     for (const auto &s : v)
+    {
         out += s + "\n";
+    }
     return out;
 }
 
@@ -150,7 +156,9 @@ void writeChain(MemoryTiff &mt, const char *mode = "wl")
     auto tif = adopt(mt.open(mode, cap.options()));
     ASSERT_NE(tif, nullptr);
     for (const Ifd &ifd : kIfds)
+    {
         ASSERT_NO_FATAL_FAILURE(writeIfd(tif.get(), ifd));
+    }
     tif.reset();
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -162,7 +170,9 @@ std::string desc(TIFF *tif)
     const char *value = nullptr;
     if (TIFFGetField(tif, TIFFTAG_IMAGEDESCRIPTION, &value) != 1 ||
         value == nullptr)
+    {
         return "<unset>";
+    }
     return value;
 }
 
@@ -194,10 +204,13 @@ std::vector<std::string> chainDescs(MemoryTiff &mt)
     auto tif = adopt(mt.open("r", cap.options()));
     EXPECT_NE(tif, nullptr);
     if (!tif)
+    {
         return out;
+    }
     do
+    {
         out.push_back(desc(tif.get()));
-    while (TIFFReadDirectory(tif.get()));
+    } while (TIFFReadDirectory(tif.get()));
     tif.reset();
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -832,8 +845,12 @@ void expectUnlinkFails(tdir_t dirn, const char *mode,
         {
             bool all = true;
             for (const char *p : phrases)
+            {
                 if (e.find(p) == std::string::npos)
+                {
                     all = false;
+                }
+            }
             found = found || all;
         }
         EXPECT_TRUE(found) << "dirn " << dirn << "\n" << joined(errs);
@@ -1212,7 +1229,9 @@ TEST(DeferStrileArrayWriting, CloseWithoutForceLeavesUnreadableFile)
     TIFF *tif = mt.open("r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     EXPECT_TRUE(cap.errorsContain("Incompatible type for \"StripOffsets\""))
         << joined(cap.errors());
     EXPECT_TRUE(anyContains(cap.warnings(), "Invalid data type for tag"))
@@ -1545,7 +1564,9 @@ TEST_P(CorruptCount, FirstDirectoryFailsOpen)
     TIFF *tif = mt.open("r", cap.options());
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     ASSERT_EQ(cap.errors().size(), 2u) << joined(cap.errors());
     EXPECT_TRUE(isDiag(cap.errors()[0], "TIFFFetchDirectory",
                        {"Sanity check on directory count"}));
@@ -1595,7 +1616,9 @@ void writePage(TIFF *tif, int i, bool corrupted = false)
     char pageName[128];
     ASSERT_NE(tif, nullptr);
     if (!corrupted)
+    {
         ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1), 1);
+    }
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1), 1);
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, kPageSpp), 1);
@@ -1606,7 +1629,9 @@ void writePage(TIFF *tif, int i, bool corrupted = false)
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PAGENAME, pageName), 1);
     const int ret = TIFFWriteScanline(tif, buf, 0, 0);
     if (!corrupted)
+    {
         ASSERT_NE(ret, -1) << "can't write image data";
+    }
 }
 
 /* Whether the IFD identification number in the PageName tag matches. */
@@ -1614,15 +1639,21 @@ void writePage(TIFF *tif, int i, bool corrupted = false)
 {
     char *ptr = nullptr;
     if (!TIFFGetField(tif, TIFFTAG_PAGENAME, &ptr))
+    {
         return ::testing::AssertionFailure() << "can't get the PageName tag";
+    }
     const char *aux = ptr != nullptr ? strchr(ptr, ' ') : nullptr;
     if (ptr == nullptr || aux == nullptr || strncmp(aux, " th.", 4) != 0)
+    {
         return ::testing::AssertionFailure()
                << "can't parse the IFD number from PageName \""
                << (ptr != nullptr ? ptr : "(null)") << "\"";
+    }
     const int nthIfd = atoi(ptr);
     if (nthIfd == requested)
+    {
         return ::testing::AssertionSuccess();
+    }
     return ::testing::AssertionFailure() << "expected directory " << requested
                                          << " but loaded \"" << ptr << "\"";
 }
@@ -1681,14 +1712,18 @@ class DirectoryModes : public ::testing::TestWithParam<OpenMode>
                                     ? (tdir_t)(kNumDirs - i - 1)
                                     : (tdir_t)i;
             if (walk != DirWalk::ReadDirectory)
+            {
                 ASSERT_TRUE(TIFFSetDirectory(tif.get(), dirn) ||
                             dirn >= kNumDirs - 1)
                     << "can't set directory " << dirn;
+            }
             offsets[dirn] = TIFFCurrentDirOffset(tif.get());
             ASSERT_TRUE(isRequestedDirectory(tif.get(), (int)dirn));
             if (walk == DirWalk::ReadDirectory)
+            {
                 ASSERT_TRUE(TIFFReadDirectory(tif.get()) || i >= kNumDirs - 1)
                     << "can't read directory " << i;
+            }
         }
     }
 
@@ -1767,7 +1802,9 @@ TEST_P(DirectoryModes, LastDirOffset)
         ASSERT_NE(tif, nullptr);
     }
     for (int i = 0; i < kNumDirs; i++)
+    {
         ASSERT_NO_FATAL_FAILURE(writeDirectoryToClosedFile(memNonOpt, i));
+    }
 
     int count = 0;
     ASSERT_NO_FATAL_FAILURE(countDirectories(mem_, &count));
@@ -1787,7 +1824,9 @@ TEST_P(DirectoryModes, LastDirOffset)
         {
             ASSERT_NO_FATAL_FAILURE(getDirOffsets(*mem, comparison, walk));
             for (int i = 0; i < kNumDirs; i++)
+            {
                 EXPECT_EQ(base[i], comparison[i]) << "directory " << i;
+            }
         }
     }
 }
@@ -1848,7 +1887,9 @@ TEST_P(DirectoryModes, ArbitraryDirectoryLoading)
                 /* At i == 3 and 4, invalidate the directory first:
                  * TIFFSetSubDirectory(0) fails. */
                 if (i == 3 || i == 4)
+                {
                     ASSERT_EQ(TIFFSetSubDirectory(tif.get(), 0), 0);
+                }
                 /* Jump back to the just-written directory (at i == 4 the
                  * invalidation happens after the jump). */
                 if (i == 3)
@@ -2002,9 +2043,11 @@ TEST_P(DirectoryModes, SubIfdHandling)
             ASSERT_NO_FATAL_FAILURE(writePage(
                 tif.get(), blnWriteSubIfd ? 200 + iSubIfd++ : iIfd++));
             if (blnWriteSubIfd)
+            {
                 ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBFILETYPE,
                                        FILETYPE_REDUCEDIMAGE),
                           1);
+            }
             const int expected = blnWriteSubIfd ? 0 : iIfd - 1;
             if (i == 1)
             {
@@ -2019,7 +2062,9 @@ TEST_P(DirectoryModes, SubIfdHandling)
             /* Fails in 4.6.0. */
             ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)expected);
             if (iSubIfd >= numSubIfds)
+            {
                 blnWriteSubIfd = 0;
+            }
         }
     }
 
@@ -2299,7 +2344,9 @@ class DirNumIncrementing : public ::testing::TestWithParam<OpenMode>
             /* Fails in 4.6.0 only in the second loop. */
             ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
             if (i == 1)
+            {
                 TIFFSetField(tif.get(), TIFFTAG_PAGENAME, "6.th IFD rewritten");
+            }
             ASSERT_EQ(TIFFCheckpointDirectory(tif.get()), 1);
             /* Fails in 4.6.0. */
             ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
@@ -2312,9 +2359,13 @@ class DirNumIncrementing : public ::testing::TestWithParam<OpenMode>
         /* TIFFRewriteDirectory() forces the IFD to another location and
          * sets up a new, empty IFD. */
         if (testcase == 0 || testcase == 2)
+        {
             lastdir = TIFFNumberOfDirectories(tif.get()) - 1;
+        }
         else
+        {
             lastdir = expectedCurdir;
+        }
         TIFFSetDirectory(tif.get(), lastdir);
         TIFFCreateDirectory(tif.get());
         expectedCurdir = lastdir + 1;
@@ -2336,9 +2387,13 @@ class DirNumIncrementing : public ::testing::TestWithParam<OpenMode>
         /* Custom-directory (EXIF) testing: writing one invalidates the
          * directory number. */
         if (testcase == 0 || testcase == 1)
+        {
             lastdir = TIFFNumberOfDirectories(tif.get()) - 1;
+        }
         else
+        {
             lastdir = expectedCurdir - 1;
+        }
         TIFFSetDirectory(tif.get(), lastdir);
         TIFFCreateDirectory(tif.get());
         expectedCurdir = lastdir + 1;
@@ -2437,12 +2492,16 @@ class DirNumIncrementing : public ::testing::TestWithParam<OpenMode>
             uint16_t cnt = 0;
             (void)readProc(TIFFClientdata(t), &cnt, 2);
             if (TIFFIsByteSwapped(t))
+            {
                 TIFFSwabShort(&cnt);
+            }
             ss = (uint64_t)seekProc(TIFFClientdata(t),
                                     offsetBase[2] + (uint64_t)cnt * 12 + 2, 0);
             uint32_t wt = (uint32_t)ss;
             if (TIFFIsByteSwapped(t))
+            {
                 TIFFSwabLong(&wt);
+            }
             (void)writeProc(TIFFClientdata(t), &wt, 4);
 
             /* TIFFNumberOfDirectories() omits the invalid fourth IFD. */
@@ -2462,7 +2521,9 @@ class DirNumIncrementing : public ::testing::TestWithParam<OpenMode>
                                     offsetBase[2] + (uint64_t)cnt * 12 + 2, 0);
             wt = (uint32_t)(offsetBase[1] + 8);
             if (TIFFIsByteSwapped(t))
+            {
                 TIFFSwabLong(&wt);
+            }
             (void)writeProc(TIFFClientdata(t), &wt, 4);
 
             (void)TIFFNumberOfDirectories(t);
@@ -2574,7 +2635,9 @@ void writeImageData(TIFF *tif, uint16_t width, uint16_t length, bool tiled,
         {
             ASSERT_NE(TIFFWriteEncodedTile(tif, i, line.data(), 0), -1);
             if (lastLine != nullptr && i == numtiles - 1)
+            {
                 memcpy(lastLine, line.data(), std::min(bufLen, lastLineMax));
+            }
             line[0] = (unsigned char)(((unsigned int)line[0] + 35) % bpsmod);
         }
     }
@@ -2584,7 +2647,9 @@ void writeImageData(TIFF *tif, uint16_t width, uint16_t length, bool tiled,
         {
             ASSERT_NE(TIFFWriteScanline(tif, line.data(), (uint32_t)i, 0), -1);
             if (lastLine != nullptr && i == length - 1)
+            {
                 memcpy(lastLine, line.data(), std::min(bufLen, lastLineMax));
+            }
             line[0] = (unsigned char)(((unsigned int)line[0] + 30) % bpsmod);
         }
     }
@@ -2616,9 +2681,11 @@ void writeEnlargementPage(TIFF *tif, uint16_t width, uint16_t length,
     snprintf(pageName, sizeof(pageName), "%d th. IFD", ifdPageNum);
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PAGENAME, pageName), 1);
     if (writeData)
+    {
         ASSERT_NO_FATAL_FAILURE(writeImageData(tif, width, length, tiled,
                                                (unsigned)ifdPageNum, lastLine,
                                                lastLineMax));
+    }
 }
 
 class IfdEnlargement : public ::testing::TestWithParam<OpenMode>
@@ -2653,9 +2720,13 @@ class IfdEnlargement : public ::testing::TestWithParam<OpenMode>
              * entry itself and able to cover two strile offsets when the
              * XmlPacket contents are reduced. */
             if (TIFFIsBigTIFF(t))
+            {
                 strcpy(xmldata, "XML-ABCDEABCDEFGH");
+            }
             else
+            {
                 strcpy(xmldata, "XML-ABCDE");
+            }
             ASSERT_EQ(TIFFSetField(t, TIFFTAG_XMLPACKET,
                                    (uint32_t)strlen(xmldata), xmldata),
                       1);
@@ -2718,12 +2789,16 @@ class IfdEnlargement : public ::testing::TestWithParam<OpenMode>
                 numIFDs > 1 &&
                 (tiled ? TIFFNumberOfTiles(t) > 2 : TIFFNumberOfStrips(t) > 2);
             if (manyStriles)
+            {
                 EXPECT_NE(offsetBase[0], off0AfterShrink)
                     << "directory 0 did not move although the strile "
                        "array no longer fits";
+            }
             else
+            {
                 EXPECT_EQ(offsetBase[0], off0AfterShrink)
                     << "directory 0 moved although the strile array fits";
+            }
         }
 
         /* Enlarging IFD 0 re-writes it elsewhere. */
@@ -2769,7 +2844,9 @@ class IfdEnlargement : public ::testing::TestWithParam<OpenMode>
         {
             const int ret = TIFFWriteDirectory(t);
             if (numStriles > 2)
+            {
                 EXPECT_EQ(ret, 0) << "was expected to fail but succeeded";
+            }
         }
 
         /* Re-writing (enlarging) the already invalidated IFD 0 fails. */
@@ -2791,8 +2868,10 @@ class IfdEnlargement : public ::testing::TestWithParam<OpenMode>
         TIFFSetDirectory(t, 0);
         offsetNew[0] = TIFFCurrentDirOffset(t);
         if (numIFDs > 1)
+        {
             EXPECT_NE(before, offsetNew[0])
                 << "directory 0 did not move on an enlarging rewrite";
+        }
 
         /* Reopen and check directories and the last image line. */
         tif.reset();
@@ -2803,8 +2882,10 @@ class IfdEnlargement : public ::testing::TestWithParam<OpenMode>
         {
             ASSERT_EQ(TIFFSetDirectory(t, (tdir_t)i), 1);
             if (i < 2)
+            {
                 EXPECT_EQ(TIFFCurrentDirOffset(t), offsetNew[i])
                     << "directory " << i << " moved unexpectedly";
+            }
             ASSERT_TRUE(isRequestedDirectory(t, i));
             tmsize_t bytesRead;
             if (tiled)
@@ -2822,8 +2903,10 @@ class IfdEnlargement : public ::testing::TestWithParam<OpenMode>
             }
             ASSERT_GT(bytesRead, 0) << "reading IFD " << i << " last line";
             for (tmsize_t k = 0; k < bytesRead; k++)
+            {
                 ASSERT_EQ(bufLine[kMaxIfds][k], bufLine[i][k])
                     << "IFD " << i << " last line byte " << k;
+            }
         }
     }
 };
@@ -2987,9 +3070,11 @@ void runSubIfdEnlargement(const char *mode)
                 tif.get(), kW, kL, false,
                 blnWriteSubIfd ? 200 + iSubIfd++ : iIfd++, true, nullptr, 0));
             if (blnWriteSubIfd)
+            {
                 ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBFILETYPE,
                                        FILETYPE_REDUCEDIMAGE),
                           1);
+            }
             if (i == 0)
             {
                 blnWriteSubIfd = 1;
@@ -2999,7 +3084,9 @@ void runSubIfdEnlargement(const char *mode)
             }
             ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
             if (iSubIfd >= numSubIfds)
+            {
                 blnWriteSubIfd = 0;
+            }
         }
     }
 
@@ -3086,9 +3173,13 @@ void runCheckpointEnlargement(const char *mode)
             ASSERT_EQ(TIFFSetDirectory(t, (tdir_t)i), 1);
             const uint64_t off = TIFFCurrentDirOffset(t);
             if (i == 0)
+            {
                 EXPECT_EQ(off, offsetBase[i]);
+            }
             else
+            {
                 EXPECT_NE(off, offsetBase[i]);
+            }
             offsetNew[i] = off;
             TIFFCreateDirectory(t);
         }

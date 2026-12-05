@@ -40,7 +40,9 @@ class PackBits : public ::testing::Test
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+        {
             GTEST_SKIP() << "PackBits codec not configured";
+        }
     }
 };
 
@@ -68,7 +70,9 @@ std::vector<uint8_t> encodeRows(MemoryTiff &mem,
     TIFF *tif = mem.open("wl");
     EXPECT_NE(tif, nullptr);
     if (tif == nullptr)
+    {
         return {};
+    }
     setFields(tif, width, length, length);
     EXPECT_EQ(TIFFWriteEncodedStrip(tif, 0,
                                     const_cast<uint8_t *>(pixels.data()),
@@ -79,7 +83,9 @@ std::vector<uint8_t> encodeRows(MemoryTiff &mem,
     TIFF *r = mem.open("r");
     EXPECT_NE(r, nullptr);
     if (r == nullptr)
+    {
         return {};
+    }
     const tmsize_t rawSize = TIFFRawStripSize(r, 0);
     EXPECT_GT(rawSize, 0);
     std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
@@ -151,7 +157,9 @@ TEST_F(PackBits, EncoderWireBytesArePinned)
      * 128-byte count limit splits into a full and a one-byte literal. */
     std::vector<uint8_t> longLiteral(129);
     for (size_t i = 0; i < longLiteral.size(); i++)
+    {
         longLiteral[i] = static_cast<uint8_t>(i * 3 + 1);
+    }
     std::vector<uint8_t> longLiteralWire;
     longLiteralWire.push_back(127);
     longLiteralWire.insert(longLiteralWire.end(), longLiteral.begin(),
@@ -219,7 +227,9 @@ class PackBitsFormat : public ::testing::TestWithParam<Format>
     void SetUp() override
     {
         if (!TIFFIsCODECConfigured(COMPRESSION_PACKBITS))
+        {
             GTEST_SKIP() << "PackBits codec not configured";
+        }
     }
 };
 
@@ -240,15 +250,21 @@ TEST_P(PackBitsFormat, MultiStripRoundTrip)
     /* Position-dependent mix of short runs and literals. */
     std::vector<uint8_t> pixels(kWidth * kLength);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         for (uint32_t x = 0; x < kWidth; x++)
+        {
             pixels[y * kWidth + x] = static_cast<uint8_t>(y * 16 + (x / 3) * 5);
+        }
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open(GetParam().mode);
     ASSERT_NE(w, nullptr);
     setFields(w, kWidth, kLength, kRowsPerStrip);
     for (uint32_t y = 0; y < kLength; y++)
+    {
         ASSERT_EQ(TIFFWriteScanline(w, &pixels[y * kWidth], y, 0), 1) << y;
+    }
     TIFFClose(w);
 
     ErrorCapture capture;
@@ -274,7 +290,9 @@ TEST_F(PackBits, SixteenBitBigEndianRoundTrip)
     constexpr uint32_t kLength = 3;
     std::vector<uint16_t> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint16_t>(0x0102 * (i % 7) + 0x3344);
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open("wb");
@@ -374,7 +392,9 @@ TEST_F(PackBits, ReplicateOverrunIsClampedWithWarning)
     uint8_t out[4] = {0};
     EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out, 4), 4);
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0x09);
+    }
     ASSERT_EQ(capture.warnings().size(), 1u);
     EXPECT_TRUE(isDiag(capture.warnings()[0], "PackBitsDecode",
                        {"Discarding", "buffer overrun"}));
@@ -414,7 +434,9 @@ TEST_F(PackBits, TruncatedReplicateFailsAndZeroFills)
     std::memset(out, 0xAA, sizeof(out));
     EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out, 4), -1);
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0); /* undecoded output is zeroed, not stale */
+    }
     EXPECT_FALSE(capture.warnings().empty());
     EXPECT_TRUE(isDiag(capture.warnings()[0], "PackBitsDecode",
                        {"Terminating", "lack of data"}));
@@ -437,7 +459,9 @@ TEST_F(PackBits, TruncatedLiteralFailsAndZeroFills)
     std::memset(out, 0xAA, sizeof(out));
     EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out, 4), -1);
     for (uint8_t byte : out)
+    {
         EXPECT_EQ(byte, 0);
+    }
     EXPECT_FALSE(capture.warnings().empty());
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(isDiag(capture.errors()[0], "PackBitsDecode",
@@ -480,7 +504,9 @@ TEST_F(PackBits, ScanlinesDecodeRowByRowFromOneStrip)
     EXPECT_EQ(std::memcmp(row, "\x61\x62\x63\x64", 4), 0);
     ASSERT_EQ(TIFFReadScanline(tif, row, 1, 0), 1);
     for (uint8_t byte : row)
+    {
         EXPECT_EQ(byte, 0x35);
+    }
     /* The row-1 replicate overran the row and was clamped. */
     EXPECT_FALSE(capture.warnings().empty());
     EXPECT_TRUE(capture.errors().empty());
@@ -495,7 +521,9 @@ TEST_F(PackBits, ScanlineSkipAheadIsRejected)
     constexpr uint32_t kLength = 4;
     std::vector<uint8_t> pixels(kWidth * kLength);
     for (size_t i = 0; i < pixels.size(); i++)
+    {
         pixels[i] = static_cast<uint8_t>(i);
+    }
 
     MemoryTiff mem;
     TIFF *w = mem.open("w");
@@ -621,9 +649,13 @@ constexpr uint8_t kSwbGuardByte = 0xA5;
 void swbFillImage(uint8_t *img)
 {
     for (uint32_t y = 0; y < kSwbHeight; y++)
+    {
         for (uint32_t x = 0; x < kSwbWidth; x++)
+        {
             img[y * kSwbWidth + x] =
                 (uint8_t)(x * 37u + y * 11u + (x * x) / 5u);
+        }
+    }
 }
 
 void swbTestSize(size_t size, bool stripMode)
@@ -652,16 +684,20 @@ void swbTestSize(size_t size, bool stripMode)
         else
         {
             for (uint32_t y = 0; y < kSwbHeight && wroteOk; y++)
+            {
                 wroteOk =
                     TIFFWriteScanline(tif, img + y * kSwbWidth, y, 0) == 1;
+            }
         }
         TIFFClose(tif);
     }
 
     for (size_t i = 0; i < kSwbGuard; i++)
+    {
         ASSERT_EQ(buf[size + i], kSwbGuardByte)
             << "size " << size << (stripMode ? " (strip)" : " (scanline)")
             << ": write past the end of the raw buffer";
+    }
 
     if (!wroteOk)
     {
@@ -684,9 +720,11 @@ void swbTestSize(size_t size, bool stripMode)
     else
     {
         for (uint32_t y = 0; y < kSwbHeight; y++)
+        {
             ASSERT_EQ(TIFFReadScanline(tif, readback + y * kSwbWidth, y, 0), 1)
                 << "size " << size << " (scanline): reported success but row "
                 << y << " cannot be read";
+        }
     }
     TIFFClose(tif);
     ASSERT_EQ(memcmp(readback, img, sizeof(img)), 0)
@@ -699,11 +737,15 @@ void swbTestSize(size_t size, bool stripMode)
 TEST_F(PackBits, SmallWriteBufferNeverOverflowsOnScanlines)
 {
     for (size_t size = 1; size <= kSwbMaxBuf; size++)
+    {
         ASSERT_NO_FATAL_FAILURE(swbTestSize(size, false)) << size;
+    }
 }
 
 TEST_F(PackBits, SmallWriteBufferNeverOverflowsOnStrips)
 {
     for (size_t size = 1; size <= kSwbMaxBuf; size++)
+    {
         ASSERT_NO_FATAL_FAILURE(swbTestSize(size, true)) << size;
+    }
 }

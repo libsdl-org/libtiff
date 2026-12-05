@@ -556,8 +556,10 @@ TEST(HashSet, RemovalSucceedsWhenTheShrinkIsRejected)
     const tmsize_t nodeCharge = tif.tif_cur_cumulated_mem_alloc - emptyCharge;
     ASSERT_GT(nodeCharge, 0) << "a node is accounted";
     for (int i = 1; i < 40; i++)
+    {
         ASSERT_TRUE(TIFFHashSetInsert(set, &values[i]))
             << "insert past first growth";
+    }
     EXPECT_GT(tif.tif_cur_cumulated_mem_alloc, emptyCharge + 40 * nodeCharge)
         << "the table has grown";
     EXPECT_EQ(errors, 0u) << "no error while there is room";
@@ -570,8 +572,10 @@ TEST(HashSet, RemovalSucceedsWhenTheShrinkIsRejected)
     EXPECT_EQ(TIFFHashSetSize(set), 39);
     EXPECT_EQ(TIFFHashSetLookup(set, &values[0]), nullptr);
     for (int i = 1; i < 40; i++)
+    {
         ASSERT_EQ(TIFFHashSetLookup(set, &values[i]), &values[i])
             << "other elements stay reachable after a rejected shrink";
+    }
 
     /* With room again, the next removal shrinks the table. */
     tif.tif_max_cumulated_mem_alloc = kHsBudget;
@@ -580,8 +584,10 @@ TEST(HashSet, RemovalSucceedsWhenTheShrinkIsRejected)
     EXPECT_EQ(tif.tif_cur_cumulated_mem_alloc, emptyCharge + 40 * nodeCharge)
         << "the table is back to its first size";
     for (int i = 2; i < 40; i++)
+    {
         ASSERT_EQ(TIFFHashSetLookup(set, &values[i]), &values[i])
             << "other elements stay reachable after a shrink";
+    }
     TIFFHashSetDestroy(set);
     EXPECT_EQ(tif.tif_cur_cumulated_mem_alloc, 0)
         << "destroy releases the table and all nodes";

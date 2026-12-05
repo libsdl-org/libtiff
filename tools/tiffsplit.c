@@ -102,7 +102,9 @@ static void *limitRealloc(void *buf, tmsize_t s)
                 s, maxMalloc);
         fprintf(stderr, "                  use -M option to change limit.\n");
         if (buf != NULL)
+        {
             _TIFFfree(buf);
+        }
         return NULL;
     }
     return _TIFFrealloc(buf, s);
@@ -123,7 +125,9 @@ int main(int argc, char *argv[])
         {
             case 'M':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case '?':
                 usage(EXIT_SUCCESS);
@@ -135,7 +139,9 @@ int main(int argc, char *argv[])
 
     c = argc - optind;
     if (c < 1 || c > 2)
+    {
         usage(EXIT_FAILURE);
+    }
 
     if (c > 1 && strlen(argv[optind + 1]) > sizeof(fname) - 8)
     {
@@ -323,9 +329,13 @@ static int tiffcp(TIFF *in, TIFF *out)
     CopyField(TIFFTAG_FAXSUBADDRESS, stringv);
     CopyField(TIFFTAG_FAXDCS, stringv);
     if (TIFFIsTiled(in))
+    {
         return (cpTiles(in, out));
+    }
     else
+    {
         return (cpStrips(in, out));
+    }
 }
 
 static int cpStrips(TIFF *in, TIFF *out)

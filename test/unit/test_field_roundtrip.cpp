@@ -67,14 +67,18 @@ class ExtenderGuard
         : prev_(TIFFSetTagExtender(ext)), slot_(parentSlot)
     {
         if (slot_)
+        {
             *slot_ = prev_;
+        }
     }
 
     ~ExtenderGuard()
     {
         TIFFSetTagExtender(prev_);
         if (slot_)
+        {
             *slot_ = nullptr;
+        }
     }
 
     ExtenderGuard(const ExtenderGuard &) = delete;
@@ -88,8 +92,12 @@ class ExtenderGuard
 bool tagIsInList(uint32_t tag, const uint32_t *list, size_t n)
 {
     for (size_t i = 0; list != nullptr && i < n; i++)
+    {
         if (tag == list[i])
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -164,7 +172,9 @@ void checkPasscountRules(const char *label, const TIFFFieldArray *fields,
     {
         const TIFFField &f = fields->fields[t];
         if (tagIsInList(f.field_tag, excluded, nExcluded))
+        {
             continue;
+        }
         EXPECT_EQ(f.field_writecount, f.field_readcount)
             << "write/readcount mismatch for tag " << f.field_name;
     }
@@ -174,7 +184,9 @@ void checkPasscountRules(const char *label, const TIFFFieldArray *fields,
     {
         const TIFFField &f = fields->fields[t];
         if (tagIsInList(f.field_tag, excluded, nExcluded))
+        {
             continue;
+        }
         if (f.field_writecount < 0)
         {
             if (f.field_type != TIFF_ASCII && f.field_passcount == 0)
@@ -217,7 +229,9 @@ void checkPasscountRules(const char *label, const TIFFFieldArray *fields,
     {
         const TIFFField &f = fields->fields[t];
         if (tagIsInList(f.field_tag, excluded, nExcluded))
+        {
             continue;
+        }
         if (f.field_writecount == TIFF_VARIABLE2 &&
             !(f.set_get_field_type >= TIFF_SETGET_C32_ASCII &&
               f.set_get_field_type <= TIFF_SETGET_C32_IFD8))
@@ -235,10 +249,12 @@ void checkPasscountRules(const char *label, const TIFFFieldArray *fields,
             /* Special case for tags defined with one value per sample:
              * readcount == TIFF_SPP. */
             if (f.field_readcount != TIFF_SPP)
+            {
                 ADD_FAILURE()
                     << "writecount " << f.field_writecount << " for tag "
                     << f.field_name << " does not fit set_get_field_type "
                     << f.set_get_field_type << "; should be TIFF_VARIABLE";
+            }
         }
         else if (f.field_writecount > 1 &&
                  !((f.set_get_field_type >= TIFF_SETGET_C0_ASCII &&
@@ -247,10 +263,12 @@ void checkPasscountRules(const char *label, const TIFFFieldArray *fields,
         {
             if (!(f.set_get_field_type == TIFF_SETGET_UINT16_PAIR &&
                   f.field_writecount == 2))
+            {
                 ADD_FAILURE()
                     << "writecount " << f.field_writecount << " for tag "
                     << f.field_name << " does not fit set_get_field_type "
                     << f.set_get_field_type << "; should be >1";
+            }
         }
         else if (f.field_writecount == 1 &&
                  !(f.set_get_field_type >= TIFF_SETGET_UNDEFINED &&
@@ -297,15 +315,25 @@ class AllTagsRoundtrip : public ::testing::Test
             text_[i] = buf;
         }
         for (int i = 0; i < kNSize; i++)
+        {
             charW_[i] = (char)(i + 1);
+        }
         for (int i = 0; i < kNSize; i++)
+        {
             shortW_[i] = (short)((i + 1) * 7);
+        }
         for (int i = 0; i < kNSize; i++)
+        {
             int32W_[i] = (i + 1) * 133;
+        }
         for (int i = 0; i < kNSize; i++)
+        {
             floatW_[i] = (float)((i + 1) * 133) / 3.3f;
+        }
         for (int i = 0; i < kNSize; i++)
+        {
             doubleW_[i] = (double)((i + 1) * 3689) / 4.5697;
+        }
     }
 
     /*
@@ -325,7 +353,9 @@ class AllTagsRoundtrip : public ::testing::Test
             const TIFFField &f = fields->fields[t];
             const uint32_t tTag = f.field_tag;
             if (tagIsInList(tTag, skip, nSkip))
+            {
                 continue;
+            }
             const short tWriteCount = f.field_writecount;
             const TIFFSetGetFieldType tSetFieldType = f.set_get_field_type;
             void *pVoid = nullptr;
@@ -340,9 +370,13 @@ class AllTagsRoundtrip : public ::testing::Test
                      * need a NUL, so the string is copied. */
                     uint32_t n;
                     if (tWriteCount > 0)
+                    {
                         n = (uint32_t)(tWriteCount - 1);
+                    }
                     else
+                    {
                         n = (uint32_t)text_[i].size() - 1;
+                    }
                     char buf[2000];
                     n = n >= sizeof(buf) ? (uint32_t)sizeof(buf) - 1 : n;
                     strncpy(buf, text_[i].c_str(), n);
@@ -352,10 +386,12 @@ class AllTagsRoundtrip : public ::testing::Test
                 }
                 case TIFF_SETGET_C16_ASCII:
                     if (tTag == TIFFTAG_INKNAMES)
+                    {
                         ASSERT_EQ(TIFFSetField(tif, tTag,
                                                (int)sizeof(kInkNamesW),
                                                kInkNamesW),
                                   1);
+                    }
                     break;
                 case TIFF_SETGET_UINT8:
                 case TIFF_SETGET_UINT16:
@@ -365,23 +401,37 @@ class AllTagsRoundtrip : public ::testing::Test
                     /* All these can be written with an int parameter; only
                      * the value range has to be in line. */
                     if (tSetFieldType == TIFF_SETGET_UINT8 && int32W_[i] > 255)
+                    {
                         int32W_[i] = 255;
+                    }
                     else if (tSetFieldType == TIFF_SETGET_UINT16 &&
                              int32W_[i] > 65535)
+                    {
                         int32W_[i] = 65535;
+                    }
                     if (tTag == TIFFTAG_FILLORDER)
+                    {
                         int32W_[i] = 1;
+                    }
                     if (tTag == TIFFTAG_ORIENTATION)
+                    {
                         int32W_[i] = 7;
+                    }
                     if (tTag == TIFFTAG_RESOLUTIONUNIT)
+                    {
                         int32W_[i] = 3;
+                    }
                     if (tTag == TIFFTAG_SAMPLEFORMAT)
+                    {
                         int32W_[i] = SAMPLEFORMAT_UINT;
+                    }
                     ASSERT_EQ(TIFFSetField(tif, tTag, int32W_[i]), 1);
                     break;
                 case TIFF_SETGET_UINT16_PAIR:
                     if (int32W_[i] > 65535)
+                    {
                         int32W_[i] = 65535;
+                    }
                     ASSERT_EQ(TIFFSetField(tif, tTag, 7, int32W_[i]), 1);
                     break;
                 case TIFF_SETGET_UINT64:
@@ -407,7 +457,9 @@ class AllTagsRoundtrip : public ::testing::Test
                         /* Tags written per SamplesPerPixel. */
                         if (tTag == TIFFTAG_SMINSAMPLEVALUE ||
                             tTag == TIFFTAG_SMAXSAMPLEVALUE)
+                        {
                             doubleW_[i] = 250;
+                        }
                         ASSERT_EQ(TIFFSetField(tif, tTag, doubleW_[i]), 1);
                     }
                     else
@@ -552,7 +604,9 @@ class AllTagsRoundtrip : public ::testing::Test
             const short tWriteCount = f.field_writecount;
             const TIFFSetGetFieldType tSetFieldType = f.set_get_field_type;
             if (tagIsInList(tTag, skip, nSkip))
+            {
                 continue;
+            }
             SCOPED_TRACE(f.field_name ? f.field_name : "(unnamed)");
 
             double dblDiffLimit;
@@ -565,9 +619,13 @@ class AllTagsRoundtrip : public ::testing::Test
                     charArray[sizeof(charArray) - 1u] = '\0';
                     int32_t n;
                     if (tWriteCount > 0)
+                    {
                         n = tWriteCount - 1;
+                    }
                     else
+                    {
                         n = (int32_t)strlen(charArray);
+                    }
                     EXPECT_EQ(strncmp(charArray, text_[i].c_str(), (size_t)n),
                               0)
                         << "read \"" << charArray << "\", set \"" << text_[i]
@@ -657,9 +715,13 @@ class AllTagsRoundtrip : public ::testing::Test
                     float v = 0.0f;
                     ASSERT_EQ(TIFFGetField(tif, tTag, &v), 1);
                     if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                    {
                         dblDiffLimit = kRationalEps * doubleW_[i];
+                    }
                     else
+                    {
                         dblDiffLimit = 1e-3;
+                    }
                     const double dblDiff = (double)v - doubleW_[i];
                     if (fabs(dblDiff) > fabs(dblDiffLimit))
                     {
@@ -676,9 +738,13 @@ class AllTagsRoundtrip : public ::testing::Test
                     double v = 0.0;
                     ASSERT_EQ(TIFFGetField(tif, tTag, &v), 1);
                     if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                    {
                         dblDiffLimit = kRationalEps * doubleW_[i];
+                    }
                     else
+                    {
                         dblDiffLimit = 1e-6;
+                    }
                     const double dblDiff = v - doubleW_[i];
                     if (fabs(dblDiff) > fabs(dblDiffLimit))
                     {
@@ -738,9 +804,13 @@ class AllTagsRoundtrip : public ::testing::Test
                             tSetFieldType == TIFF_SETGET_C32_SINT32 ||
                             tSetFieldType == TIFF_SETGET_C32_FLOAT ||
                             tSetFieldType == TIFF_SETGET_C32_DOUBLE)
+                        {
                             n = unionInt32.Int32;
+                        }
                         else
+                        {
                             n = unionInt32.Short1;
+                        }
                     }
                     if (tSetFieldType == TIFF_SETGET_C0_FLOAT ||
                         tSetFieldType == TIFF_SETGET_C16_FLOAT ||
@@ -749,9 +819,13 @@ class AllTagsRoundtrip : public ::testing::Test
                         memcpy(&floatArray, pVoidArray,
                                (size_t)n * sizeof(floatArray[0]));
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = kRationalEps * doubleW_[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         for (int32_t j = 0; j < n; j++)
                         {
                             const double dblDiff =
@@ -769,9 +843,13 @@ class AllTagsRoundtrip : public ::testing::Test
                         memcpy(&doubleArray, pVoidArray,
                                (size_t)n * sizeof(doubleArray[0]));
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = kRationalEps * doubleW_[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         for (int32_t j = 0; j < n; j++)
                         {
                             const double dblDiff =
@@ -794,14 +872,22 @@ class AllTagsRoundtrip : public ::testing::Test
                          * their valid values after the walk. */
                         const char *expected;
                         if (tTag == EXIFTAG_EXIFVERSION)
+                        {
                             expected = kExifVersion;
+                        }
                         else if (tTag == GPSTAG_VERSIONID)
+                        {
                             expected = kGpsVersion;
+                        }
                         else
+                        {
                             expected = &charW_[i];
+                        }
                         for (int32_t j = 0; j < n; j++)
+                        {
                             EXPECT_EQ(charArray[j], expected[j])
                                 << "index " << j;
+                        }
                     }
                     else if (tSetFieldType == TIFF_SETGET_C0_UINT16 ||
                              tSetFieldType == TIFF_SETGET_C0_SINT16 ||
@@ -813,16 +899,20 @@ class AllTagsRoundtrip : public ::testing::Test
                         memcpy(&shortArray, pVoidArray,
                                (size_t)n * sizeof(shortArray[0]));
                         for (int32_t j = 0; j < n; j++)
+                        {
                             EXPECT_EQ(shortArray[j], shortW_[i + (uint32_t)j])
                                 << "index " << j;
+                        }
                     }
                     else
                     {
                         memcpy(&int32Array, pVoidArray,
                                (size_t)n * sizeof(int32Array[0]));
                         for (int32_t j = 0; j < n; j++)
+                        {
                             EXPECT_EQ(int32Array[j], int32W_[i + (uint32_t)j])
                                 << "index " << j;
+                        }
                     }
                     break;
                 }
@@ -999,15 +1089,25 @@ class Exif231Roundtrip : public ::testing::Test
             text_[i] = buf;
         }
         for (int i = 0; i < kNSize; i++)
+        {
             charW_[i] = (char)(i + 1);
+        }
         for (int i = 0; i < kNSize; i++)
+        {
             shortW_[i] = (short)((i + 1) * 7);
+        }
         for (int i = 0; i < kNSize; i++)
+        {
             int32W_[i] = (i + 1) * 133;
+        }
         for (int i = 0; i < kNSize; i++)
+        {
             floatW_[i] = (float)((i + 1) * 133) / 3.3f;
+        }
         for (int i = 0; i < kNSize; i++)
+        {
             doubleW_[i] = (double)((i + 1) * 3689) / 4.5697;
+        }
     }
 
     void run(const char *mode)
@@ -1093,7 +1193,9 @@ class Exif231Roundtrip : public ::testing::Test
             {
                 float f3[3];
                 for (int j = 0; j < 3; j++)
+                {
                     f3[j] = (float)gps1[j];
+                }
                 ASSERT_EQ(TIFFSetField(t, GPSTAG_LATITUDE, f3), 1);
             }
             else
@@ -1105,7 +1207,9 @@ class Exif231Roundtrip : public ::testing::Test
             {
                 float f3[3];
                 for (int j = 0; j < 3; j++)
+                {
                     f3[j] = (float)gps2[j];
+                }
                 ASSERT_EQ(TIFFSetField(t, GPSTAG_LONGITUDE, f3), 1);
             }
             else
@@ -1226,7 +1330,9 @@ class Exif231Roundtrip : public ::testing::Test
         ASSERT_EQ(TIFFGetField(t, GPSTAG_VERSIONID, &pGpsVersion), 1);
         ASSERT_NE(pGpsVersion, nullptr);
         for (int i = 0; i < 4; i++)
+        {
             EXPECT_EQ(pGpsVersion[i], gpsVersion[i]) << "index " << i;
+        }
 
         ASSERT_EQ(TIFFGetField(t, GPSTAG_LATITUDEREF, &pAscii), 1);
         EXPECT_EQ(strncmp("N", pAscii, 1), 0);
@@ -1301,7 +1407,9 @@ class Exif231Roundtrip : public ::testing::Test
             float f3[3];
             memcpy(f3, src, 3 * sizeof(float));
             for (int i = 0; i < 3; i++)
+            {
                 out[i] = (double)f3[i];
+            }
         }
         else
         {
@@ -1330,9 +1438,13 @@ class Exif231Roundtrip : public ::testing::Test
                 {
                     int32_t n;
                     if (tWriteCount > 0)
+                    {
                         n = tWriteCount - 1;
+                    }
                     else
+                    {
                         n = (int32_t)text_[i].size() - 1;
+                    }
                     char buf[2000];
                     strncpy(buf, text_[i].c_str(), (size_t)n);
                     buf[n] = 0;
@@ -1354,10 +1466,14 @@ class Exif231Roundtrip : public ::testing::Test
                 case TIFF_SETGET_FLOAT:
                 case TIFF_SETGET_DOUBLE:
                     if (tWriteCount == 1)
+                    {
                         ASSERT_EQ(TIFFSetField(t, tTag, doubleW_[i]), 1);
+                    }
                     else
+                    {
                         ADD_FAILURE() << "writecount for set_get_field_type "
                                       << tSetFieldType << " should be 1";
+                    }
                     break;
                 case TIFF_SETGET_C0_FLOAT:
                 case TIFF_SETGET_C0_DOUBLE:
@@ -1369,15 +1485,23 @@ class Exif231Roundtrip : public ::testing::Test
                     if (tSetFieldType == TIFF_SETGET_C0_FLOAT ||
                         tSetFieldType == TIFF_SETGET_C16_FLOAT ||
                         tSetFieldType == TIFF_SETGET_C32_FLOAT)
+                    {
                         pVoid = &floatW_[i];
+                    }
                     else
+                    {
                         pVoid = &doubleW_[i];
+                    }
                     if (tWriteCount > 1)
+                    {
                         ASSERT_EQ(TIFFSetField(t, tTag, pVoid), 1);
+                    }
                     else
+                    {
                         ASSERT_EQ(
                             TIFFSetField(t, tTag, kVariableArraySize, pVoid),
                             1);
+                    }
                     break;
                 case TIFF_SETGET_C0_UINT8:
                 case TIFF_SETGET_C0_SINT8:
@@ -1415,10 +1539,14 @@ class Exif231Roundtrip : public ::testing::Test
             {
                 ASSERT_NE(tWriteCount, 1);
                 if (tWriteCount > 1)
+                {
                     ASSERT_EQ(TIFFSetField(t, tTag, pVoid), 1);
+                }
                 else
+                {
                     ASSERT_EQ(TIFFSetField(t, tTag, kVariableArraySize, pVoid),
                               1);
+                }
             }
         }
     }
@@ -1473,9 +1601,13 @@ class Exif231Roundtrip : public ::testing::Test
                     charArray[sizeof(charArray) - 1u] = '\0';
                     int32_t n;
                     if (tWriteCount > 0)
+                    {
                         n = tWriteCount - 1;
+                    }
                     else
+                    {
                         n = (int32_t)strlen(charArray);
+                    }
                     EXPECT_EQ(strncmp(charArray, text_[i].c_str(), (size_t)n),
                               0)
                         << "read \"" << charArray << "\", set \"" << text_[i]
@@ -1513,9 +1645,13 @@ class Exif231Roundtrip : public ::testing::Test
                     float v = 0.0f;
                     ASSERT_EQ(TIFFGetField(t, tTag, &v), 1);
                     if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                    {
                         dblDiffLimit = kRationalEps * doubleW_[i];
+                    }
                     else
+                    {
                         dblDiffLimit = 1e-6;
+                    }
                     if (fabs((double)v - doubleW_[i]) > fabs(dblDiffLimit))
                     {
                         EXPECT_TRUE(tTag == EXIFTAG_SUBJECTDISTANCE &&
@@ -1532,14 +1668,22 @@ class Exif231Roundtrip : public ::testing::Test
                     ASSERT_EQ(TIFFGetField(t, tTag, &dblUnion.dbl), 1);
                     double v;
                     if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                    {
                         v = isRational2Double ? dblUnion.dbl
                                               : (double)dblUnion.flt1;
+                    }
                     else
+                    {
                         v = dblUnion.dbl;
+                    }
                     if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                    {
                         dblDiffLimit = kRationalEps * doubleW_[i];
+                    }
                     else
+                    {
                         dblDiffLimit = 1e-6;
+                    }
                     if (fabs(v - doubleW_[i]) > fabs(dblDiffLimit))
                     {
                         EXPECT_TRUE(tTag == EXIFTAG_SUBJECTDISTANCE &&
@@ -1575,27 +1719,39 @@ class Exif231Roundtrip : public ::testing::Test
                         memcpy(&floatArray, pVoidArray,
                                (size_t)n * sizeof(floatArray[0]));
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = kRationalEps * doubleW_[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         for (int32_t j = 0; j < n; j++)
+                        {
                             EXPECT_LE(fabs((double)floatArray[j] -
                                            (double)floatW_[i + j]),
                                       fabs(dblDiffLimit))
                                 << "index " << j;
+                        }
                     }
                     else
                     {
                         memcpy(&doubleArray, pVoidArray,
                                (size_t)n * sizeof(doubleArray[0]));
                         if (tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL)
+                        {
                             dblDiffLimit = kRationalEps * doubleW_[i];
+                        }
                         else
+                        {
                             dblDiffLimit = 1e-6;
+                        }
                         for (int32_t j = 0; j < n; j++)
+                        {
                             EXPECT_LE(fabs(doubleArray[j] - doubleW_[i + j]),
                                       fabs(dblDiffLimit))
                                 << "index " << j;
+                        }
                     }
                     break;
                 }
@@ -1668,16 +1824,20 @@ class Exif231Roundtrip : public ::testing::Test
                     memcpy(&shortArray, pVoidArray,
                            (size_t)n * sizeof(shortArray[0]));
                     for (int32_t j = 0; j < n; j++)
+                    {
                         EXPECT_EQ(shortArray[j], shortW_[i + j])
                             << "index " << j;
+                    }
                 }
                 else
                 {
                     memcpy(&int32Array, pVoidArray,
                            (size_t)n * sizeof(int32Array[0]));
                     for (int32_t j = 0; j < n; j++)
+                    {
                         EXPECT_EQ(int32Array[j], int32W_[i + j])
                             << "index " << j;
+                    }
                 }
             }
         }
@@ -1727,7 +1887,9 @@ void rationalFieldsExtender(TIFF *tif)
     _TIFFMergeFields(tif, kRationalFieldInfo,
                      sizeof(kRationalFieldInfo) / sizeof(TIFFField));
     if (g_rationalParent)
+    {
         (*g_rationalParent)(tif);
+    }
 }
 
 /*
@@ -1751,9 +1913,13 @@ class RationalPrecision : public ::testing::Test
     void SetUp() override
     {
         for (int i = 0; i < kNSize; i++)
+        {
             floatW_[i] = (float)((i + 1) * 133) / 3.3f;
+        }
         for (int i = 0; i < kNSize; i++)
+        {
             doubleW_[i] = (double)((i + 1) * 3689) / 4.5697;
+        }
     }
 
     void run(const char *mode, bool allCustomTags)
@@ -1849,7 +2015,9 @@ class RationalPrecision : public ::testing::Test
                         f.set_get_field_type;
                     if (!((tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL) &&
                           f.field_bit == FIELD_CUSTOM))
+                    {
                         continue;
+                    }
                     SCOPED_TRACE(f.field_name ? f.field_name : "(unnamed)");
 
                     switch (tSetFieldType)
@@ -1871,16 +2039,24 @@ class RationalPrecision : public ::testing::Test
                             if (tSetFieldType == TIFF_SETGET_C0_FLOAT ||
                                 tSetFieldType == TIFF_SETGET_C16_FLOAT ||
                                 tSetFieldType == TIFF_SETGET_C32_FLOAT)
+                            {
                                 pVoid = &floatW_[i];
+                            }
                             else
+                            {
                                 pVoid = &doubleW_[i];
+                            }
                             if (tWriteCount > 1)
+                            {
                                 ASSERT_EQ(TIFFSetField(t, tTag, pVoid), 1);
+                            }
                             else
+                            {
                                 ASSERT_EQ(TIFFSetField(t, tTag,
                                                        kVariableArraySize,
                                                        pVoid),
                                           1);
+                            }
                             break;
                         }
                         default:
@@ -2065,7 +2241,9 @@ class RationalPrecision : public ::testing::Test
                 const TIFFSetGetFieldType tSetFieldType = f.set_get_field_type;
                 if (!((tType == TIFF_RATIONAL || tType == TIFF_SRATIONAL) &&
                       f.field_bit == FIELD_CUSTOM))
+                {
                     continue;
+                }
                 SCOPED_TRACE(f.field_name ? f.field_name : "(unnamed)");
                 dblUnion.dbl = 0;
 
@@ -2125,20 +2303,24 @@ class RationalPrecision : public ::testing::Test
                             memcpy(&floatArray, pVoidArray,
                                    (size_t)n * sizeof(floatArray[0]));
                             for (int32_t j = 0; j < n; j++)
+                            {
                                 EXPECT_LE(fabs((double)floatArray[j] -
                                                (double)floatW_[i + j]),
                                           fabs(dblDiffLimit))
                                     << "index " << j;
+                            }
                         }
                         else
                         {
                             memcpy(&doubleArray, pVoidArray,
                                    (size_t)n * sizeof(doubleArray[0]));
                             for (int32_t j = 0; j < n; j++)
+                            {
                                 EXPECT_LE(
                                     fabs(doubleArray[j] - doubleW_[i + j]),
                                     fabs(dblDiffLimit))
                                     << "index " << j;
+                            }
                         }
                         break;
                     }

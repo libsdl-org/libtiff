@@ -330,7 +330,9 @@ extern "C"
         // Verify that type does not overflow.
         streamsize request_size = size;
         if (static_cast<tmsize_t>(request_size) != size)
+        {
             return static_cast<tmsize_t>(-1);
+        }
 
         data->stream->read((char *)buf, request_size);
 
@@ -346,7 +348,9 @@ extern "C"
         // Verify that type does not overflow.
         streamsize request_size = size;
         if (static_cast<tmsize_t>(request_size) != size)
+        {
             return static_cast<tmsize_t>(-1);
+        }
 
         os->write(reinterpret_cast<const char *>(buf), request_size);
 
@@ -362,7 +366,9 @@ extern "C"
 
         // if the stream has already failed, don't do anything
         if (os->fail())
+        {
             return static_cast<uint64_t>(-1);
+        }
 
         switch (whence)
         {
@@ -375,7 +381,9 @@ extern "C"
                 // Verify that value does not overflow
                 ios::off_type offset = static_cast<ios::off_type>(new_offset);
                 if (static_cast<uint64_t>(offset) != new_offset)
+                {
                     return static_cast<uint64_t>(-1);
+                }
 
                 os->seekp(offset, ios::beg);
                 break;
@@ -385,7 +393,9 @@ extern "C"
                 // Verify that value does not overflow
                 ios::off_type offset = static_cast<ios::off_type>(off);
                 if (static_cast<uint64_t>(offset) != off)
+                {
                     return static_cast<uint64_t>(-1);
+                }
 
                 os->seekp(offset, ios::cur);
                 break;
@@ -395,7 +405,9 @@ extern "C"
                 // Verify that value does not overflow
                 ios::off_type offset = static_cast<ios::off_type>(off);
                 if (static_cast<uint64_t>(offset) != off)
+                {
                     return static_cast<uint64_t>(-1);
+                }
 
                 os->seekp(offset, ios::end);
                 break;
@@ -444,7 +456,9 @@ extern "C"
                 os->seekp(0, ios::end);
                 num_fill = (static_cast<uint64_t>(origin)) + off - os->tellp();
                 for (uint64_t i = 0; i < num_fill; i++)
+                {
                     os->put('\0');
+                }
 
                 // retry the seek
                 os->seekp(static_cast<ios::off_type>(
@@ -461,7 +475,9 @@ extern "C"
         tiffis_data *data = reinterpret_cast<tiffis_data *>(fd);
 
         if (data->start_pos == ios::pos_type(-1))
+        {
             return static_cast<uint64_t>(-1);
+        }
 
         switch (whence)
         {
@@ -474,7 +490,9 @@ extern "C"
                 // Verify that value does not overflow
                 ios::off_type offset = static_cast<ios::off_type>(new_offset);
                 if (static_cast<uint64_t>(offset) != new_offset)
+                {
                     return static_cast<uint64_t>(-1);
+                }
 
                 data->stream->seekg(offset, ios::beg);
                 break;
@@ -484,7 +502,9 @@ extern "C"
                 // Verify that value does not overflow
                 ios::off_type offset = static_cast<ios::off_type>(off);
                 if (static_cast<uint64_t>(offset) != off)
+                {
                     return static_cast<uint64_t>(-1);
+                }
 
                 data->stream->seekg(offset, ios::cur);
                 break;
@@ -494,7 +514,9 @@ extern "C"
                 // Verify that value does not overflow
                 ios::off_type offset = static_cast<ios::off_type>(off);
                 if (static_cast<uint64_t>(offset) != off)
+                {
                     return static_cast<uint64_t>(-1);
+                }
 
                 data->stream->seekg(offset, ios::end);
                 break;
@@ -503,11 +525,15 @@ extern "C"
 
         ios::pos_type pos = data->stream->tellg();
         if (pos == ios::pos_type(-1))
+        {
             return static_cast<uint64_t>(-1);
+        }
 
         ios::off_type relative_pos = pos - data->start_pos;
         if (relative_pos < 0)
+        {
             return static_cast<uint64_t>(-1);
+        }
 
         return static_cast<uint64_t>(relative_pos);
     }
@@ -521,7 +547,9 @@ extern "C"
 
         // Failed stream positions must not be converted to unsigned sizes.
         if (pos == ios::pos_type(-1))
+        {
             return 0;
+        }
 
         os->seekp(0, ios::end);
         if (os->fail())
@@ -556,7 +584,9 @@ extern "C"
 
         // Failed stream positions must not be converted to unsigned sizes.
         if (pos == ios::pos_type(-1))
+        {
             return 0;
+        }
 
         data->stream->seekg(0, ios::end);
         if (data->stream->fail())

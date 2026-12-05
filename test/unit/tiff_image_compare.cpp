@@ -27,12 +27,16 @@ TIFF *openCaptured(const std::string &path, ErrorCapture &capture)
 std::string joinedErrors(ErrorCapture &capture, const char *fallback)
 {
     if (capture.errors().empty())
+    {
         return fallback;
+    }
     std::ostringstream text;
     for (const std::string &error : capture.errors())
     {
         if (text.tellp() > 0)
+        {
             text << "; ";
+        }
         text << error;
     }
     return text.str();
@@ -48,7 +52,9 @@ std::optional<DecodedImage> decodeRGBA(const std::string &path,
     if (tif == nullptr)
     {
         if (error != nullptr)
+        {
             *error = joinedErrors(capture, "cannot open file");
+        }
         return std::nullopt;
     }
 
@@ -56,7 +62,9 @@ std::optional<DecodedImage> decodeRGBA(const std::string &path,
     if (TIFFSetDirectory(tif, dirIndex) != 1)
     {
         if (error != nullptr)
+        {
             *error = joinedErrors(capture, "cannot select directory");
+        }
     }
     else
     {
@@ -64,7 +72,9 @@ std::optional<DecodedImage> decodeRGBA(const std::string &path,
         if (TIFFRGBAImageOK(tif, reason) != 1)
         {
             if (error != nullptr)
+            {
                 *error = reason[0] != '\0' ? reason : "not RGBA-decodable";
+            }
         }
         else
         {
@@ -82,13 +92,17 @@ std::optional<DecodedImage> decodeRGBA(const std::string &path,
                                           ORIENTATION_TOPLEFT, 0) != 1)
             {
                 if (error != nullptr)
+                {
                     *error = joinedErrors(capture, "RGBA decode failed");
+                }
             }
             else
             {
                 result = std::move(image);
                 if (error != nullptr)
+                {
                     error->clear();
+                }
             }
         }
     }
@@ -101,9 +115,11 @@ testing::AssertionResult structurallySound(const std::string &path)
     ErrorCapture capture;
     TIFF *tif = openCaptured(path, capture);
     if (tif == nullptr)
+    {
         return testing::AssertionFailure()
                << path
                << ": open failed: " << joinedErrors(capture, "no diagnostic");
+    }
 
     unsigned directory = 0;
     do
@@ -171,13 +187,17 @@ testing::AssertionResult geometryMatches(const DecodedImage &a,
                                          const DecodedImage &b)
 {
     if (a.width != b.width || a.height != b.height)
+    {
         return testing::AssertionFailure()
                << "geometry differs: " << a.width << "x" << a.height << " vs "
                << b.width << "x" << b.height;
+    }
     if (a.pixels.size() != b.pixels.size())
+    {
         return testing::AssertionFailure()
                << "raster size differs: " << a.pixels.size() << " vs "
                << b.pixels.size();
+    }
     return testing::AssertionSuccess();
 }
 
@@ -188,7 +208,9 @@ testing::AssertionResult imagesIdentical(const DecodedImage &a,
 {
     testing::AssertionResult geometry = geometryMatches(a, b);
     if (!geometry)
+    {
         return geometry;
+    }
     for (size_t i = 0; i < a.pixels.size(); i++)
     {
         if (a.pixels[i] != b.pixels[i])
@@ -210,7 +232,9 @@ testing::AssertionResult imagesClose(const DecodedImage &a,
 {
     testing::AssertionResult geometry = geometryMatches(a, b);
     if (!geometry)
+    {
         return geometry;
+    }
     int worst = 0;
     size_t worstIndex = 0;
     for (size_t i = 0; i < a.pixels.size(); i++)
@@ -265,7 +289,9 @@ unsigned directoryCount(const std::string &path)
     ErrorCapture capture;
     TIFF *tif = openCaptured(path, capture);
     if (tif == nullptr)
+    {
         return 0;
+    }
     unsigned count = TIFFNumberOfDirectories(tif);
     TIFFClose(tif);
     return count;

@@ -96,6 +96,11 @@ static int defpreset = -1;
 static int subcodec = -1;
 
 static int tiffcp(TIFF *, TIFF *);
+static int cpWriteDirectory(TIFF *, TIFF *);
+static int cpExif(TIFF *, TIFF *, tdir_t);
+static int cpExifTagCopyable(TIFF *, uint32_t, int);
+static int cpExifTag(TIFF *, TIFF *, uint32_t);
+static char *cpEncodeByteString(const uint8_t *, uint16_t);
 static int processCompressOptions(char *);
 static void usage(int code);
 
@@ -133,14 +138,18 @@ static int nextSrcImage(TIFF *tif, char **imageSpec)
         char *start = *imageSpec + 1;
         tdir_t nextImage = (tdir_t)strtol(start, imageSpec, 0);
         if (start == *imageSpec)
+        {
             nextImage = TIFFCurrentDirectory(tif);
+        }
         if (**imageSpec)
         {
             if (**imageSpec == comma)
             {
                 /* a trailing comma denotes remaining images in sequence */
                 if ((*imageSpec)[1] == '\0')
+                {
                     *imageSpec = NULL;
+                }
             }
             else
             {
@@ -151,7 +160,9 @@ static int nextSrcImage(TIFF *tif, char **imageSpec)
             }
         }
         if (TIFFSetDirectory(tif, nextImage))
+        {
             return 1;
+        }
         fprintf(stderr, "%s%c%" PRIu32 " not found!\n", TIFFFileName(tif),
                 comma, nextImage);
     }
@@ -198,7 +209,9 @@ static TIFF *openSrcImage(char **imageSpec)
         }
     }
     else
+    {
         tif = TIFFOpenExt(fn, mode, opts);
+    }
     TIFFOpenOptionsFree(opts);
     return tif;
 }
@@ -225,15 +238,20 @@ int main(int argc, char *argv[])
     *mp++ = 'w';
     *mp = '\0';
     while ((c = getopt(argc, argv, "m:,:b:c:f:l:o:p:r:w:aistBLMC8xh")) != -1)
+    {
         switch (c)
         {
             case 'm':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg, &maxMalloc))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case ',':
                 if (optarg[0] != '=')
+                {
                     usage(EXIT_FAILURE);
+                }
                 comma = optarg[1];
                 break;
             case 'b': /* this file is bias image subtracted from others */
@@ -247,7 +265,9 @@ int main(int argc, char *argv[])
                     char **biasFn = &optarg;
                     bias = openSrcImage(biasFn);
                     if (!bias)
+                    {
                         exit(EXIT_FAILURE);
+                    }
                     if (TIFFIsTiled(bias))
                     {
                         fputs("Bias image must be organized in strips\n",
@@ -267,15 +287,23 @@ int main(int argc, char *argv[])
                 break;
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'f': /* fill order */
                 if (streq(optarg, "lsb2msb"))
+                {
                     deffillorder = FILLORDER_LSB2MSB;
+                }
                 else if (streq(optarg, "msb2lsb"))
+                {
                     deffillorder = FILLORDER_MSB2LSB;
+                }
                 else
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'i': /* ignore errors */
                 ignore = TRUE;
@@ -287,16 +315,24 @@ int main(int argc, char *argv[])
             case 'o': /* initial directory offset */
                 v = strtol(optarg, NULL, 0);
                 if (v < 0)
+                {
                     usage(EXIT_FAILURE);
+                }
                 diroff = (uint64_t)v;
                 break;
             case 'p': /* planar configuration */
                 if (streq(optarg, "separate"))
+                {
                     defconfig = PLANARCONFIG_SEPARATE;
+                }
                 else if (streq(optarg, "contig"))
+                {
                     defconfig = PLANARCONFIG_CONTIG;
+                }
                 else
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'r': /* rows/strip */
                 defrowsperstrip = (uint32_t)atol(optarg);
@@ -360,8 +396,11 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     if (argc - optind < 2)
+    {
         usage(EXIT_FAILURE);
+    }
     TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
     if (opts == NULL)
     {
@@ -371,9 +410,13 @@ int main(int argc, char *argv[])
     out = TIFFOpenExt(argv[argc - 1], mode, opts);
     TIFFOpenOptionsFree(opts);
     if (out == NULL)
+    {
         return (EXIT_FAILURE);
+    }
     if ((argc - optind) == 2)
+    {
         pageNum = -1;
+    }
     for (; optind < argc - 1; optind++)
     {
         char *imageCursor = argv[optind];
@@ -402,7 +445,7 @@ int main(int argc, char *argv[])
             tilewidth = deftilewidth;
             tilelength = deftilelength;
             g3opts = defg3opts;
-            if (!tiffcp(in, out) || !TIFFWriteDirectory(out))
+            if (!tiffcp(in, out) || !cpWriteDirectory(in, out))
             {
                 TIFFClose(in);
                 TIFFClose(out);
@@ -411,10 +454,14 @@ int main(int argc, char *argv[])
             if (imageCursor)
             { /* seek next image directory */
                 if (!nextSrcImage(in, &imageCursor))
+                {
                     break;
+                }
             }
             else if (!TIFFReadDirectory(in))
+            {
                 break;
+            }
         }
         TIFFClose(in);
     }
@@ -431,13 +478,21 @@ static void processZIPOptions(char *cp)
         {
             cp++;
             if (isdigit((int)*cp))
+            {
                 defpredictor = (uint16_t)atoi(cp);
+            }
             else if (*cp == 'p')
+            {
                 defpreset = atoi(++cp);
+            }
             else if (*cp == 's')
+            {
                 subcodec = atoi(++cp);
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
         } while ((cp = strchr(cp, ':')));
     }
 }
@@ -450,13 +505,21 @@ static void processLERCOptions(char *cp)
         {
             cp++;
             if (isdigit((int)*cp))
+            {
                 max_z_error = atof(cp);
+            }
             else if (*cp == 's')
+            {
                 subcodec = atoi(++cp);
+            }
             else if (*cp == 'p')
+            {
                 defpreset = atoi(++cp);
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
         } while ((cp = strchr(cp, ':')));
     }
 }
@@ -466,18 +529,28 @@ static void processG3Options(char *cp)
     if ((cp = strchr(cp, ':')))
     {
         if (defg3opts == (uint32_t)-1)
+        {
             defg3opts = 0;
+        }
         do
         {
             cp++;
             if (strneq(cp, "1d", 2))
+            {
                 defg3opts &= ~(uint32_t)GROUP3OPT_2DENCODING;
+            }
             else if (strneq(cp, "2d", 2))
+            {
                 defg3opts |= GROUP3OPT_2DENCODING;
+            }
             else if (strneq(cp, "fill", 4))
+            {
                 defg3opts |= GROUP3OPT_FILLBITS;
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
         } while ((cp = strchr(cp, ':')));
     }
 }
@@ -500,11 +573,17 @@ static int processCompressOptions(char *opt)
         while (cp)
         {
             if (isdigit((int)cp[1]))
+            {
                 quality = atoi(cp + 1);
+            }
             else if (cp[1] == 'r')
+            {
                 jpeg_photometric = PHOTOMETRIC_RGB;
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
 
             cp = strchr(cp + 1, ':');
         }
@@ -522,7 +601,9 @@ static int processCompressOptions(char *opt)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             defpredictor = (uint16_t)atoi(cp + 1);
+        }
         defcompression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
@@ -559,7 +640,9 @@ static int processCompressOptions(char *opt)
         defcompression = COMPRESSION_SGILOG;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 
@@ -719,6 +802,570 @@ static void usage(int code)
             TIFFSetField(out, tag, v1, v2, v3, v4);                            \
     } while (0)
 
+/*
+ * Write the current output directory, copying the EXIF IFD of the current
+ * input directory to the output when there is one.  The EXIF copy is
+ * best-effort: EXIF content that the output cannot reproduce is skipped
+ * with a warning instead of failing the copy, which would reject files
+ * that tiffcp without EXIF support copies successfully.
+ */
+static int cpWriteDirectory(TIFF *in, TIFF *out)
+{
+    uint64_t exifoffset = 0;
+    uint64_t indiroffset = 0;
+    int copyable = 0;
+
+    if (!TIFFGetField(in, TIFFTAG_EXIFIFD, &exifoffset))
+    {
+        return TIFFWriteDirectory(out);
+    }
+
+    /* Read the input EXIF directory and decide up front whether any of
+     * its content can be copied.  The input position is saved by offset,
+     * not by directory index: the current directory may belong to a
+     * SubIFD chain selected with -o, which directory indices cannot
+     * reach. */
+    indiroffset = TIFFCurrentDirOffset(in);
+    if (!TIFFReadEXIFDirectory(in, exifoffset))
+    {
+        TIFFWarning(TIFFFileName(in),
+                    "Ignoring unreadable EXIF directory at offset %" PRIu64,
+                    exifoffset);
+    }
+    else
+    {
+        int tag_count = TIFFGetTagListCount(in);
+        int tag_index;
+
+        for (tag_index = 0; tag_index < tag_count; ++tag_index)
+        {
+            if (cpExifTagCopyable(in, TIFFGetTagListEntry(in, tag_index), TRUE))
+            {
+                copyable++;
+            }
+        }
+        if (copyable == 0)
+        {
+            TIFFWarning(TIFFFileName(in),
+                        "Ignoring EXIF directory at offset %" PRIu64
+                        ": it has no copyable tags",
+                        exifoffset);
+        }
+    }
+
+    if (copyable == 0)
+    {
+        if (!TIFFSetSubDirectory(in, indiroffset))
+        {
+            TIFFError(TIFFFileName(in),
+                      "Failed to restore input directory at offset %" PRIu64,
+                      indiroffset);
+            return FALSE;
+        }
+        return TIFFWriteDirectory(out);
+    }
+
+    /* Reserve an entry for the final EXIF IFD offset so that the
+     * directory rewrite in cpExif() overwrites the directory in place
+     * instead of orphaning it and appending the rewritten directory at
+     * the end of the file. */
+    if (!TIFFSetField(out, TIFFTAG_EXIFIFD, (uint64_t)0))
+    {
+        TIFFError(TIFFFileName(out), "Failed to reserve the EXIFIFD field");
+        return FALSE;
+    }
+    if (!TIFFWriteDirectory(out))
+    {
+        return FALSE;
+    }
+    if (!cpExif(in, out, TIFFCurrentDirectory(out)))
+    {
+        return FALSE;
+    }
+    if (!TIFFSetSubDirectory(in, indiroffset))
+    {
+        TIFFError(TIFFFileName(in),
+                  "Failed to restore input directory at offset %" PRIu64,
+                  indiroffset);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/*
+ * Copy the EXIF directory the input is positioned in to the output, and
+ * point the EXIFIFD field of output directory outdir, which has just been
+ * written with a reserved EXIFIFD entry, at the copy.
+ */
+static int cpExif(TIFF *in, TIFF *out, tdir_t outdir)
+{
+    uint64_t out_exif_offset = 0;
+    int tag_count = 0;
+    int tag_index = 0;
+    int copied = 0;
+
+    TIFFFreeDirectory(out);
+    if (TIFFCreateEXIFDirectory(out) != 0)
+    {
+        TIFFError(TIFFFileName(out), "Failed to create EXIF directory");
+        return FALSE;
+    }
+
+    tag_count = TIFFGetTagListCount(in);
+    for (tag_index = 0; tag_index < tag_count; ++tag_index)
+    {
+        uint32_t tag = TIFFGetTagListEntry(in, tag_index);
+
+        if (cpExifTagCopyable(in, tag, FALSE) && cpExifTag(in, out, tag))
+        {
+            copied++;
+        }
+    }
+
+    if (copied == 0)
+    {
+        /* No tag could be copied after all: drop the EXIF directory and
+         * the reserved EXIFIFD entry rather than write an empty EXIF
+         * directory. */
+        TIFFFreeDirectory(out);
+        if (!TIFFSetDirectory(out, outdir))
+        {
+            TIFFError(TIFFFileName(out),
+                      "Failed to reselect output directory %" PRIu32,
+                      (uint32_t)outdir);
+            return FALSE;
+        }
+        TIFFUnsetField(out, TIFFTAG_EXIFIFD);
+        return TIFFWriteDirectory(out);
+    }
+
+    if (!TIFFWriteCustomDirectory(out, &out_exif_offset))
+    {
+        TIFFError(TIFFFileName(out), "Failed to write EXIF directory");
+        return FALSE;
+    }
+    if (!TIFFSetDirectory(out, outdir))
+    {
+        TIFFError(TIFFFileName(out),
+                  "Failed to reselect output directory %" PRIu32
+                  " after EXIF write",
+                  (uint32_t)outdir);
+        return FALSE;
+    }
+    if (!TIFFSetField(out, TIFFTAG_EXIFIFD, out_exif_offset))
+    {
+        TIFFError(TIFFFileName(out), "Failed to set the EXIFIFD field");
+        return FALSE;
+    }
+    if (!TIFFWriteDirectory(out))
+    {
+        TIFFError(TIFFFileName(out),
+                  "Failed to rewrite output directory %" PRIu32
+                  " after EXIF write",
+                  (uint32_t)outdir);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static char *cpEncodeByteString(const uint8_t *raw_data, uint16_t value_count)
+{
+    tmsize_t encoded_size = 3;
+    char *encoded = NULL;
+    char *dst = NULL;
+    uint16_t i = 0;
+
+    for (i = 0; i < value_count; ++i)
+    {
+        const uint8_t value = raw_data[i];
+
+        if (isprint(value) && value != '\\' && value != '"')
+        {
+            encoded_size += 1;
+        }
+        else if (value == '\t' || value == '\b' || value == '\r' ||
+                 value == '\n' || value == '\v' || value == '\f' ||
+                 value == '\\' || value == '"')
+        {
+            encoded_size += 2;
+        }
+        else
+        {
+            encoded_size += 4;
+        }
+    }
+
+    encoded = (char *)limitMalloc(encoded_size);
+    if (encoded == NULL)
+    {
+        return NULL;
+    }
+
+    dst = encoded;
+    *dst++ = '"';
+    for (i = 0; i < value_count; ++i)
+    {
+        const uint8_t value = raw_data[i];
+
+        if (isprint(value) && value != '\\' && value != '"')
+        {
+            *dst++ = (char)value;
+            continue;
+        }
+
+        *dst++ = '\\';
+        switch (value)
+        {
+            case '\t':
+                *dst++ = 't';
+                break;
+            case '\b':
+                *dst++ = 'b';
+                break;
+            case '\r':
+                *dst++ = 'r';
+                break;
+            case '\n':
+                *dst++ = 'n';
+                break;
+            case '\v':
+                *dst++ = 'v';
+                break;
+            case '\f':
+                *dst++ = 'f';
+                break;
+            case '\\':
+                *dst++ = '\\';
+                break;
+            case '"':
+                *dst++ = '"';
+                break;
+            default:
+                *dst++ = (char)('0' + ((value >> 6) & 0x07));
+                *dst++ = (char)('0' + ((value >> 3) & 0x07));
+                *dst++ = (char)('0' + (value & 0x07));
+                break;
+        }
+    }
+    *dst++ = '"';
+    *dst = '\0';
+    return encoded;
+}
+
+/*
+ * Warn that the MakerNote is not copied, showing the start of the payload
+ * as an escaped string so that simple MakerNotes can be restored by hand.
+ */
+static void cpExifWarnMakerNote(TIFF *in)
+{
+    const TIFFField *fip = TIFFFieldWithTag(in, EXIFTAG_MAKERNOTE);
+    uint32_t value_count = 0;
+    uint16_t shown_count = 0;
+    uint8_t *value_data = NULL;
+    char *encoded = NULL;
+    int have_value = 0;
+
+    /* TIFFGetField() writes the count at the width given by the field's
+     * read count: 32 bits for TIFF_VARIABLE2 and 16 bits otherwise. */
+    if (fip != NULL && TIFFFieldReadCount(fip) == TIFF_VARIABLE2)
+    {
+        uint32_t count32 = 0;
+
+        have_value = TIFFGetField(in, EXIFTAG_MAKERNOTE, &count32, &value_data);
+        value_count = count32;
+    }
+    else
+    {
+        uint16_t count16 = 0;
+
+        have_value = TIFFGetField(in, EXIFTAG_MAKERNOTE, &count16, &value_data);
+        value_count = count16;
+    }
+    if (have_value)
+    {
+        shown_count = value_count < 128 ? (uint16_t)value_count : 128;
+        encoded = cpEncodeByteString(value_data, shown_count);
+    }
+    if (encoded != NULL)
+    {
+        TIFFWarning(TIFFFileName(in),
+                    "Not copying EXIF tag MakerNote (%u) because it might "
+                    "contain absolute file offsets. Encoded value (%u of %u "
+                    "bytes): %s",
+                    (unsigned)EXIFTAG_MAKERNOTE, (unsigned)shown_count,
+                    (unsigned)value_count, encoded);
+        _TIFFfree(encoded);
+    }
+    else
+    {
+        TIFFWarning(TIFFFileName(in),
+                    "Not copying EXIF tag MakerNote (%u) because it might "
+                    "contain absolute file offsets",
+                    (unsigned)EXIFTAG_MAKERNOTE);
+    }
+}
+
+/*
+ * Decide whether an EXIF tag of the directory the input is positioned in
+ * can be copied to the output, warning once about each tag that cannot
+ * when warn is set.  The MakerNote may hold absolute file offsets that
+ * silently go stale when its payload is copied into another file, so it
+ * is never copied.  IFD-valued tags, such as the Interoperability IFD
+ * link, would be copied as a stale file offset.  Tags that are not in
+ * libtiff's EXIF field table cannot be written to the output directory.
+ */
+static int cpExifTagCopyable(TIFF *in, uint32_t tag, int warn)
+{
+    const TIFFField *fip = TIFFFieldWithTag(in, tag);
+    TIFFDataType type;
+
+    if (tag == EXIFTAG_MAKERNOTE)
+    {
+        if (warn)
+        {
+            cpExifWarnMakerNote(in);
+        }
+        return FALSE;
+    }
+    if (fip == NULL || TIFFFieldIsAnonymous(fip))
+    {
+        if (warn)
+        {
+            TIFFWarning(TIFFFileName(in),
+                        "Not copying unknown EXIF tag %" PRIu32, tag);
+        }
+        return FALSE;
+    }
+    type = TIFFFieldDataType(fip);
+    if (type == TIFF_IFD || type == TIFF_IFD8)
+    {
+        if (warn)
+        {
+            TIFFWarning(TIFFFileName(in),
+                        "Not copying EXIF tag \"%s\" (%" PRIu32
+                        "): IFD-valued tags cannot be copied to another file",
+                        TIFFFieldName(fip), tag);
+        }
+        return FALSE;
+    }
+    if (type == TIFF_NOTYPE)
+    {
+        if (warn)
+        {
+            TIFFWarning(TIFFFileName(in),
+                        "Not copying EXIF tag \"%s\" (%" PRIu32
+                        ") with unsupported data type %u",
+                        TIFFFieldName(fip), tag, (unsigned)type);
+        }
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/*
+ * Copy one EXIF tag accepted by cpExifTagCopyable() from the input to the
+ * output EXIF directory.  Returns 1 if the tag was copied and 0 if it was
+ * skipped with a warning.
+ */
+static int cpExifTag(TIFF *in, TIFF *out, uint32_t tag)
+{
+    const TIFFField *fip = TIFFFieldWithTag(in, tag);
+    int copied = 0;
+
+    if (TIFFFieldPassCount(fip))
+    {
+        void *raw_data = NULL;
+
+        if (TIFFFieldReadCount(fip) == TIFF_VARIABLE2)
+        {
+            uint32_t value_count = 0;
+
+            if (TIFFGetField(in, tag, &value_count, &raw_data))
+            {
+                copied = TIFFSetField(out, tag, value_count, raw_data);
+            }
+        }
+        else
+        {
+            uint16_t value_count = 0;
+
+            if (TIFFGetField(in, tag, &value_count, &raw_data))
+            {
+                copied = TIFFSetField(out, tag, value_count, raw_data);
+            }
+        }
+    }
+    else if (TIFFFieldDataType(fip) == TIFF_ASCII)
+    {
+        char *raw_data = NULL;
+
+        if (TIFFGetField(in, tag, &raw_data))
+        {
+            copied = TIFFSetField(out, tag, raw_data);
+        }
+    }
+    else
+    {
+        int value_count = TIFFFieldReadCount(fip);
+
+        if (value_count == TIFF_VARIABLE || value_count == TIFF_VARIABLE2)
+        {
+            value_count = 1;
+        }
+        else if (value_count == TIFF_SPP)
+        {
+            uint16_t samplesperpixel = 0;
+
+            TIFFGetFieldDefaulted(in, TIFFTAG_SAMPLESPERPIXEL,
+                                  &samplesperpixel);
+            value_count = samplesperpixel;
+        }
+
+        if (value_count > 1)
+        {
+            void *raw_data = NULL;
+
+            if (TIFFGetField(in, tag, &raw_data))
+            {
+                copied = TIFFSetField(out, tag, raw_data);
+            }
+        }
+        else
+        {
+            switch (TIFFFieldDataType(fip))
+            {
+                case TIFF_BYTE:
+                case TIFF_UNDEFINED:
+                {
+                    uint8_t value = 0;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, value);
+                    }
+                    break;
+                }
+                case TIFF_SBYTE:
+                {
+                    int8_t value = 0;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, value);
+                    }
+                    break;
+                }
+                case TIFF_SHORT:
+                {
+                    uint16_t value = 0;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, value);
+                    }
+                    break;
+                }
+                case TIFF_SSHORT:
+                {
+                    int16_t value = 0;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, value);
+                    }
+                    break;
+                }
+                case TIFF_LONG:
+                {
+                    uint32_t value = 0;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, value);
+                    }
+                    break;
+                }
+                case TIFF_SLONG:
+                {
+                    int32_t value = 0;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, value);
+                    }
+                    break;
+                }
+                case TIFF_LONG8:
+                {
+                    uint64_t value = 0;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, value);
+                    }
+                    break;
+                }
+                case TIFF_SLONG8:
+                {
+                    int64_t value = 0;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, value);
+                    }
+                    break;
+                }
+                case TIFF_RATIONAL:
+                case TIFF_SRATIONAL:
+                    if (TIFFFieldSetGetSize(fip) == (int)sizeof(double))
+                    {
+                        double value = 0.0;
+                        if (TIFFGetField(in, tag, &value))
+                        {
+                            copied = TIFFSetField(out, tag, value);
+                        }
+                    }
+                    else
+                    {
+                        float value = 0.0f;
+                        if (TIFFGetField(in, tag, &value))
+                        {
+                            copied = TIFFSetField(out, tag, (double)value);
+                        }
+                    }
+                    break;
+                case TIFF_FLOAT:
+                {
+                    float value = 0.0f;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, (double)value);
+                    }
+                    break;
+                }
+                case TIFF_DOUBLE:
+                {
+                    double value = 0.0;
+                    if (TIFFGetField(in, tag, &value))
+                    {
+                        copied = TIFFSetField(out, tag, value);
+                    }
+                    break;
+                }
+                case TIFF_NOTYPE:
+                case TIFF_ASCII:
+                case TIFF_IFD:
+                case TIFF_IFD8:
+                default:
+                    /* excluded by cpExifTagCopyable() or handled above */
+                    break;
+            }
+        }
+    }
+
+    if (!copied)
+    {
+        TIFFWarning(TIFFFileName(in),
+                    "Not copying EXIF tag \"%s\" (%" PRIu32
+                    "): it could not be read from the input or written to "
+                    "the output",
+                    TIFFFieldName(fip), tag);
+    }
+    return copied;
+}
+
 static void cpTag(TIFF *in, TIFF *out, uint16_t tag, uint16_t count,
                   TIFFDataType type)
 {
@@ -861,14 +1508,22 @@ static int tiffcp(TIFF *in, TIFF *out)
     CopyField(TIFFTAG_BITSPERSAMPLE, bitspersample);
     CopyField(TIFFTAG_SAMPLESPERPIXEL, samplesperpixel);
     if (compression != (uint16_t)-1)
+    {
         TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
+    }
     else
+    {
         CopyField(TIFFTAG_COMPRESSION, compression);
+    }
     if (!TIFFIsCODECConfigured(compression))
+    {
         return FALSE;
+    }
     TIFFGetFieldDefaulted(in, TIFFTAG_COMPRESSION, &input_compression);
     if (!TIFFIsCODECConfigured(input_compression))
+    {
         return FALSE;
+    }
     TIFFGetFieldDefaulted(in, TIFFTAG_PHOTOMETRIC, &input_photometric);
     if (input_compression == COMPRESSION_JPEG)
     {
@@ -916,24 +1571,36 @@ static int tiffcp(TIFF *in, TIFF *out)
             }
         }
         else
+        {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, input_photometric);
+        }
     }
     else if (compression == COMPRESSION_SGILOG ||
              compression == COMPRESSION_SGILOG24)
+    {
         TIFFSetField(out, TIFFTAG_PHOTOMETRIC,
                      samplesperpixel == 1 ? PHOTOMETRIC_LOGL
                                           : PHOTOMETRIC_LOGLUV);
+    }
     else
     {
         if (input_photometric == PHOTOMETRIC_YCBCR)
+        {
             TIFFSetField(out, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+        }
         else
+        {
             CopyTag(TIFFTAG_PHOTOMETRIC, 1, TIFF_SHORT);
+        }
     }
     if (fillorder != 0)
+    {
         TIFFSetField(out, TIFFTAG_FILLORDER, fillorder);
+    }
     else
+    {
         CopyTag(TIFFTAG_FILLORDER, 1, TIFF_SHORT);
+    }
     /*
      * Will copy `Orientation' tag from input image
      */
@@ -945,7 +1612,9 @@ static int tiffcp(TIFF *in, TIFF *out)
      * structure of the input image.
      */
     if (outtiled == -1)
+    {
         outtiled = TIFFIsTiled(in);
+    }
     if (outtiled)
     {
         /*
@@ -955,9 +1624,13 @@ static int tiffcp(TIFF *in, TIFF *out)
          * library default.
          */
         if (tilewidth == (uint32_t)-1)
+        {
             TIFFGetField(in, TIFFTAG_TILEWIDTH, &tilewidth);
+        }
         if (tilelength == (uint32_t)-1)
+        {
             TIFFGetField(in, TIFFTAG_TILELENGTH, &tilelength);
+        }
         TIFFDefaultTileSize(out, &tilewidth, &tilelength);
         TIFFSetField(out, TIFFTAG_TILEWIDTH, tilewidth);
         TIFFSetField(out, TIFFTAG_TILELENGTH, tilelength);
@@ -976,18 +1649,28 @@ static int tiffcp(TIFF *in, TIFF *out)
                 rowsperstrip = TIFFDefaultStripSize(out, rowsperstrip);
             }
             if (rowsperstrip > length && rowsperstrip != (uint32_t)-1)
+            {
                 rowsperstrip = length;
+            }
         }
         else if (rowsperstrip == (uint32_t)-1)
+        {
             rowsperstrip = length;
+        }
         TIFFSetField(out, TIFFTAG_ROWSPERSTRIP, rowsperstrip);
     }
     if (config != (uint16_t)-1)
+    {
         TIFFSetField(out, TIFFTAG_PLANARCONFIG, config);
+    }
     else
+    {
         CopyField(TIFFTAG_PLANARCONFIG, config);
+    }
     if (samplesperpixel <= 4)
+    {
         CopyTag(TIFFTAG_TRANSFERFUNCTION, 4, TIFF_SHORT);
+    }
     CopyTag(TIFFTAG_COLORMAP, 4, TIFF_SHORT);
     /* SMinSampleValue & SMaxSampleValue */
     switch (compression)
@@ -1047,7 +1730,9 @@ static int tiffcp(TIFF *in, TIFF *out)
         case COMPRESSION_LZMA:
         case COMPRESSION_ZSTD:
             if (predictor != (uint16_t)-1)
+            {
                 TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+            }
             else if (input_compression == COMPRESSION_LZW ||
                      input_compression == COMPRESSION_ADOBE_DEFLATE ||
                      input_compression == COMPRESSION_DEFLATE ||
@@ -1105,12 +1790,18 @@ static int tiffcp(TIFF *in, TIFF *out)
             if (compression == COMPRESSION_CCITTFAX3)
             {
                 if (g3opts != (uint32_t)-1)
+                {
                     TIFFSetField(out, TIFFTAG_GROUP3OPTIONS, g3opts);
+                }
                 else if (input_compression == COMPRESSION_CCITTFAX3)
+                {
                     CopyField(TIFFTAG_GROUP3OPTIONS, g3opts);
+                }
             }
             else if (input_compression == COMPRESSION_CCITTFAX4)
+            {
                 CopyTag(TIFFTAG_GROUP4OPTIONS, 1, TIFF_LONG);
+            }
             if (input_compression == COMPRESSION_CCITTFAX3 ||
                 input_compression == COMPRESSION_CCITTFAX4)
             {
@@ -1129,7 +1820,9 @@ static int tiffcp(TIFF *in, TIFF *out)
         uint32_t len32;
         void **data;
         if (TIFFGetField(in, TIFFTAG_ICCPROFILE, &len32, &data))
+        {
             TIFFSetField(out, TIFFTAG_ICCPROFILE, len32, data);
+        }
     }
     {
         uint16_t ninks;
@@ -1149,13 +1842,17 @@ static int tiffcp(TIFF *in, TIFF *out)
                     ninks--;
                 }
                 if (inknameslen <= INT_MAX)
+                {
                     TIFFSetField(out, TIFFTAG_INKNAMES, (int)inknameslen,
                                  inknames);
+                }
                 else
+                {
                     TIFFError(TIFFFileName(in),
                               "Error, length of inknames= %" PRIu64
                               " exceeds size of int ",
                               (uint64_t)inknameslen);
+                }
             }
         }
     }
@@ -1167,19 +1864,27 @@ static int tiffcp(TIFF *in, TIFF *out)
             if (pageNum < 0) /* only one input file */
             {
                 if (TIFFGetField(in, TIFFTAG_PAGENUMBER, &pg0, &pg1))
+                {
                     TIFFSetField(out, TIFFTAG_PAGENUMBER, pg0, pg1);
+                }
             }
             else
+            {
                 TIFFSetField(out, TIFFTAG_PAGENUMBER, pageNum++, 0);
+            }
         }
         else
         {
             if (TIFFGetField(in, TIFFTAG_PAGENUMBER, &pg0, &pg1))
             {
                 if (pageNum < 0) /* only one input file */
+                {
                     TIFFSetField(out, TIFFTAG_PAGENUMBER, pg0, pg1);
+                }
                 else
+                {
                     TIFFSetField(out, TIFFTAG_PAGENUMBER, pageNum++, 0);
+                }
             }
         }
     }
@@ -1221,7 +1926,9 @@ DECLAREcpFunc(cpContig2ContigByRow)
 
     buf = limitMalloc(scanlinesize);
     if (!buf)
+    {
         return 0;
+    }
     _TIFFmemset(buf, 0, scanlinesize);
     (void)imagewidth;
     (void)spp;
@@ -1305,7 +2012,9 @@ DECLAREcpFunc(cpBiasedContig2Contig)
                 buf = limitMalloc(bufSize);
                 biasBuf = limitMalloc(bufSize);
                 if (!buf || !biasBuf)
+                {
                     goto bad;
+                }
                 for (row = 0; row < imagelength; row++)
                 {
                     if (TIFFReadScanline(in, buf, row, 0) < 0 && !ignore)
@@ -1336,9 +2045,13 @@ DECLAREcpFunc(cpBiasedContig2Contig)
                 return 1;
             bad:
                 if (buf)
+                {
                     _TIFFfree(buf);
+                }
                 if (biasBuf)
+                {
                     _TIFFfree(biasBuf);
+                }
                 return 0;
             }
             else
@@ -1430,7 +2143,9 @@ DECLAREcpFunc(cpSeparate2SeparateByRow)
     (void)imagewidth;
     buf = limitMalloc(scanlinesize);
     if (!buf)
+    {
         return 0;
+    }
     _TIFFmemset(buf, 0, scanlinesize);
     for (s = 0; s < spp; s++)
     {
@@ -1484,7 +2199,9 @@ DECLAREcpFunc(cpContig2SeparateByRow)
     inbuf = limitMalloc(scanlinesizein);
     outbuf = limitMalloc(scanlinesizeout);
     if (!inbuf || !outbuf)
+    {
         goto bad;
+    }
     _TIFFmemset(inbuf, 0, scanlinesizein);
     _TIFFmemset(outbuf, 0, scanlinesizeout);
     /* unpack channels */
@@ -1514,15 +2231,23 @@ DECLAREcpFunc(cpContig2SeparateByRow)
         }
     }
     if (inbuf)
+    {
         _TIFFfree(inbuf);
+    }
     if (outbuf)
+    {
         _TIFFfree(outbuf);
+    }
     return 1;
 bad:
     if (inbuf)
+    {
         _TIFFfree(inbuf);
+    }
     if (outbuf)
+    {
         _TIFFfree(outbuf);
+    }
     return 0;
 }
 
@@ -1553,7 +2278,9 @@ DECLAREcpFunc(cpSeparate2ContigByRow)
     inbuf = limitMalloc(scanlinesizein);
     outbuf = limitMalloc(scanlinesizeout);
     if (!inbuf || !outbuf)
+    {
         goto bad;
+    }
     _TIFFmemset(inbuf, 0, scanlinesizein);
     _TIFFmemset(outbuf, 0, scanlinesizeout);
     for (row = 0; row < imagelength; row++)
@@ -1583,15 +2310,23 @@ DECLAREcpFunc(cpSeparate2ContigByRow)
         }
     }
     if (inbuf)
+    {
         _TIFFfree(inbuf);
+    }
     if (outbuf)
+    {
         _TIFFfree(outbuf);
+    }
     return 1;
 bad:
     if (inbuf)
+    {
         _TIFFfree(inbuf);
+    }
     if (outbuf)
+    {
         _TIFFfree(outbuf);
+    }
     return 0;
 }
 
@@ -1602,7 +2337,9 @@ static void cpStripToTile(uint8_t *out, uint8_t *in, uint32_t rows,
     {
         uint32_t j = cols;
         while (j-- > 0)
+        {
             *out++ = *in++;
+        }
         out += outskew;
         in += inskew;
     }
@@ -1666,7 +2403,9 @@ static int cpImage(TIFF *in, TIFF *out, readFunc fin, writeFunc fout,
         tsize_t bytes =
             _TIFFMultiplySSize(in, scanlinesize, imagelength, "image buffer");
         if (bytes == 0)
+        {
             return 0;
+        }
         buf = limitMalloc(bytes);
         if (buf)
         {
@@ -1722,11 +2461,15 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
     tdata_t scanline;
     uint16_t bps = 0, bytes_per_sample;
     if (!scanlinesize)
+    {
         return 0;
+    }
     rowstride =
         _TIFFMultiplySSize(in, scanlinesize, spp, "separate row stride");
     if (rowstride == 0)
+    {
         return 0;
+    }
 
     /* Interleaving samples requires whole bytes per sample. With a single
      * sample per pixel the separate and contiguous layouts are identical,
@@ -1744,7 +2487,9 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
 
     scanline = limitMalloc(scanlinesize);
     if (!scanline)
+    {
         return 0;
+    }
     _TIFFmemset(scanline, 0, scanlinesize);
     (void)imagewidth;
     if (scanline)
@@ -1832,7 +2577,9 @@ DECLAREreadFunc(readContigTilesIntoBuffer)
     (void)spp;
     tilebuf = limitMalloc(tilesize);
     if (tilebuf == 0)
+    {
         return 0;
+    }
     _TIFFmemset(tilebuf, 0, tilesize);
     (void)TIFFGetField(in, TIFFTAG_TILEWIDTH, &tw);
     (void)TIFFGetField(in, TIFFTAG_TILELENGTH, &tl);
@@ -1866,8 +2613,10 @@ DECLAREreadFunc(readContigTilesIntoBuffer)
                               oskew + iskew, oskew);
             }
             else
+            {
                 cpStripToTile(bufp + colb, (uint8_t *)tilebuf, nrow, tilew,
                               iskew, 0);
+            }
             if (tilew > UINT32_MAX - colb)
             {
                 status = 0;
@@ -1932,7 +2681,9 @@ DECLAREreadFunc(readSeparateTilesIntoBuffer)
     iskew = (int64_t)imagew - (int64_t)tilew_spp;
     tilebuf = limitMalloc(tilesize);
     if (tilebuf == 0)
+    {
         return 0;
+    }
     _TIFFmemset(tilebuf, 0, tilesize);
     (void)TIFFGetField(in, TIFFTAG_TILEWIDTH, &tw);
     (void)TIFFGetField(in, TIFFTAG_TILELENGTH, &tl);
@@ -1987,7 +2738,9 @@ DECLAREreadFunc(readSeparateTilesIntoBuffer)
             tsample_t s;
 
             if (colb >= imagew)
+            {
                 break;
+            }
             for (s = 0; s < spp; s++)
             {
                 if (TIFFReadTile(in, tilebuf, col, row, 0, s) < 0 && !ignore)
@@ -2107,7 +2860,9 @@ DECLAREwriteFunc(writeBufferToSeparateStrips)
 
     obuf = limitMalloc(stripsize);
     if (obuf == NULL)
+    {
         return (0);
+    }
     _TIFFmemset(obuf, 0, stripsize);
     (void)TIFFGetFieldDefaulted(out, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);
     (void)TIFFGetField(out, TIFFTAG_BITSPERSAMPLE, &bps);
@@ -2154,10 +2909,14 @@ DECLAREwriteFunc(writeBufferToSeparateStrips)
                 tmsize_t row_offset;
                 tmsize_t in_offset;
                 if (row == 0 || rowsize == 0)
+                {
                     row_offset = 0;
+                }
                 else
+                {
                     row_offset =
                         _TIFFComputeRowOffset(out, rowsize, row, "row offset");
+                }
                 if (row_offset == 0 && row != 0 && rowsize != 0)
                 {
                     _TIFFfree(obuf);
@@ -2205,7 +2964,9 @@ DECLAREwriteFunc(writeBufferToContigTiles)
 
     obuf = limitMalloc(TIFFTileSize(out));
     if (obuf == NULL)
+    {
         return 0;
+    }
     _TIFFmemset(obuf, 0, tilesize);
     (void)TIFFGetField(out, TIFFTAG_TILELENGTH, &tl);
     (void)TIFFGetField(out, TIFFTAG_TILEWIDTH, &tw);
@@ -2234,8 +2995,10 @@ DECLAREwriteFunc(writeBufferToContigTiles)
                               oskew + iskew);
             }
             else
+            {
                 cpStripToTile((uint8_t *)obuf, bufp + colb, nrow, tilew, 0,
                               iskew);
+            }
             if (TIFFWriteTile(out, obuf, col, row, 0, 0) < 0)
             {
                 TIFFError(TIFFFileName(out),
@@ -2286,11 +3049,15 @@ DECLAREwriteFunc(writeBufferToSeparateTiles)
     tilew_spp64 = _TIFFMultiply64(out, tilew, spp, "tile row stride");
     if ((tilew_spp64 == 0 && tilew != 0 && spp != 0) ||
         tilew_spp64 > (uint64_t)INT64_MAX)
+    {
         return 0;
+    }
     iskew = (int64_t)iimagew - (int64_t)tilew_spp64;
     obuf = limitMalloc(TIFFTileSize(out));
     if (obuf == NULL)
+    {
         return 0;
+    }
     _TIFFmemset(obuf, 0, tilesize);
     (void)TIFFGetField(out, TIFFTAG_TILELENGTH, &tl);
     (void)TIFFGetField(out, TIFFTAG_TILEWIDTH, &tw);
@@ -2326,7 +3093,9 @@ DECLAREwriteFunc(writeBufferToSeparateTiles)
         {
             tsample_t s;
             if (colb >= imagew)
+            {
                 break;
+            }
             for (s = 0; s < spp; s++)
             {
                 uint64_t col_offset64 =
@@ -2374,9 +3143,11 @@ DECLAREwriteFunc(writeBufferToSeparateTiles)
                         bytes_per_sample);
                 }
                 else
+                {
                     cpContigBufToSeparateBuf(
                         (uint8_t *)obuf, bufp + input_offset, nrow, tilewidth,
                         0, iskew, spp, bytes_per_sample);
+                }
                 if (TIFFWriteTile(out, obuf, col, row, 0, s) < 0)
                 {
                     TIFFError(TIFFFileName(out),
@@ -2557,9 +3328,13 @@ static copyFunc pickCopyFunc(TIFF *in, TIFF *out, uint16_t bitspersample,
         if (TIFFIsTiled(out))
         {
             if (!TIFFGetField(in, TIFFTAG_TILEWIDTH, &tw))
+            {
                 tw = w;
+            }
             if (!TIFFGetField(in, TIFFTAG_TILELENGTH, &tl))
+            {
                 tl = l;
+            }
             bychunk = (tw == tilewidth && tl == tilelength);
         }
         else

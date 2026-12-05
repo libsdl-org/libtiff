@@ -256,7 +256,9 @@ int main(int argc, char **argv)
         (Cardinal)XtNumber(clientResources), (ArgList)NULL, (Cardinal)0);
 
     if ((argc <= 1) || (argc > 2) || appData.help)
+    {
         Usage();
+    }
 
     if (appData.verbose == False)
     {
@@ -369,7 +371,9 @@ int main(int argc, char **argv)
 void OpenTIFFFile()
 {
     if (tfFile != NULL)
+    {
         TIFFClose(tfFile);
+    }
 
     if ((tfFile = TIFFOpen(fileName, "r")) == NULL)
     {
@@ -423,9 +427,13 @@ void GetTIFFHeader()
                       &tfPhotometricInterpretation))
     {
         if (tfSamplesPerPixel != 1)
+        {
             tfPhotometricInterpretation = PHOTOMETRIC_RGB;
+        }
         else if (tfBitsPerSample == 1)
+        {
             tfPhotometricInterpretation = PHOTOMETRIC_MINISBLACK;
+        }
         else if (TIFFGetField(tfFile, TIFFTAG_COLORMAP, &redMap, &greenMap,
                               &blueMap))
         {
@@ -433,7 +441,9 @@ void GetTIFFHeader()
             redMap = greenMap = blueMap = NULL;
         }
         else
+        {
             tfPhotometricInterpretation = PHOTOMETRIC_MINISBLACK;
+        }
     }
 
     /*
@@ -449,8 +459,10 @@ void GetTIFFHeader()
             MCHECK(greenMap);
             MCHECK(blueMap);
             for (i = 0; i < colormapSize; i++)
+            {
                 dRed[i] = dGreen[i] = dBlue[i] =
                     (double)SCALE(i, colormapSize - 1);
+            }
             break;
         case PHOTOMETRIC_PALETTE:
             if (!TIFFGetField(tfFile, TIFFTAG_COLORMAP, &redMap, &greenMap,
@@ -463,8 +475,10 @@ void GetTIFFHeader()
                 MCHECK(greenMap);
                 MCHECK(blueMap);
                 for (i = 0; i < colormapSize; i++)
+                {
                     dRed[i] = dGreen[i] = dBlue[i] =
                         (double)SCALE(i, colormapSize - 1);
+                }
             }
             else
             {
@@ -485,8 +499,10 @@ void GetTIFFHeader()
             MCHECK(greenMap);
             MCHECK(blueMap);
             for (i = 0; i < colormapSize; i++)
+            {
                 dRed[i] = dGreen[i] = dBlue[i] =
                     (double)SCALE(colormapSize - 1 - i, colormapSize - 1);
+            }
             break;
         case PHOTOMETRIC_MINISBLACK:
             redMap = (uint16_t *)malloc(colormapSize * sizeof(uint16_t));
@@ -496,8 +512,10 @@ void GetTIFFHeader()
             MCHECK(greenMap);
             MCHECK(blueMap);
             for (i = 0; i < colormapSize; i++)
+            {
                 dRed[i] = dGreen[i] = dBlue[i] =
                     (double)SCALE(i, colormapSize - 1);
+            }
             break;
         default:
             fprintf(stderr,
@@ -513,9 +531,13 @@ void SetNameLabel()
     Arg args[1];
 
     if (tfMultiPage)
+    {
         snprintf(buffer, sizeof(buffer), "%s - page %d", fileName, tfDirectory);
+    }
     else
+    {
         snprintf(buffer, sizeof(buffer), "%s", fileName);
+    }
     XtSetArg(args[0], XtNlabel, buffer);
     XtSetValues(labelWidget, args, 1);
 }
@@ -529,8 +551,12 @@ void CheckAndCorrectColormap()
     register int i;
 
     for (i = 0; i < colormapSize; i++)
+    {
         if ((redMap[i] > 255) || (greenMap[i] > 255) || (blueMap[i] > 255))
+        {
             return;
+        }
+    }
 
     for (i = 0; i < colormapSize; i++)
     {
@@ -552,7 +578,9 @@ void SimpleGammaCorrection()
              (i == colormapSize - 1)) ||
             ((tfPhotometricInterpretation == PHOTOMETRIC_MINISBLACK) &&
              (i == 0)))
+        {
             redMap[i] = greenMap[i] = blueMap[i] = 0;
+        }
         else
         {
             redMap[i] = ROUND((pow(dRed[i] / 65535.0, i_gamma) * 65535.0));
@@ -624,11 +652,15 @@ void GetVisual()
                 case PHOTOMETRIC_MINISBLACK:
                     if (SearchVisualList((int)tfImageDepth, GrayScale,
                                          &xVisual) == True)
+                    {
                         break;
+                    }
                 case PHOTOMETRIC_PALETTE:
                     if (SearchVisualList((int)tfImageDepth, PseudoColor,
                                          &xVisual) == True)
+                    {
                         break;
+                    }
                 default:
                     fprintf(stderr,
                             "xtiff: Unsupported TIFF/X configuration\n");
@@ -657,8 +689,10 @@ void GetVisual()
              * Xt will not be able to allocate fg and bg.
              */
             if (tfImageDepth == 8)
+            {
                 xColormap = XCreateColormap(
                     xDisplay, RootWindow(xDisplay, xScreen), xVisual, AllocAll);
+            }
             else
             {
                 xColormap =
@@ -686,19 +720,31 @@ void GetVisual()
     }
 
     if (appData.verbose == True)
+    {
         fprintf(stderr, "%s: Using %d-bit %s visual.\n", fileName, xImageDepth,
                 classNames[xVisual->class]);
+    }
 
     if (colors != NULL)
+    {
         free(colors);
+    }
     if (grayMap != NULL)
+    {
         free(grayMap);
+    }
     if (redMap != NULL)
+    {
         free(redMap);
+    }
     if (greenMap != NULL)
+    {
         free(greenMap);
+    }
     if (blueMap != NULL)
+    {
         free(blueMap);
+    }
 
     colors = NULL;
     grayMap = redMap = greenMap = blueMap = NULL;
@@ -805,7 +851,9 @@ void GetTIFFImage()
             for (i = 0; i < tfImageHeight; i++)
             {
                 if (TIFFReadScanline(tfFile, scan_line, i, 0) < 0)
+                {
                     break;
+                }
                 for (input_p = scan_line, j = 0; j < tfImageWidth; j++)
                 {
                     *(output_p + red_shift) = *input_p++;
@@ -813,7 +861,9 @@ void GetTIFFImage()
                     *(output_p + blue_shift) = *input_p++;
                     output_p += 4;
                     if (tfSamplesPerPixel == 4) /* skip the fourth channel */
+                    {
                         input_p++;
+                    }
                 }
             }
         }
@@ -822,16 +872,22 @@ void GetTIFFImage()
             for (s = 0; s < tfSamplesPerPixel; s++)
             {
                 if (s == 3) /* skip the fourth channel */
+                {
                     continue;
+                }
                 for (i = 0; i < tfImageHeight; i++)
                 {
                     if (TIFFReadScanline(tfFile, scan_line, i, s) < 0)
+                    {
                         break;
+                    }
                     input_p = scan_line;
                     output_p =
                         imageMemory + (i * tfImageWidth * 4) + pixel_map[s];
                     for (j = 0; j < tfImageWidth; j++, output_p += 4)
+                    {
                         *output_p = *input_p++;
+                    }
                 }
             }
         }
@@ -845,8 +901,12 @@ void GetTIFFImage()
             MCHECK(imageMemory);
 
             for (i = 0; i < tfImageHeight; i++, output_p += tfBytesPerRow)
+            {
                 if (TIFFReadScanline(tfFile, output_p, i, 0) < 0)
+                {
                     break;
+                }
+            }
         }
         else if ((xImageDepth == 8) && (tfImageDepth == 4))
         {
@@ -862,7 +922,9 @@ void GetTIFFImage()
             for (i = 0; i < tfImageHeight; i++)
             {
                 if (TIFFReadScanline(tfFile, scan_line, i, 0) < 0)
+                {
                     break;
+                }
                 output_p = &imageMemory[i * tfImageWidth];
                 input_p = scan_line;
                 for (j = 0; j < tfImageWidth; j += 2, input_p++)
@@ -881,7 +943,9 @@ void GetTIFFImage()
             for (i = 0; i < tfImageHeight; i++)
             {
                 if (TIFFReadScanline(tfFile, scan_line, i, 0) < 0)
+                {
                     break;
+                }
                 output_p = &imageMemory[i * tfImageWidth];
                 input_p = scan_line;
                 for (j = 0; j < tfImageWidth; j += 4, input_p++)
@@ -902,7 +966,9 @@ void GetTIFFImage()
             for (i = 0; i < tfImageHeight; i++)
             {
                 if (TIFFReadScanline(tfFile, scan_line, i, 0) < 0)
+                {
                     break;
+                }
                 output_p = &imageMemory[i * tfBytesPerRow * 2];
                 input_p = scan_line;
                 for (j = 0; j < tfImageWidth; j += 4, input_p++)
@@ -946,9 +1012,13 @@ void CreateXImage()
      * libtiff converts LSB data into MSB but doesn't change the FillOrder tag.
      */
     if (xImageDepth == 1)
+    {
         xImage->bitmap_bit_order = MSBFirst;
+    }
     if (xImageDepth <= 8)
+    {
         xImage->byte_order = MSBFirst;
+    }
 
     /*
      * create an appropriate GC
@@ -994,8 +1064,10 @@ void CreateXImage()
                       xImage->width, xImage->height);
         }
         else
+        {
             XPutImage(xDisplay, xImagePixmap, xWinGc, xImage, 0, 0, 0, 0,
                       xImage->width, xImage->height);
+        }
         XDestroyImage(xImage);
         free(imageMemory);
     }
@@ -1043,15 +1115,23 @@ void PageProc(direction) int direction;
     {
         case ButtonPreviousPage:
             if (tfDirectory > 0)
+            {
                 TIFFSetDirectory(tfFile, --tfDirectory);
+            }
             else
+            {
                 return;
+            }
             break;
         case ButtonNextPage:
             if (TIFFReadDirectory(tfFile) == True)
+            {
                 tfDirectory++;
+            }
             else
+            {
                 return;
+            }
             break;
         default:
             fprintf(stderr, "error in PageProc\n");
@@ -1066,9 +1146,13 @@ void PageProc(direction) int direction;
     GetTIFFImage();
 
     if (appData.usePixmap == True)
+    {
         XFreePixmap(xDisplay, xImagePixmap);
+    }
     else
+    {
         XDestroyImage(xImage);
+    }
 
     CreateXImage();
 
@@ -1113,11 +1197,17 @@ XEvent *event;
     }
 
     if (!XtIsRealized(widget))
+    {
         return;
+    }
 
     if ((event->type == ButtonPress) || (event->type == ButtonRelease))
+    {
         if (event->xbutton.button != Button1)
+        {
             return;
+        }
+    }
 
     iw = tfImageWidth; /* avoid sign problems */
     ih = tfImageHeight;
@@ -1157,18 +1247,24 @@ XEvent *event;
             break;
         case KeyPress:
             if ((grabX >= 0) || (grabY >= 0)) /* Mouse button is still down */
+            {
                 return;
+            }
             switch (XLookupKeysym((XKeyEvent *)event, /* KeySyms index */ 0))
             {
                 case XK_Up:
                     if (ih <
                         wh) /* Don't scroll if the window fits the image. */
+                    {
                         return;
+                    }
                     sy = yOffset + appData.translate;
                     sy = MIN(ih - wh, sy);
                     if (sy ==
                         yOffset) /* Filter redundant stationary refreshes. */
+                    {
                         return;
+                    }
                     yOffset = sy;
                     sx = xOffset;
                     dx = dy = 0;
@@ -1177,11 +1273,15 @@ XEvent *event;
                     break;
                 case XK_Down:
                     if (ih < wh)
+                    {
                         return;
+                    }
                     sy = yOffset - appData.translate;
                     sy = MAX(sy, 0);
                     if (sy == yOffset)
+                    {
                         return;
+                    }
                     yOffset = sy;
                     sx = xOffset;
                     dx = dy = 0;
@@ -1190,11 +1290,15 @@ XEvent *event;
                     break;
                 case XK_Left:
                     if (iw < ww)
+                    {
                         return;
+                    }
                     sx = xOffset + appData.translate;
                     sx = MIN(iw - ww, sx);
                     if (sx == xOffset)
+                    {
                         return;
+                    }
                     xOffset = sx;
                     sy = yOffset;
                     dx = dy = 0;
@@ -1203,11 +1307,15 @@ XEvent *event;
                     break;
                 case XK_Right:
                     if (iw < ww)
+                    {
                         return;
+                    }
                     sx = xOffset - appData.translate;
                     sx = MAX(sx, 0);
                     if (sx == xOffset)
+                    {
                         return;
+                    }
                     xOffset = sx;
                     sy = yOffset;
                     dx = dy = 0;
@@ -1224,21 +1332,35 @@ XEvent *event;
              * Ignore motion events if the mouse button is up.
              */
             if (XPending(xDisplay)) /* Xlib doesn't flush the output buffer */
+            {
                 if (XtPeekEvent(&next_event))
+                {
                     if (next_event.type == MotionNotify)
+                    {
                         return;
+                    }
+                }
+            }
             if ((grabX < 0) || (grabY < 0))
+            {
                 return;
+            }
             sx = xOffset + grabX - (int)event->xmotion.x;
             if (sx >= (iw - ww)) /* clamp x motion but allow y motion */
+            {
                 sx = iw - ww;
+            }
             sx = MAX(sx, 0);
             sy = yOffset + grabY - (int)event->xmotion.y;
             if (sy >= (ih - wh)) /* clamp y motion but allow x motion */
+            {
                 sy = ih - wh;
+            }
             sy = MAX(sy, 0);
             if ((sx == xOffset) && (sy == yOffset))
+            {
                 return;
+            }
             dx = dy = 0;
             w = ww;
             h = wh;
@@ -1258,15 +1380,21 @@ XEvent *event;
     if (appData.usePixmap == True)
     {
         if (xImageDepth == 1)
+        {
             XCopyPlane(xDisplay, xImagePixmap, XtWindow(widget), xWinGc, sx, sy,
                        w, h, dx, dy, 1);
+        }
         else
+        {
             XCopyArea(xDisplay, xImagePixmap, XtWindow(widget), xWinGc, sx, sy,
                       w, h, dx, dy);
+        }
     }
     else
+    {
         XPutImage(xDisplay, XtWindow(widget), xWinGc, xImage, sx, sy, dx, dy, w,
                   h);
+    }
 }
 
 void ResizeProc()
@@ -1277,7 +1405,9 @@ void ResizeProc()
     Arg args[2];
 
     if ((xOffset == 0) && (yOffset == 0))
+    {
         return;
+    }
 
     XtSetArg(args[0], XtNwidth, &w_width);
     XtSetArg(args[1], XtNheight, &w_height);
@@ -1291,9 +1421,13 @@ void ResizeProc()
     yo = yOffset;
 
     if ((xOffset + ww) >= tfImageWidth)
+    {
         xOffset = MAX((int)tfImageWidth - ww, 0);
+    }
     if ((yOffset + wh) >= tfImageHeight)
+    {
         yOffset = MAX((int)tfImageHeight - wh, 0);
+    }
 
     /*
      * Send an ExposeEvent if the origin changed.
@@ -1320,7 +1454,9 @@ XErrorEvent *error_event;
      */
     if ((error_event->error_code == BadAlloc) &&
         (error_event->request_code == X_CreatePixmap))
+    {
         fprintf(stderr, "xtiff: requested pixmap too big for display\n");
+    }
     else
     {
         XGetErrorText(display, error_event->error_code, message, 80);

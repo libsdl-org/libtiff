@@ -38,7 +38,9 @@ RawTiff::RawTiff(ByteOrder order, Variant variant)
 void RawTiff::align2()
 {
     if (bytes_.size() % 2 != 0)
+    {
         bytes_.push_back(0);
+    }
 }
 
 void RawTiff::encode16(std::vector<uint8_t> &out, uint16_t v) const
@@ -114,9 +116,13 @@ void RawTiff::put64(uint64_t pos, uint64_t v)
 void RawTiff::putOffset(uint64_t pos, uint64_t v)
 {
     if (isBig())
+    {
         put64(pos, v);
+    }
     else
+    {
         put32(pos, static_cast<uint32_t>(v));
+    }
 }
 
 uint64_t RawTiff::getOffsetWidthValue(uint64_t pos, size_t width) const
@@ -126,9 +132,13 @@ uint64_t RawTiff::getOffsetWidthValue(uint64_t pos, size_t width) const
     {
         const uint8_t byte = bytes_[static_cast<size_t>(pos) + i];
         if (order_ == ByteOrder::big)
+        {
             v = (v << 8) | byte;
+        }
         else
+        {
             v |= static_cast<uint64_t>(byte) << (8 * i);
+        }
     }
     return v;
 }
@@ -138,7 +148,9 @@ RawTiff::Entry RawTiff::entryShort(uint16_t tag,
 {
     Entry e{tag, static_cast<uint16_t>(TIFF_SHORT), v.size(), {}};
     for (uint16_t x : v)
+    {
         encode16(e.value, x);
+    }
     return e;
 }
 
@@ -147,7 +159,9 @@ RawTiff::Entry RawTiff::entryLong(uint16_t tag,
 {
     Entry e{tag, static_cast<uint16_t>(TIFF_LONG), v.size(), {}};
     for (uint32_t x : v)
+    {
         encode32(e.value, x);
+    }
     return e;
 }
 
@@ -156,7 +170,9 @@ RawTiff::Entry RawTiff::entryLong8(uint16_t tag,
 {
     Entry e{tag, static_cast<uint16_t>(TIFF_LONG8), v.size(), {}};
     for (uint64_t x : v)
+    {
         encode64(e.value, x);
+    }
     return e;
 }
 
@@ -175,7 +191,9 @@ RawTiff::Entry RawTiff::entryAscii(uint16_t tag, std::string_view text,
     Entry e{tag, static_cast<uint16_t>(TIFF_ASCII), 0, {}};
     e.value.assign(text.begin(), text.end());
     if (nulTerminated)
+    {
         e.value.push_back(0);
+    }
     e.count = e.value.size();
     return e;
 }
@@ -203,9 +221,11 @@ uint64_t RawTiff::addIfd(std::vector<Entry> entries)
 uint64_t RawTiff::addIfd(std::vector<Entry> entries, const IfdOptions &opts)
 {
     if (opts.sortEntries)
+    {
         std::stable_sort(entries.begin(), entries.end(),
                          [](const Entry &a, const Entry &b)
                          { return a.tag < b.tag; });
+    }
 
     const size_t slotSize = isBig() ? 8 : 4;
     const size_t entrySize = isBig() ? 20 : 12;
@@ -231,9 +251,13 @@ uint64_t RawTiff::addIfd(std::vector<Entry> entries, const IfdOptions &opts)
 
     uint64_t pos = ifdOffset;
     if (isBig())
+    {
         put64(pos, entries.size());
+    }
     else
+    {
         put16(pos, static_cast<uint16_t>(entries.size()));
+    }
     pos += countSize;
 
     for (size_t i = 0; i < entries.size(); i++)
@@ -242,15 +266,23 @@ uint64_t RawTiff::addIfd(std::vector<Entry> entries, const IfdOptions &opts)
         put16(pos, e.tag);
         put16(pos + 2, e.type);
         if (isBig())
+        {
             put64(pos + 4, e.count);
+        }
         else
+        {
             put32(pos + 4, static_cast<uint32_t>(e.count));
+        }
         const uint64_t slotPos = pos + (isBig() ? 12 : 8);
         if (e.value.size() <= slotSize)
+        {
             std::copy(e.value.begin(), e.value.end(),
                       bytes_.begin() + static_cast<size_t>(slotPos));
+        }
         else
+        {
             putOffset(slotPos, valueOffset[i]);
+        }
         pos += entrySize;
     }
 

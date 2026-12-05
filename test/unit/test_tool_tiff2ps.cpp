@@ -45,7 +45,9 @@ std::vector<std::string> canonicalPsLines(const std::string &text)
     {
         if (line.rfind("%%CreationDate:", 0) == 0 ||
             line.rfind("%%Title:", 0) == 0)
+        {
             continue;
+        }
         std::string folded;
         bool blank = false;
         for (char c : line)
@@ -59,7 +61,9 @@ std::vector<std::string> canonicalPsLines(const std::string &text)
                 continue;
             }
             if (blank && !folded.empty())
+            {
                 folded.push_back(' ');
+            }
             blank = false;
             folded.push_back(c);
         }
@@ -95,7 +99,9 @@ TEST_P(Tiff2PsGolden, StdoutMatchesTheReference)
     std::istringstream flags(param.flags);
     std::string flag;
     while (flags >> flag)
+    {
         args.push_back(flag);
+    }
     args.push_back(imagePath("miniswhite-1c-1b.tiff"));
 
     ToolResult result = runTool("tiff2ps", args);
@@ -109,9 +115,11 @@ TEST_P(Tiff2PsGolden, StdoutMatchesTheReference)
 
     const size_t common = std::min(expected.size(), actual.size());
     for (size_t i = 0; i < common; i++)
+    {
         ASSERT_EQ(actual[i], expected[i])
             << "first difference at canonical line " << i + 1 << " of "
             << param.ref;
+    }
     EXPECT_EQ(actual.size(), expected.size());
 }
 

@@ -73,11 +73,14 @@ int main(int argc, char *argv[])
 #endif
 
     while ((c = getopt(argc, argv, "c:r:h")) != -1)
+    {
         switch (c)
         {
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage();
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = atoi(optarg);
@@ -86,8 +89,11 @@ int main(int argc, char *argv[])
                 usage();
                 /*NOTREACHED*/
         }
+    }
     if (argc - optind != 2)
+    {
         usage();
+    }
     in = fopen(argv[optind], "rb");
     if (in == NULL)
     {
@@ -204,7 +210,9 @@ int main(int argc, char *argv[])
         {
 #define SCALE(x) (((x) * ((1 << 16) - 1)) / 255)
             for (i = h.ras_maplength / 3; i-- > 0;)
+            {
                 *map++ = SCALE(*buf++);
+            }
             if ((i = h.ras_maplength / 3) < mapsize)
             {
                 i = mapsize - i;
@@ -216,7 +224,9 @@ int main(int argc, char *argv[])
                      red + 2 * mapsize);
         photometric = PHOTOMETRIC_PALETTE;
         if (compression == (uint16_t)-1)
+        {
             compression = COMPRESSION_PACKBITS;
+        }
         TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
     }
     else
@@ -225,7 +235,9 @@ int main(int argc, char *argv[])
         photometric =
             h.ras_depth == 24 ? PHOTOMETRIC_RGB : PHOTOMETRIC_MINISBLACK;
         if (compression == (uint16_t)-1)
+        {
             compression = COMPRESSION_LZW;
+        }
         TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
     }
     switch (compression)
@@ -233,7 +245,9 @@ int main(int argc, char *argv[])
         case COMPRESSION_JPEG:
             if (photometric == PHOTOMETRIC_RGB &&
                 jpegcolormode == JPEGCOLORMODE_RGB)
+            {
                 photometric = PHOTOMETRIC_YCBCR;
+            }
             TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
             TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
             break;
@@ -241,16 +255,22 @@ int main(int argc, char *argv[])
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
             if (predictor != 0)
+            {
                 TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+            }
             break;
     }
     TIFFSetField(out, TIFFTAG_PHOTOMETRIC, photometric);
     linebytes = ((h.ras_depth * h.ras_width + 15) >> 3) & ~1;
     scanline = TIFFScanlineSize(out);
     if (scanline > linebytes)
+    {
         buf = (unsigned char *)_TIFFmalloc(scanline);
+    }
     else
+    {
         buf = (unsigned char *)_TIFFmalloc(linebytes);
+    }
     if (buf == NULL)
     {
         fprintf(stderr, "No space for scanline buffer.\n");
@@ -261,7 +281,9 @@ int main(int argc, char *argv[])
         return (-9);
     }
     if (scanline > linebytes)
+    {
         _TIFFmemset(buf + linebytes, 0, scanline - linebytes);
+    }
     TIFFSetField(out, TIFFTAG_ROWSPERSTRIP,
                  TIFFDefaultStripSize(out, rowsperstrip));
     for (row = 0; row < h.ras_height; row++)
@@ -289,7 +311,9 @@ int main(int argc, char *argv[])
             } while (--cc);
         }
         if (TIFFWriteScanline(out, buf, row, 0) < 0)
+        {
             break;
+        }
     }
     TIFFClose(out);
     fclose(in);
@@ -299,9 +323,13 @@ int main(int argc, char *argv[])
 static int processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (streq(opt, "packbits"))
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strneq(opt, "jpeg", 4))
     {
         char *cp = strchr(opt, ':');
@@ -310,11 +338,17 @@ static int processCompressOptions(char *opt)
         while (cp)
         {
             if (isdigit((unsigned char)cp[1]))
+            {
                 quality = atoi(cp + 1);
+            }
             else if (cp[1] == 'r')
+            {
                 jpegcolormode = JPEGCOLORMODE_RAW;
+            }
             else
+            {
                 usage();
+            }
 
             cp = strchr(cp + 1, ':');
         }
@@ -323,18 +357,24 @@ static int processCompressOptions(char *opt)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 
@@ -370,6 +410,8 @@ static void usage(void)
     setbuf(stderr, buf);
     fprintf(stderr, "%s\n\n", TIFFGetVersion());
     for (i = 0; stuff[i] != NULL; i++)
+    {
         fprintf(stderr, "%s\n", stuff[i]);
+    }
     exit(-1);
 }

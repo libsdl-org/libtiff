@@ -85,7 +85,9 @@ inline std::string slurpAndRemove(const std::string &path, bool raw = false)
     {
         std::string::size_type at = 0;
         while ((at = captured.find("\r\n", at)) != std::string::npos)
+        {
             captured.erase(at, 1);
+        }
     }
     return captured;
 }
@@ -112,7 +114,9 @@ inline std::string captureName(const char *channel)
 inline std::string quoteArgument(const std::string &arg)
 {
     if (!arg.empty() && arg.find_first_of(" \t\"") == std::string::npos)
+    {
         return arg;
+    }
     std::string quoted = "\"";
     size_t backslashes = 0;
     for (char c : arg)
@@ -167,7 +171,9 @@ inline ToolResult runTool(const std::string &exe,
                              FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hOut == INVALID_HANDLE_VALUE || hErr == INVALID_HANDLE_VALUE ||
         hIn == INVALID_HANDLE_VALUE)
+    {
         return result;
+    }
 
     STARTUPINFOA si;
     ZeroMemory(&si, sizeof(si));
@@ -192,7 +198,9 @@ inline ToolResult runTool(const std::string &exe,
         WaitForSingleObject(pi.hProcess, INFINITE);
         DWORD code = 0;
         if (GetExitCodeProcess(pi.hProcess, &code))
+        {
             result.exitCode = static_cast<int>(code);
+        }
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }
@@ -215,9 +223,13 @@ inline ToolResult runTool(const std::string &exe,
     if (outFd < 0 || errFd < 0)
     {
         if (outFd >= 0)
+        {
             close(outFd);
+        }
         if (errFd >= 0)
+        {
             close(errFd);
+        }
         return result;
     }
 
@@ -226,13 +238,17 @@ inline ToolResult runTool(const std::string &exe,
     {
         const int nullFd = open("/dev/null", O_RDONLY);
         if (nullFd >= 0)
+        {
             dup2(nullFd, 0);
+        }
         dup2(outFd, 1);
         dup2(errFd, 2);
         std::vector<char *> argv;
         argv.push_back(const_cast<char *>(exe.c_str()));
         for (const std::string &arg : args)
+        {
             argv.push_back(const_cast<char *>(arg.c_str()));
+        }
         argv.push_back(nullptr);
         execv(exe.c_str(), argv.data());
         _exit(127); /* exec failed */
@@ -245,9 +261,13 @@ inline ToolResult runTool(const std::string &exe,
         if (waitpid(pid, &status, 0) == pid)
         {
             if (WIFEXITED(status))
+            {
                 result.exitCode = WEXITSTATUS(status);
+            }
             else if (WIFSIGNALED(status))
+            {
                 result.signalled = true;
+            }
         }
     }
     result.output = internal::slurpAndRemove(outPath, rawStdout);

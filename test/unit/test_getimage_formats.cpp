@@ -86,7 +86,9 @@ struct Rgba
     const unsigned b = TIFFGetB(v);
     const unsigned a = TIFFGetA(v);
     if (r == e.r && g == e.g && b == e.b && a == e.a)
+    {
         return ::testing::AssertionSuccess();
+    }
     return ::testing::AssertionFailure()
            << "got (" << r << ", " << g << ", " << b << ", " << a
            << "), expected (" << unsigned{e.r} << ", " << unsigned{e.g} << ", "
@@ -192,6 +194,7 @@ void writeSeparateStrips(MemoryTiff &mt, const Spec &s,
     const uint32_t stripsPerPlane = divRoundUp(s.length, rps);
     ASSERT_EQ(planes.size(), planeBytes * s.spp);
     for (uint16_t sample = 0; sample < s.spp; sample++)
+    {
         for (uint32_t strip = 0; strip < stripsPerPlane; strip++)
         {
             const uint32_t row0 = strip * rps;
@@ -209,6 +212,7 @@ void writeSeparateStrips(MemoryTiff &mt, const Spec &s,
                       size)
                 << "sample " << sample << " strip " << strip;
         }
+    }
     tif.reset();
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
@@ -261,9 +265,13 @@ YCbCrPlan standardPlan(uint16_t hor, uint16_t ver)
         const uint32_t bc = col / hor;
         const uint32_t br = row / ver;
         if (bc == 2)
+        {
             return (br % 2) ? kGreen601 : kRed601;
+        }
         if (bc == 3)
+        {
             return kBlue601;
+        }
         return neutralPixel(neutralY(row, col));
     };
 }
@@ -279,12 +287,14 @@ void appendBlock(std::vector<uint8_t> &out, const YCbCrPlan &plan, uint32_t w,
                  uint32_t colBase)
 {
     for (uint16_t j = 0; j < ver; j++)
+    {
         for (uint16_t i = 0; i < hor; i++)
         {
             const uint32_t r = rowBase + j;
             const uint32_t c = colBase + i;
             out.push_back(r < h && c < w ? plan(r, c).y : uint8_t{0});
         }
+    }
     if (rowBase < h && colBase < w)
     {
         const YCbCrPixel p = plan(rowBase, colBase);
@@ -307,8 +317,12 @@ std::vector<uint8_t> ycbcrStripBytes(const YCbCrPlan &plan, uint32_t w,
     std::vector<uint8_t> out;
     const uint32_t blocksAcross = divRoundUp(w, hor);
     for (uint32_t br = row0 / ver; br < divRoundUp(row0 + rows, ver); br++)
+    {
         for (uint32_t bc = 0; bc < blocksAcross; bc++)
+        {
             appendBlock(out, plan, w, h, hor, ver, br * ver, bc * hor);
+        }
+    }
     return out;
 }
 
@@ -319,8 +333,12 @@ std::vector<uint8_t> ycbcrTileBytes(const YCbCrPlan &plan, uint32_t w,
 {
     std::vector<uint8_t> out;
     for (uint32_t br = 0; br < th / ver; br++)
+    {
         for (uint32_t bc = 0; bc < tw / hor; bc++)
+        {
             appendBlock(out, plan, w, h, hor, ver, br * ver, bc * hor);
+        }
+    }
     return out;
 }
 
@@ -330,8 +348,12 @@ RawTiff::Entry rationalsLE(uint16_t tag,
 {
     std::vector<uint8_t> bytes;
     for (uint32_t v : numDenPairs)
+    {
         for (int i = 0; i < 4; i++)
+        {
             bytes.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        }
+    }
     return RawTiff::entryRaw(tag, TIFF_RATIONAL, numDenPairs.size() / 2,
                              std::move(bytes));
 }
@@ -375,16 +397,20 @@ void buildYCbCrStripFile(MemoryTiff &mt, const YCbCrPlan &plan, uint32_t w,
         RawTiff::Entry so{TIFFTAG_STRIPOFFSETS, TIFF_LONG, nstrips, {}};
         RawTiff::Entry sc{TIFFTAG_STRIPBYTECOUNTS, TIFF_LONG, nstrips, {}};
         for (uint32_t s = 0; s < nstrips; s++)
+        {
             for (int i = 0; i < 4; i++)
             {
                 so.value.push_back(static_cast<uint8_t>(offsets[s] >> (8 * i)));
                 sc.value.push_back(static_cast<uint8_t>(counts[s] >> (8 * i)));
             }
+        }
         entries.push_back(std::move(so));
         entries.push_back(std::move(sc));
     }
     for (auto &e : extraEntries)
+    {
         entries.push_back(std::move(e));
+    }
     raw.addIfd(std::move(entries));
     mt.data() = raw.bytes();
 }
@@ -401,10 +427,14 @@ void expectWholeImageMatchesPlan(MemoryTiff &mt, const YCbCrPlan &plan,
     std::vector<uint32_t> raster(size_t{w} * h, kPoison);
     ASSERT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1), 1);
     for (uint32_t row = 0; row < h; row++)
+    {
         for (uint32_t col = 0; col < w; col++)
+        {
             EXPECT_TRUE(
                 isPixel(rasterAt(raster, w, h, row, col), plan(row, col).rgb))
                 << "image row " << row << " col " << col;
+        }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -441,7 +471,9 @@ TEST_P(YCbCrSubsampled, ReadRGBAImagePinsConversionAndLayout)
     const Subsampling &p = GetParam();
     uint32_t blocks = 5; /* four complete blocks plus one partial block */
     while ((blocks * (uint32_t{p.hor} * p.ver + 2u)) % p.ver != 0)
+    {
         blocks++;
+    }
     const uint32_t w = (blocks - 1u) * p.hor + 1u;
     const uint32_t h = 2u * p.ver;
     const YCbCrPlan plan = standardPlan(p.hor, p.ver);
@@ -485,10 +517,14 @@ TEST(YCbCrFormats, OddSizedStripReadsCompletely)
     std::vector<uint32_t> raster(size_t{w} * h, kPoison);
     ASSERT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1), 1);
     for (uint32_t row = 0; row < h; row++)
+    {
         for (uint32_t col = 0; col < w; col++)
+        {
             EXPECT_TRUE(
                 isPixel(rasterAt(raster, w, h, row, col), plan(row, col).rgb))
                 << "image row " << row << " col " << col;
+        }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 
@@ -646,6 +682,7 @@ TEST(YCbCrFormats, SeparatePlanarNoSubsampling)
         RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
         std::vector<uint8_t> planes[3];
         for (uint32_t r = 0; r < h; r++)
+        {
             for (uint32_t c = 0; c < w; c++)
             {
                 const YCbCrPixel p = plan(r, c);
@@ -653,10 +690,13 @@ TEST(YCbCrFormats, SeparatePlanarNoSubsampling)
                 planes[1].push_back(p.cb);
                 planes[2].push_back(p.cr);
             }
+        }
         uint32_t offsets[3];
         for (int s = 0; s < 3; s++)
+        {
             offsets[s] = static_cast<uint32_t>(
                 raw.addData(planes[s].data(), planes[s].size()));
+        }
         raw.addIfd({
             raw.entryLong(TIFFTAG_IMAGEWIDTH, {w}),
             raw.entryLong(TIFFTAG_IMAGELENGTH, {h}),
@@ -723,10 +763,14 @@ std::vector<uint8_t> labBytes()
 void expectLabRaster(const std::vector<uint32_t> &raster)
 {
     for (uint32_t row = 0; row < 2; row++)
+    {
         for (uint32_t col = 0; col < 2; col++)
+        {
             EXPECT_TRUE(isPixel(rasterAt(raster, 2, 2, row, col),
                                 kLabPixels[row * 2 + col].rgb))
                 << "row " << row << " col " << col;
+        }
+    }
 }
 
 TEST(CIELabFormats, Lab8PinsKnownColours)
@@ -775,8 +819,10 @@ TEST(CIELabFormats, Lab8TiledMatchesStripped)
         std::vector<uint8_t> tile(size_t{tw} * th * 3, 0);
         const std::vector<uint8_t> px = labBytes();
         for (uint32_t row = 0; row < 2; row++)
+        {
             std::memcpy(&tile[(size_t{row} * tw) * 3], &px[size_t{row} * 2 * 3],
                         2 * 3);
+        }
         const tmsize_t size = static_cast<tmsize_t>(tile.size());
         ASSERT_EQ(TIFFWriteEncodedTile(tif.get(), 0, tile.data(), size), size);
         tif.reset();
@@ -833,7 +879,9 @@ const double kLuminances[8] = {0.0, 1e-6, 0.0625, 0.25, 0.5, 0.95, 1.0, 4.0};
 TEST(SGILogFormats, LogLGreysAreNeutralAndMonotone)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG))
+    {
         GTEST_SKIP() << "SGILog codec not configured";
+    }
     constexpr uint32_t w = 4, h = 2;
     MemoryTiff mt;
     {
@@ -861,8 +909,10 @@ TEST(SGILogFormats, LogLGreysAreNeutralAndMonotone)
         {
             int16_t line[w];
             for (uint32_t col = 0; col < w; col++)
+            {
                 line[col] = static_cast<int16_t>(
                     logL16FromY(kLuminances[row * w + col]));
+            }
             ASSERT_EQ(TIFFWriteScanline(tif.get(), line, row, 0), 1);
         }
         tif.reset();
@@ -905,7 +955,9 @@ TEST(SGILogFormats, LogLGreysAreNeutralAndMonotone)
 TEST(SGILogFormats, LogLuvGreysAreNearNeutralAndMonotone)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG))
+    {
         GTEST_SKIP() << "SGILog codec not configured";
+    }
     constexpr uint32_t w = 4, h = 2;
     /* The 16-bit Luv data format stores u' and v' as 15-bit fixed point
      * (tif_luv.c Luv32fromLuv48): floor(u' * 2^15) for the neutral
@@ -993,7 +1045,9 @@ TEST(SGILogFormats, LogLuvGreysAreNearNeutralAndMonotone)
 TEST(SGILogFormats, FloatXyzWrittenLogLuvReadsAsNeutralGreys)
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_SGILOG))
+    {
         GTEST_SKIP() << "SGILog codec not configured";
+    }
     constexpr uint32_t w = 4, h = 2;
     MemoryTiff mt;
     {
@@ -1102,10 +1156,14 @@ std::vector<uint8_t> cmykBytes()
 void expectCmykRaster(const std::vector<uint32_t> &raster)
 {
     for (uint32_t row = 0; row < 2; row++)
+    {
         for (uint32_t col = 0; col < 2; col++)
+        {
             EXPECT_TRUE(isPixel(rasterAt(raster, 2, 2, row, col),
                                 kCmykPixels[row * 2 + col].rgb))
                 << "row " << row << " col " << col;
+        }
+    }
 }
 
 /* A CMYK image without an InkSet tag (the default is INKSET_CMYK). */
@@ -1179,11 +1237,15 @@ TEST(SeparatedFormats, CmykSeparatePlanarMatchesContig)
     {
         std::vector<uint8_t> planes;
         for (int s = 0; s < 4; s++)
+        {
             for (const CmykPixel &p : kCmykPixels)
+            {
                 planes.push_back(s == 0   ? p.c
                                  : s == 1 ? p.m
                                  : s == 2 ? p.y
                                           : p.k);
+            }
+        }
         ASSERT_NO_FATAL_FAILURE(writeSeparateStrips(
             separate, {2, 2, 4, 8, PHOTOMETRIC_SEPARATED, 0}, planes));
     }
@@ -1213,7 +1275,9 @@ TEST(GreyscaleFormats, MinIsWhite8BitInverts)
     constexpr uint32_t w = 4, h = 2;
     std::vector<uint8_t> bytes;
     for (uint32_t i = 0; i < w * h; i++)
+    {
         bytes.push_back(static_cast<uint8_t>(i * 36 + 1));
+    }
     MemoryTiff mt;
     ASSERT_NO_FATAL_FAILURE(
         writeContigStrips(mt, {w, h, 1, 8, PHOTOMETRIC_MINISWHITE, 0}, bytes));
@@ -1223,6 +1287,7 @@ TEST(GreyscaleFormats, MinIsWhite8BitInverts)
     std::vector<uint32_t> raster(size_t{w} * h, kPoison);
     ASSERT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1), 1);
     for (uint32_t row = 0; row < h; row++)
+    {
         for (uint32_t col = 0; col < w; col++)
         {
             const uint8_t g = static_cast<uint8_t>(255 - bytes[row * w + col]);
@@ -1230,6 +1295,7 @@ TEST(GreyscaleFormats, MinIsWhite8BitInverts)
                 isPixel(rasterAt(raster, w, h, row, col), {g, g, g, 255}))
                 << "row " << row << " col " << col;
         }
+    }
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
@@ -1241,6 +1307,7 @@ std::vector<uint8_t> packBits(const std::vector<uint8_t> &samples, uint32_t w,
     const size_t rowBytes = (size_t{w} * bps + 7) / 8;
     std::vector<uint8_t> out(rowBytes * h, 0);
     for (uint32_t row = 0; row < h; row++)
+    {
         for (uint32_t col = 0; col < w; col++)
         {
             const size_t bit = size_t{col} * bps;
@@ -1248,6 +1315,7 @@ std::vector<uint8_t> packBits(const std::vector<uint8_t> &samples, uint32_t w,
             out[row * rowBytes + bit / 8] |=
                 static_cast<uint8_t>(v << (8 - bps - bit % 8));
         }
+    }
     return out;
 }
 
@@ -1262,13 +1330,16 @@ TEST(GreyscaleFormats, SubByteDepthsPinExactExpansion)
 {
     constexpr uint32_t w = 5, h = 4;
     for (uint16_t bps : {uint16_t{1}, uint16_t{2}, uint16_t{4}})
+    {
         for (uint16_t photometric : {uint16_t{PHOTOMETRIC_MINISBLACK},
                                      uint16_t{PHOTOMETRIC_MINISWHITE}})
         {
             const unsigned range = (1u << bps) - 1u;
             std::vector<uint8_t> samples;
             for (uint32_t i = 0; i < w * h; i++)
+            {
                 samples.push_back(static_cast<uint8_t>(i % (range + 1)));
+            }
             MemoryTiff mt;
             ASSERT_NO_FATAL_FAILURE(
                 writeContigStrips(mt, {w, h, 1, bps, photometric, 0},
@@ -1280,20 +1351,25 @@ TEST(GreyscaleFormats, SubByteDepthsPinExactExpansion)
             ASSERT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1), 1)
                 << "bps " << bps << " photometric " << photometric;
             for (uint32_t row = 0; row < h; row++)
+            {
                 for (uint32_t col = 0; col < w; col++)
                 {
                     unsigned v = samples[row * w + col];
                     if (photometric == PHOTOMETRIC_MINISWHITE)
+                    {
                         v = range - v;
+                    }
                     const uint8_t g = static_cast<uint8_t>(v * 255u / range);
                     EXPECT_TRUE(isPixel(rasterAt(raster, w, h, row, col),
                                         {g, g, g, 255}))
                         << "bps " << bps << " photometric " << photometric
                         << " row " << row << " col " << col;
                 }
+            }
             EXPECT_TRUE(cap.errors().empty());
             EXPECT_TRUE(cap.warnings().empty());
         }
+    }
 }
 
 /* ===================================================================
@@ -1314,8 +1390,12 @@ TEST(SeparatePlanar, RgbMatchesContig)
     }
     std::vector<uint8_t> planes;
     for (int s = 0; s < 3; s++)
+    {
         for (uint32_t i = 0; i < w * h; i++)
+        {
             planes.push_back(contigBytes[i * 3 + s]);
+        }
+    }
 
     MemoryTiff contig;
     ASSERT_NO_FATAL_FAILURE(writeContigStrips(
@@ -1462,9 +1542,11 @@ TEST(ExtraSamples, UnspecifiedIsAlphaOnlyForMoreThanThreeSamples)
         std::vector<uint32_t> raster(4, kPoison);
         ASSERT_EQ(TIFFReadRGBAImage(tif.get(), 2, 2, raster.data(), 1), 1);
         for (uint32_t i = 0; i < 4; i++)
+        {
             EXPECT_TRUE(isPixel(rasterAt(raster, 2, 2, i / 2, i % 2),
                                 {greys[i], greys[i], greys[i], 255}))
                 << "pixel " << i;
+        }
         EXPECT_TRUE(cap.errors().empty());
         EXPECT_TRUE(cap.warnings().empty());
     }
@@ -1484,8 +1566,12 @@ TEST(ExtraSamples, AssocAlphaSeparatePlanarMatchesContig)
     {
         std::vector<uint8_t> planes;
         for (int s = 0; s < 4; s++)
+        {
             for (uint32_t i = 0; i < 4; i++)
+            {
                 planes.push_back(kRgbaBytes[i * 4 + s]);
+            }
+        }
         Spec s = {2, 2, 4, 8, PHOTOMETRIC_RGB, 0};
         s.extra = {EXTRASAMPLE_ASSOCALPHA};
         ASSERT_NO_FATAL_FAILURE(writeSeparateStrips(separate, s, planes));
@@ -1552,13 +1638,19 @@ void ycoWriteImage(MemoryTiff &mem, bool tiled, uint16_t hsub, uint16_t vsub)
     }
     std::vector<unsigned char> buf(size);
     for (size_t i = 0; i < size; i++)
+    {
         buf[i] = (unsigned char)(i * 7 + 3);
+    }
     if (tiled)
+    {
         ASSERT_EQ(TIFFWriteEncodedTile(tif, 0, buf.data(), (tmsize_t)size),
                   (tmsize_t)size);
+    }
     else
+    {
         ASSERT_EQ(TIFFWriteEncodedStrip(tif, 0, buf.data(), (tmsize_t)size),
                   (tmsize_t)size);
+    }
     TIFFClose(tif);
 }
 
@@ -1592,10 +1684,14 @@ void ycoCheckImage(MemoryTiff &mem, uint16_t hsub)
     ASSERT_EQ(TIFFRGBAImageGet(&img, raster.data(), kYcoWidth, kYcoHeight), 1)
         << "aligned col_offset was rejected";
     for (uint32_t y = 0; y < kYcoHeight; y++)
+    {
         for (uint32_t x = 0; x < kYcoWidth - hsub; x++)
+        {
             ASSERT_EQ(raster[y * kYcoWidth + x], ref[y * kYcoWidth + x + hsub])
                 << "pixel (" << x << ", " << y << ") differs with col_offset "
                 << hsub;
+        }
+    }
     TIFFRGBAImageEnd(&img);
     TIFFClose(tif);
 }
@@ -1605,6 +1701,7 @@ void ycoCheckImage(MemoryTiff &mem, uint16_t hsub)
 TEST(YCbCrFormats, UnalignedColOffsetIsRejectedAlignedWorks)
 {
     for (const auto &sub : {std::pair<uint16_t, uint16_t>{2, 2}, {2, 1}})
+    {
         for (const bool tiled : {true, false})
         {
             MemoryTiff mem;
@@ -1614,6 +1711,7 @@ TEST(YCbCrFormats, UnalignedColOffsetIsRejectedAlignedWorks)
                 << (tiled ? "tiled " : "stripped ") << sub.first << "x"
                 << sub.second;
         }
+    }
 }
 
 /* ===================================================================== */
@@ -1690,9 +1788,11 @@ void srsCheck(uint16_t compression)
                                         whole.data(), ORIENTATION_TOPLEFT, 1),
               1);
     for (size_t i = 0; i < whole.size(); ++i)
+    {
         ASSERT_EQ(whole[i], kSrsExpectedPixel)
             << "compression " << compression
             << ": whole-image decode is non-uniform at pixel " << i;
+    }
 
     for (uint32_t row = 0; row < kSrsHeight; row += rowsPerStrip)
     {
@@ -1703,9 +1803,11 @@ void srsCheck(uint16_t compression)
             << "strip at row " << row;
         /* TIFFReadRGBAStrip() is bottom-up within the strip. */
         for (uint32_t y = 0; y < rows; ++y)
+        {
             memcpy(byStrip.data() + (size_t)(row + rows - 1U - y) * kSrsWidth,
                    stripRaster.data() + (size_t)y * kSrsWidth,
                    (size_t)kSrsWidth * sizeof(uint32_t));
+        }
     }
     for (size_t i = 0; i < whole.size(); ++i)
     {
@@ -1725,7 +1827,9 @@ TEST(YCbCrFormats, FractionalSamplingRowStripReadsAreUniform)
 {
     srsCheck(COMPRESSION_NONE);
     if (TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
         srsCheck(COMPRESSION_LZW);
+    }
 }
 
 /* ===================================================================== */
@@ -1750,16 +1854,20 @@ void cropWriteBlocks(std::vector<unsigned char> &buf, uint32_t blocksPerRow,
     const uint32_t bsz = (uint32_t)ssH * ssV + 2;
     unsigned char *p = buf.data();
     for (uint32_t by = 0; by < blockRows; by++)
+    {
         for (uint32_t bx = 0; bx < blocksPerRow; bx++)
         {
             const uint8_t yVal =
                 (uint8_t)((seed * 37 + (by * blocksPerRow + bx) * 7) & 0xFF);
             for (uint32_t i = 0; i < (uint32_t)ssH * ssV; i++)
+            {
                 p[i] = yVal;
+            }
             p[ssH * ssV] = 128;     /* Cb */
             p[ssH * ssV + 1] = 128; /* Cr */
             p += bsz;
         }
+    }
 }
 
 void cropCreateImage(MemoryTiff &mem, bool tiled, uint16_t ssH, uint16_t ssV)
@@ -1786,6 +1894,7 @@ void cropCreateImage(MemoryTiff &mem, bool tiled, uint16_t ssH, uint16_t ssV)
         const uint32_t ntX = (kCropDim + kCropTile - 1) / kCropTile;
         const uint32_t ntY = (kCropDim + kCropTile - 1) / kCropTile;
         for (uint32_t ty = 0; ty < ntY; ty++)
+        {
             for (uint32_t tx = 0; tx < ntX; tx++)
             {
                 memset(buf.data(), 0, buf.size());
@@ -1796,6 +1905,7 @@ void cropCreateImage(MemoryTiff &mem, bool tiled, uint16_t ssH, uint16_t ssV)
                     0)
                     << "tile " << ty * ntX + tx;
             }
+        }
     }
     else
     {
@@ -1843,6 +1953,7 @@ void cropCompare(const std::vector<uint32_t> &crop,
                  uint32_t ox)
 {
     for (uint32_t r = 0; r < ch; r++)
+    {
         for (uint32_t c = 0; c < cw; c++)
         {
             const uint32_t cropPx = crop[r * cw + c];
@@ -1856,6 +1967,7 @@ void cropCompare(const std::vector<uint32_t> &crop,
                 << "pixel (" << c << ", " << r << ") mismatch: crop 0x"
                 << std::hex << cropPx << " full 0x" << fullPx;
         }
+    }
 }
 
 void cropCheckSubsampling(bool tiled, uint16_t ssH, uint16_t ssV)
@@ -1867,6 +1979,7 @@ void cropCheckSubsampling(bool tiled, uint16_t ssH, uint16_t ssV)
     const uint32_t offX[2] = {0, tiled ? kCropTile : (uint32_t)ssH * 2};
     const uint32_t offY[2] = {0, tiled ? kCropTile : (uint32_t)ssV * 2};
     for (int iy = 0; iy < 2; iy++)
+    {
         for (int ix = 0; ix < 2; ix++)
         {
             const uint32_t ox = offX[ix];
@@ -1878,6 +1991,7 @@ void cropCheckSubsampling(bool tiled, uint16_t ssH, uint16_t ssV)
             ASSERT_NO_FATAL_FAILURE(cropCompare(crop, full, cw, ch, ox))
                 << "crop (" << ox << ", " << oy << ") " << cw << "x" << ch;
         }
+    }
 }
 
 } // namespace
@@ -1891,9 +2005,11 @@ TEST(YCbCrFormats, BlockAlignedStripCropsMatchTheFullImage)
                             {4, 1},
                             {4, 2},
                             {4, 4}})
+    {
         ASSERT_NO_FATAL_FAILURE(
             cropCheckSubsampling(false, sub.first, sub.second))
             << sub.first << "x" << sub.second;
+    }
 }
 
 TEST(YCbCrFormats, BlockAlignedTileCropsMatchTheFullImage)
@@ -1905,7 +2021,9 @@ TEST(YCbCrFormats, BlockAlignedTileCropsMatchTheFullImage)
                             {4, 1},
                             {4, 2},
                             {4, 4}})
+    {
         ASSERT_NO_FATAL_FAILURE(
             cropCheckSubsampling(true, sub.first, sub.second))
             << sub.first << "x" << sub.second;
+    }
 }

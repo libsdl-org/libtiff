@@ -93,7 +93,9 @@ void mergingExtender(TIFF *tif)
 {
     ++g_mergingCalls;
     if (g_mergingParent)
+    {
         (*g_mergingParent)(tif);
+    }
     g_mergingResult = TIFFMergeFieldInfo(tif, kExtFields, 1);
 }
 
@@ -104,7 +106,9 @@ void countingExtender(TIFF *tif)
 {
     ++g_countingCalls;
     if (g_countingParent)
+    {
         (*g_countingParent)(tif);
+    }
 }
 
 /*
@@ -119,14 +123,18 @@ class ExtenderGuard
         : prev_(TIFFSetTagExtender(ext)), slot_(parentSlot)
     {
         if (slot_)
+        {
             *slot_ = prev_;
+        }
     }
 
     ~ExtenderGuard()
     {
         TIFFSetTagExtender(prev_);
         if (slot_)
+        {
             *slot_ = nullptr;
+        }
     }
 
     ExtenderGuard(const ExtenderGuard &) = delete;
@@ -696,7 +704,9 @@ int wrappedVSet(TIFF *tif, uint32_t tag, va_list ap)
 {
     g_vsetTags.push_back(tag);
     if (tag == g_rejectTag)
+    {
         return 0;
+    }
     return (*g_origVSet)(tif, tag, ap);
 }
 
@@ -1066,7 +1076,9 @@ void signedTagsExtender(TIFF *tif)
 {
     TIFFMergeFieldInfo(tif, g_signedFields, static_cast<int>(g_nSignedFields));
     if (g_signedParent)
+    {
         (*g_signedParent)(tif);
+    }
 }
 
 /*-- Test arrays for writing and reading of IFD8 and LONG8 arrays. --*/
@@ -1236,7 +1248,9 @@ class SignedTags : public ::testing::Test
         ASSERT_NE(p, nullptr);
         ASSERT_EQ(count, expectedCount);
         for (uint32_t k = 0; k < count; k++)
+        {
             EXPECT_EQ(p[k], expected[k]) << "index " << k;
+        }
     }
 
     /* The exact read sequence of readTestTiff().  With exchange set, the
@@ -1286,35 +1300,47 @@ class SignedTags : public ::testing::Test
         const int8_t *s8p = nullptr;
         ASSERT_EQ(TIFFGetField(t, C0_SINT8, &s8p), 1);
         for (uint32_t i = 0; i < countOf(kS8); i++)
+        {
             EXPECT_EQ(s8p[i], kS8[i]) << "C0_SINT8 index " << i;
+        }
 
         const int16_t *s16p = nullptr;
         ASSERT_EQ(TIFFGetField(t, C0_SINT16, &s16p), 1);
         for (uint32_t i = 0; i < countOf(kS16); i++)
+        {
             EXPECT_EQ(s16p[i], kS16[i]) << "C0_SINT16 index " << i;
+        }
 
         const int32_t *s32p = nullptr;
         ASSERT_EQ(TIFFGetField(t, C0_SINT32, &s32p), 1);
         for (uint32_t i = 0; i < countOf(kS32); i++)
+        {
             EXPECT_EQ(s32p[i], kS32[i]) << "C0_SINT32 index " << i;
+        }
 
         s8p = nullptr;
         ASSERT_EQ(TIFFGetField(t, C16_SINT8, &count, &s8p), 1);
         ASSERT_NE(s8p, nullptr);
         for (uint16_t i = 0; i < count; i++)
+        {
             EXPECT_EQ(s8p[i], kS8[i]) << "C16_SINT8 index " << i;
+        }
 
         s16p = nullptr;
         ASSERT_EQ(TIFFGetField(t, C16_SINT16, &count, &s16p), 1);
         ASSERT_NE(s16p, nullptr);
         for (uint16_t i = 0; i < count; i++)
+        {
             EXPECT_EQ(s16p[i], kS16[i]) << "C16_SINT16 index " << i;
+        }
 
         s32p = nullptr;
         ASSERT_EQ(TIFFGetField(t, C16_SINT32, &count, &s32p), 1);
         ASSERT_NE(s32p, nullptr);
         for (uint16_t i = 0; i < count; i++)
+        {
             EXPECT_EQ(s32p[i], kS32[i]) << "C16_SINT32 index " << i;
+        }
 
         if (isBigTiff)
         {
@@ -1324,19 +1350,25 @@ class SignedTags : public ::testing::Test
             const int64_t *s64p = nullptr;
             ASSERT_EQ(TIFFGetField(t, C0_SINT64, &s64p), 1);
             for (uint32_t i = 0; i < countOf(kS64); i++)
+            {
                 EXPECT_EQ(s64p[i], kS64[i]) << "C0_SINT64 index " << i;
+            }
 
             s64p = nullptr;
             ASSERT_EQ(TIFFGetField(t, C16_SINT64, &count, &s64p), 1);
             ASSERT_NE(s64p, nullptr);
             for (uint16_t i = 0; i < count; i++)
+            {
                 EXPECT_EQ(s64p[i], kS64[i]) << "C16_SINT64 index " << i;
+            }
 
             s64p = nullptr;
             ASSERT_EQ(TIFFGetField(t, C32_SINT64, &count32, &s64p), 1);
             ASSERT_NE(s64p, nullptr);
             for (uint32_t i = 0; i < count32; i++)
+            {
                 EXPECT_EQ(s64p[i], kS64[i]) << "C32_SINT64 index " << i;
+            }
         }
 
         /* IFD8 and LONG8 values. */

@@ -18,7 +18,9 @@ void main()
 
     tif = XTIFFOpen("newtif.tif", "w");
     if (!tif)
+    {
         goto failure;
+    }
 
     SetUpTIFFDirectory(tif);
     WriteImage(tif);
@@ -29,7 +31,9 @@ void main()
 failure:
     printf("failure in maketif\n");
     if (tif)
+    {
         XTIFFClose(tif);
+    }
     exit(-1);
 }
 
@@ -60,6 +64,10 @@ void WriteImage(TIFF *tif)
 
     memset(buffer, 0, sizeof(buffer));
     for (i = 0; i < HEIGHT; i++)
+    {
         if (!TIFFWriteScanline(tif, buffer, i, 0))
+        {
             TIFFErrorExtR(tif, "WriteImage", "failure in WriteScanline\n");
+        }
+    }
 }

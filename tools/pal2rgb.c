@@ -52,8 +52,12 @@ static void cpTags(TIFF *in, TIFF *out);
 static int checkcmap(int n, uint16_t *r, uint16_t *g, uint16_t *b)
 {
     while (n-- > 0)
+    {
         if (*r++ >= 256 || *g++ >= 256 || *b++ >= 256)
+        {
             return (16);
+        }
+    }
     fprintf(stderr, "Warning, assuming 8-bit colormap.\n");
     return (8);
 }
@@ -83,6 +87,7 @@ int main(int argc, char *argv[])
 #endif
 
     while ((c = getopt(argc, argv, "C:c:p:r:h")) != -1)
+    {
         switch (c)
         {
             case 'C': /* force colormap interpretation */
@@ -90,15 +95,23 @@ int main(int argc, char *argv[])
                 break;
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'p': /* planar configuration */
                 if (streq(optarg, "separate"))
+                {
                     config = PLANARCONFIG_SEPARATE;
+                }
                 else if (streq(optarg, "contig"))
+                {
                     config = PLANARCONFIG_CONTIG;
+                }
                 else
+                {
                     usage(EXIT_FAILURE);
+                }
                 break;
             case 'r': /* rows/strip */
                 rowsperstrip = (uint32_t)atoi(optarg);
@@ -113,11 +126,16 @@ int main(int argc, char *argv[])
             default:
                 break;
         }
+    }
     if (argc - optind != 2)
+    {
         usage(EXIT_FAILURE);
+    }
     in = TIFFOpen(argv[optind], "r");
     if (in == NULL)
+    {
         return (EXIT_FAILURE);
+    }
     if (!TIFFGetField(in, TIFFTAG_PHOTOMETRIC, &shortv) ||
         shortv != PHOTOMETRIC_PALETTE)
     {
@@ -151,16 +169,24 @@ int main(int argc, char *argv[])
     TIFFGetField(in, TIFFTAG_IMAGEWIDTH, &imagewidth);
     TIFFGetField(in, TIFFTAG_IMAGELENGTH, &imagelength);
     if (compression != (uint16_t)-1)
+    {
         TIFFSetField(out, TIFFTAG_COMPRESSION, compression);
+    }
     else
+    {
         TIFFGetField(in, TIFFTAG_COMPRESSION, &compression);
+    }
     switch (compression)
     {
         case COMPRESSION_JPEG:
             if (jpegcolormode == JPEGCOLORMODE_RGB)
+            {
                 photometric = PHOTOMETRIC_YCBCR;
+            }
             else
+            {
                 photometric = PHOTOMETRIC_RGB;
+            }
             TIFFSetField(out, TIFFTAG_JPEGQUALITY, quality);
             TIFFSetField(out, TIFFTAG_JPEGCOLORMODE, jpegcolormode);
             break;
@@ -168,7 +194,9 @@ int main(int argc, char *argv[])
         case COMPRESSION_ADOBE_DEFLATE:
         case COMPRESSION_DEFLATE:
             if (predictor != 0)
+            {
                 TIFFSetField(out, TIFFTAG_PREDICTOR, predictor);
+            }
             break;
         default:
             break;
@@ -180,7 +208,9 @@ int main(int argc, char *argv[])
                  rowsperstrip = TIFFDefaultStripSize(out, rowsperstrip));
     (void)TIFFGetField(in, TIFFTAG_PLANARCONFIG, &shortv);
     if (cmap == -1)
+    {
         cmap = checkcmap(1 << bitspersample, rmap, gmap, bmap);
+    }
     if (cmap == 16)
     {
         /*
@@ -232,7 +262,9 @@ int main(int argc, char *argv[])
                 for (row = 0; row < imagelength; row++)
                 {
                     if (!TIFFReadScanline(in, ibuf, row, 0))
+                    {
                         goto done;
+                    }
                     pp = obuf;
                     for (x = 0; x < imagewidth; x++)
                     {
@@ -241,26 +273,42 @@ int main(int argc, char *argv[])
                         *pp++ = (unsigned char)bmap[ibuf[x]];
                     }
                     if (!TIFFWriteScanline(out, obuf, row, 0))
+                    {
                         goto done;
+                    }
                 }
                 break;
             case PLANARCONFIG_SEPARATE:
                 for (row = 0; row < imagelength; row++)
                 {
                     if (!TIFFReadScanline(in, ibuf, row, 0))
+                    {
                         goto done;
+                    }
                     for (pp = obuf, x = 0; x < imagewidth; x++)
+                    {
                         *pp++ = (unsigned char)rmap[ibuf[x]];
+                    }
                     if (!TIFFWriteScanline(out, obuf, row, 0))
+                    {
                         goto done;
+                    }
                     for (pp = obuf, x = 0; x < imagewidth; x++)
+                    {
                         *pp++ = (unsigned char)gmap[ibuf[x]];
+                    }
                     if (!TIFFWriteScanline(out, obuf, row, 0))
+                    {
                         goto done;
+                    }
                     for (pp = obuf, x = 0; x < imagewidth; x++)
+                    {
                         *pp++ = (unsigned char)bmap[ibuf[x]];
+                    }
                     if (!TIFFWriteScanline(out, obuf, row, 0))
+                    {
                         goto done;
+                    }
                 }
                 break;
             default:
@@ -278,9 +326,13 @@ done:
 static int processCompressOptions(char *opt)
 {
     if (streq(opt, "none"))
+    {
         compression = COMPRESSION_NONE;
+    }
     else if (streq(opt, "packbits"))
+    {
         compression = COMPRESSION_PACKBITS;
+    }
     else if (strneq(opt, "jpeg", 4))
     {
         char *cp = strchr(opt, ':');
@@ -289,11 +341,17 @@ static int processCompressOptions(char *opt)
         while (cp)
         {
             if (isdigit((int)cp[1]))
+            {
                 quality = atoi(cp + 1);
+            }
             else if (cp[1] == 'r')
+            {
                 jpegcolormode = JPEGCOLORMODE_RAW;
+            }
             else
+            {
                 usage(EXIT_FAILURE);
+            }
 
             cp = strchr(cp + 1, ':');
         }
@@ -302,18 +360,24 @@ static int processCompressOptions(char *opt)
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
         if (cp)
+        {
             predictor = (uint16_t)atoi(cp + 1);
+        }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
     else
+    {
         return (0);
+    }
     return (1);
 }
 
@@ -484,14 +548,18 @@ static void cpTags(TIFF *in, TIFF *out)
             uint16_t local_compression;
             if (!TIFFGetField(in, TIFFTAG_COMPRESSION, &local_compression) ||
                 local_compression != COMPRESSION_CCITTFAX3)
+            {
                 continue;
+            }
         }
         if (p->tag == TIFFTAG_GROUP4OPTIONS)
         {
             uint16_t local_compression;
             if (!TIFFGetField(in, TIFFTAG_COMPRESSION, &local_compression) ||
                 local_compression != COMPRESSION_CCITTFAX4)
+            {
                 continue;
+            }
         }
         cpTag(in, out, p->tag, p->count, p->type);
     }

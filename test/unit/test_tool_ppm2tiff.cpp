@@ -44,12 +44,16 @@ std::optional<DecodedImage> readPnm(const std::string &path)
 {
     std::ifstream in(path, std::ios::binary);
     if (!in)
+    {
         return std::nullopt;
+    }
 
     std::string magic;
     in >> magic;
     if (magic != "P4" && magic != "P5" && magic != "P6")
+    {
         return std::nullopt;
+    }
 
     /* Header tokens with '#' comments running to end of line. */
     auto nextValue = [&in]() -> long
@@ -72,7 +76,9 @@ std::optional<DecodedImage> readPnm(const std::string &path)
     const long height = nextValue();
     const long maxval = magic == "P4" ? 1 : nextValue();
     if (width <= 0 || height <= 0 || maxval <= 0)
+    {
         return std::nullopt;
+    }
     in.get(); /* the single whitespace byte before the raster */
 
     DecodedImage image;
@@ -133,17 +139,23 @@ std::optional<DecodedImage> readPnm(const std::string &path)
                     }
                 }
                 if (samples == 1)
+                {
                     image.pixels[static_cast<size_t>(y) * width + x] =
                         packGrey(channel[0]);
+                }
                 else
+                {
                     image.pixels[static_cast<size_t>(y) * width + x] =
                         channel[0] | (channel[1] << 8) | (channel[2] << 16) |
                         0xFF000000u;
+                }
             }
         }
     }
     if (!in)
+    {
         return std::nullopt;
+    }
     return image;
 }
 

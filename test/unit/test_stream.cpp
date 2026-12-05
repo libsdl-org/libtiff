@@ -75,7 +75,9 @@ std::vector<uint8_t> readRow(TIFF *tif)
 {
     std::vector<uint8_t> row(kWidth);
     if (TIFFReadScanline(tif, row.data(), 0, 0) != 1)
+    {
         row.clear();
+    }
     return row;
 }
 
@@ -97,13 +99,19 @@ std::string writeTiffToString(uint8_t value)
 bool hasClassicHeader(const std::string &bytes, size_t base = 0)
 {
     if (bytes.size() < base + kHeaderSize)
+    {
         return false;
+    }
     const auto b = [&](size_t i)
     { return static_cast<unsigned>(static_cast<uint8_t>(bytes[base + i])); };
     if (b(0) == 'I' && b(1) == 'I')
+    {
         return (b(2) | (b(3) << 8)) == 42u;
+    }
     if (b(0) == 'M' && b(1) == 'M')
+    {
         return ((b(2) << 8) | b(3)) == 42u;
+    }
     return false;
 }
 
@@ -111,11 +119,15 @@ bool hasClassicHeader(const std::string &bytes, size_t base = 0)
 uint32_t headerIfdOffset(const std::string &bytes, size_t base = 0)
 {
     if (bytes.size() < base + kHeaderSize)
+    {
         return 0;
+    }
     const auto b = [&](size_t i)
     { return static_cast<uint32_t>(static_cast<uint8_t>(bytes[base + i])); };
     if (bytes[base] == 'I')
+    {
         return b(4) | (b(5) << 8) | (b(6) << 16) | (b(7) << 24);
+    }
     return (b(4) << 24) | (b(5) << 16) | (b(6) << 8) | b(7);
 }
 
@@ -209,7 +221,9 @@ TEST(StreamWrite, FailedStreamFailsToOpen)
     TIFF *tif = TIFFStreamOpen("failed-w.tif", &os);
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     /* The header cannot be written, and the open reports it under the
      * stream name given to TIFFStreamOpen(). */
     ASSERT_FALSE(GlobalDiagnostics::errors().empty());
@@ -337,7 +351,9 @@ TEST(StreamWrite, NonZeroStartFailsToWriteDirectory)
     TIFF *rd = TIFFStreamOpen("offset-read.tif", &is);
     EXPECT_EQ(rd, nullptr);
     if (rd)
+    {
         TIFFClose(rd);
+    }
 }
 
 TEST(StreamWrite, SeekProcReturnsAbsolutePositions)
@@ -454,7 +470,9 @@ TEST(StreamRead, OpenAtWrongPositionFails)
     TIFF *tif = TIFFStreamOpen("misplaced.tif", &is);
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     ASSERT_FALSE(GlobalDiagnostics::errors().empty());
     EXPECT_TRUE(isDiag(GlobalDiagnostics::errors().front(), "misplaced.tif",
                        {"Not a TIFF"}));
@@ -467,7 +485,9 @@ TEST(StreamRead, EmptyStreamFailsToOpen)
     TIFF *tif = TIFFStreamOpen("empty.tif", &is);
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     ASSERT_FALSE(GlobalDiagnostics::errors().empty());
     EXPECT_TRUE(isDiag(GlobalDiagnostics::errors().front(), "empty.tif",
                        {"Cannot read TIFF header"}));
@@ -480,7 +500,9 @@ TEST(StreamRead, GarbageStreamFailsToOpen)
     TIFF *tif = TIFFStreamOpen("garbage.tif", &is);
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     ASSERT_FALSE(GlobalDiagnostics::errors().empty());
     EXPECT_TRUE(isDiag(GlobalDiagnostics::errors().front(), "garbage.tif",
                        {"Not a TIFF"}));
@@ -497,7 +519,9 @@ TEST(StreamRead, FailedStreamFailsToOpen)
     TIFF *tif = TIFFStreamOpen("failed-r.tif", &is);
     EXPECT_EQ(tif, nullptr);
     if (tif)
+    {
         TIFFClose(tif);
+    }
     ASSERT_FALSE(GlobalDiagnostics::errors().empty());
     EXPECT_TRUE(isDiag(GlobalDiagnostics::errors().front(), "failed-r.tif",
                        {"Cannot read TIFF header"}));

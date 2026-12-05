@@ -474,7 +474,9 @@ static tmsize_t t2pReadFile(TIFF *tif, tdata_t data, tmsize_t size)
     thandle_t client = TIFFClientdata(tif);
     TIFFReadWriteProc proc = TIFFGetReadProc(tif);
     if (proc)
+    {
         return proc(client, data, size);
+    }
     return -1;
 }
 #endif /* OJPEG_SUPPORT */
@@ -484,7 +486,9 @@ static tmsize_t t2pWriteFile(TIFF *tif, tdata_t data, tmsize_t size)
     thandle_t client = TIFFClientdata(tif);
     TIFFReadWriteProc proc = TIFFGetWriteProc(tif);
     if (proc)
+    {
         return proc(client, data, size);
+    }
     return -1;
 }
 
@@ -493,7 +497,9 @@ static uint64_t t2pSeekFile(TIFF *tif, toff_t offset, int whence)
     thandle_t client = TIFFClientdata(tif);
     TIFFSeekProc proc = TIFFGetSeekProc(tif);
     if (proc)
+    {
         return proc(client, offset, whence);
+    }
     return (uint64_t)-1;
 }
 
@@ -520,8 +526,10 @@ static uint64_t t2p_seekproc(thandle_t handle, uint64_t offset, int whence)
 {
     T2P *t2p = (T2P *)handle;
     if (t2p->outputdisable <= 0 && t2p->outputfile != stdout && t2p->outputfile)
+    {
         return (uint64_t)_TIFF_fseek_f(t2p->outputfile, (_TIFF_off_t)offset,
                                        whence);
+    }
     return offset;
 }
 
@@ -803,7 +811,9 @@ int main(int argc, char **argv)
             case 'm':
                 if (!TIFFToolsParseMemoryLimitMiB(optarg,
                                                   &t2p->tiff_maxdatasize))
+                {
                     usage_info(EXIT_FAILURE);
+                }
                 break;
             case 'o':
                 outfilename = optarg;
@@ -1029,11 +1039,17 @@ fail:
     ret = EXIT_FAILURE;
 success:
     if (input != NULL)
+    {
         TIFFClose(input);
+    }
     if (output != NULL)
+    {
         TIFFClose(output);
+    }
     if (t2p != NULL)
+    {
         t2p_free(t2p);
+    }
     return ret;
 }
 
@@ -1447,14 +1463,18 @@ void t2p_read_tiff_init(T2P *t2p, TIFF *input)
             t2p->tiff_pages[i].page_extra += 4;
             t2p->pdf_xrefcount += 4;
             if (t2p->pdf_minorversion < 2)
+            {
                 t2p->pdf_minorversion = 2;
+            }
         }
         else if (tiff_transferfunctioncount == 1)
         {
             t2p->tiff_pages[i].page_extra += 2;
             t2p->pdf_xrefcount += 2;
             if (t2p->pdf_minorversion < 2)
+            {
                 t2p->pdf_minorversion = 2;
+            }
         }
 
         if (TIFFGetField(input, TIFFTAG_ICCPROFILE,
@@ -1717,7 +1737,9 @@ void t2p_read_tiff_data(T2P *t2p, TIFF *input)
             if (TIFFGetField(input, TIFFTAG_INDEXED, &xuint16))
             {
                 if (xuint16 == 1)
+                {
                     goto photometric_palette;
+                }
             }
             if (t2p->tiff_samplesperpixel > 3)
             {
@@ -2101,7 +2123,9 @@ void t2p_read_tiff_data(T2P *t2p, TIFF *input)
 
     t2p_compose_pdf_page(t2p);
     if (t2p->t2p_error == T2P_ERR_ERROR)
+    {
         return;
+    }
 
     t2p->pdf_transcode = T2P_TRANSCODE_ENCODE;
     /* It seems that T2P_TRANSCODE_RAW mode doesn't support separate->contig */
@@ -2173,14 +2197,20 @@ void t2p_read_tiff_data(T2P *t2p, TIFF *input)
                     TIFFGetFieldDefaulted(input, TIFFTAG_YCBCRSUBSAMPLING, &hs,
                                           &vs);
                     if (hs < 1 || hs > 4)
+                    {
                         hs = 1;
+                    }
                     if (vs < 1 || vs > 4)
+                    {
                         vs = 1;
+                    }
                 }
                 TIFFGetFieldDefaulted(input, TIFFTAG_ROWSPERSTRIP,
                                       &rowsperstrip);
                 if (rowsperstrip > t2p->tiff_length)
+                {
                     rowsperstrip = t2p->tiff_length;
+                }
                 mcus_per_row =
                     ((uint64_t)t2p->tiff_width + (uint64_t)hs * 8 - 1) /
                     ((uint64_t)hs * 8);
@@ -2385,26 +2415,42 @@ static int t2p_jpeg_data_has_marker(const unsigned char *data, tsize_t len,
     {
         tsize_t datalen;
         if (data[i] != 0xff)
+        {
             return (0);
+        }
         i++;
         while (i < len && data[i] == 0xff)
+        {
             i++;
+        }
         if (i >= len)
+        {
             return (0);
+        }
         if (data[i] == marker)
+        {
             return (1);
+        }
         if (data[i] == 0xda) /* SOS - start of scan */
+        {
             return (0);
+        }
         /* SOI is the only pre-SOS marker without a length word */
         if (data[i] == 0xd8)
+        {
             datalen = 0;
+        }
         else
         {
             if ((len - i) <= 2)
+            {
                 return (0);
+            }
             datalen = (data[i + 1] << 8) | data[i + 2];
             if (datalen < 2 || datalen >= (len - i))
+            {
                 return (0);
+            }
         }
         i += datalen + 1;
     }
@@ -2802,7 +2848,9 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
 
     /* Fail if prior error (in particular, can't trust tiff_datasize) */
     if (t2p->t2p_error != T2P_ERR_OK)
+    {
         return (0);
+    }
 
     if (t2p->pdf_transcode == T2P_TRANSCODE_RAW)
     {
@@ -3060,7 +3108,9 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
             for (i = 0; i < stripcount; i++)
             {
                 if (sbc[i] > max_striplength)
+                {
                     max_striplength = sbc[i];
+                }
             }
             stripbuffer = NULL;
             if (max_striplength != 0)
@@ -3601,7 +3651,9 @@ dataready:
             TIFFError(TIFF2PDF_MODULE,
                       "Integer overflow computing JPEG strip buffer size");
             if (buffer != NULL)
+            {
                 _TIFFfree(buffer);
+            }
             t2p->t2p_error = T2P_ERR_ERROR;
             return (0);
         }
@@ -3667,7 +3719,9 @@ tsize_t t2p_readwrite_pdf_image_tile(T2P *t2p, TIFF *input, TIFF *output,
 
     /* Fail if prior error (in particular, can't trust tiff_datasize) */
     if (t2p->t2p_error != T2P_ERR_OK)
+    {
         return (0);
+    }
 
     edge = (uint16_t)(edge | (unsigned int)t2p_tile_is_right_edge(
                                  t2p->tiff_tiles[t2p->pdf_page], tile));
@@ -4371,7 +4425,9 @@ int t2p_process_ojpeg_tables(T2P *t2p, TIFF *input)
     if (proc == JPEGPROC_BASELINE)
     {
         if (table_count > 2)
+        {
             table_count = 2;
+        }
     }
     ojpegdata = (unsigned char *)t2p->pdf_ojpegdata;
     ojpegdata[t2p->pdf_ojpegdatalength++] = 0xff;
@@ -4575,22 +4631,34 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
 
         /* marker header: one or more FFs */
         if (strip[i] != 0xff)
+        {
             return (0);
+        }
         i++;
         while (i < *striplength && strip[i] == 0xff)
+        {
             i++;
+        }
         if (i >= *striplength)
+        {
             return (0);
+        }
         /* SOI is the only pre-SOS marker without a length word */
         if (strip[i] == 0xd8)
+        {
             datalen = 0;
+        }
         else
         {
             if ((*striplength - i) <= 2)
+            {
                 return (0);
+            }
             datalen = (strip[i + 1] << 8) | strip[i + 2];
             if (datalen < 2 || datalen >= (*striplength - i))
+            {
                 return (0);
+            }
         }
         switch (strip[i])
         {
@@ -4604,7 +4672,9 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                  * SOF, governs instead; existing restart markers in the
                  * entropy-coded data are rejected below. */
                 if (stripes > 1)
+                {
                     break;
+                }
                 /* fallthrough */
             case 0xfe: /* COM - comment */
             case 0xe0: /* APP0 - application 0 (default header) */
@@ -4614,7 +4684,9 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                 if (no == 0)
                 {
                     if (*bufferoffset + datalen + 2 > buffersize)
+                    {
                         return (0);
+                    }
                     _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i - 1]),
                                 datalen + 2);
                     *bufferoffset += datalen + 2;
@@ -4630,25 +4702,37 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                 if (no == 0)
                 {
                     if (*bufferoffset + datalen + 2 + 6 > buffersize)
+                    {
                         return (0);
+                    }
                     _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i - 1]),
                                 datalen + 2);
                     if (*bufferoffset + 9 >= buffersize)
+                    {
                         return (0);
+                    }
                     ncomp = buffer[*bufferoffset + 9];
                     if (ncomp < 1 || ncomp > 4)
+                    {
                         return (0);
+                    }
                     v_samp = 1;
                     h_samp = 1;
                     if (*bufferoffset + 11 + 3 * (ncomp - 1) >= buffersize)
+                    {
                         return (0);
+                    }
                     for (j = 0; j < ncomp; j++)
                     {
                         uint16_t samp = buffer[*bufferoffset + 11 + (3 * j)];
                         if ((samp >> 4) > h_samp)
+                        {
                             h_samp = (samp >> 4);
+                        }
                         if ((samp & 0x0f) > v_samp)
+                        {
                             v_samp = (samp & 0x0f);
+                        }
                     }
 
                     /* Get the strip height and the image width from the SOF,
@@ -4663,7 +4747,9 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                      * of a single strip, with the height of the whole image.
                      * The SOF height field is 16 bits wide. */
                     if (height > 65535)
+                    {
                         return (0);
+                    }
                     buffer[*bufferoffset + 5] =
                         (unsigned char)((height >> 8) & 0xff);
                     buffer[*bufferoffset + 6] = (unsigned char)(height & 0xff);
@@ -4701,7 +4787,9 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                          * so this is only reached if the SOF disagrees with
                          * the TIFF tags. */
                         if (restart_interval == 0 || restart_interval > 65535)
+                        {
                             return (0);
+                        }
 
                         /* Insert a DRI marker.  The DRI marker tells the
                          * decoder the number of MCUs between restart markers,
@@ -4725,7 +4813,9 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                 if (no == 0)
                 {
                     if (*bufferoffset + datalen + 2 > buffersize)
+                    {
                         return (0);
+                    }
                     _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i - 1]),
                                 datalen + 2);
                     *bufferoffset += datalen + 2;
@@ -4738,7 +4828,9 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                 {
                     /* for the first strip, copy the full SOS */
                     if (*bufferoffset + datalen + 2 > buffersize)
+                    {
                         return (0);
+                    }
                     _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i - 1]),
                                 datalen + 2);
                     *bufferoffset += datalen + 2;
@@ -4748,7 +4840,9 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                     /* for every other strip, insert the restart marker and
                      * don't copy the SOS */
                     if (*bufferoffset + 2 > buffersize)
+                    {
                         return (0);
+                    }
                     buffer[(*bufferoffset)++] = 0xff;
                     buffer[(*bufferoffset)++] =
                         (unsigned char)(0xd0 | ((no - 1) % 8));
@@ -4777,13 +4871,17 @@ int t2p_process_jpeg_strip(unsigned char *strip, tsize_t *striplength,
                     {
                         if (strip[i + s] == 0xff && strip[i + s + 1] >= 0xd0 &&
                             strip[i + s + 1] <= 0xd7)
+                        {
                             return (0);
+                        }
                     }
                 }
 
                 /* copy remainder of strip */
                 if (*bufferoffset + remainder > buffersize)
+                {
                     return (0);
+                }
                 _TIFFmemcpy(&(buffer[*bufferoffset]), &(strip[i]), remainder);
                 *bufferoffset += remainder;
                 return (1);
@@ -4815,19 +4913,27 @@ int t2p_tile_collapse_left(tdata_t buffer, tsize_t scanwidth,
     uint64_t edgebytes_rounded64;
 
     if (scanwidth <= 0 || tilewidth == 0)
+    {
         return 0;
+    }
     edgebytes64 = _TIFFMultiply64(NULL, (uint64_t)scanwidth, edgetilewidth,
                                   "edge tile scanline width");
     if (edgebytes64 == 0 && edgetilewidth != 0)
+    {
         return 0;
+    }
     edgebytes_rounded64 = _TIFFAdd64(NULL, edgebytes64, tilewidth - 1,
                                      "edge tile scanline width");
     if (edgebytes_rounded64 == 0 && (edgebytes64 != 0 || tilewidth != 1))
+    {
         return 0;
+    }
     edgescanwidth = _TIFFCastUInt64ToSSize(
         NULL, edgebytes_rounded64 / tilewidth, "edge tile scanline width");
     if (edgescanwidth == 0 && edgebytes_rounded64 != 0)
+    {
         return 0;
+    }
     for (i = 0; i < tilelength; i++)
     {
         tmsize_t dst_offset =
@@ -4835,7 +4941,9 @@ int t2p_tile_collapse_left(tdata_t buffer, tsize_t scanwidth,
         tmsize_t src_offset =
             _TIFFComputeRowOffset(NULL, scanwidth, i, "tile row offset");
         if ((dst_offset == 0 && i != 0) || (src_offset == 0 && i != 0))
+        {
             return 0;
+        }
         /* We use memmove() since there can be overlaps in src and dst buffers
          * for the first items */
         memmove(&(((char *)buffer)[dst_offset]),
@@ -4969,7 +5077,9 @@ tsize_t t2p_sample_abgr_to_rgb(tdata_t data, uint32_t samplecount)
 
     if (!t2p_check_sample_byte_count(samplecount, 4, "ABGR input size") ||
         !t2p_check_sample_byte_count(samplecount, 3, "ABGR sample size"))
+    {
         return 0;
+    }
     samplecount_s = (tmsize_t)samplecount;
     for (i = 0; i < samplecount_s; i++)
     {
@@ -4998,12 +5108,18 @@ tsize_t t2p_sample_rgbaa_to_rgb(tdata_t data, uint32_t samplecount)
      */
     if (!t2p_check_sample_byte_count(samplecount, 4, "RGBAA input size") ||
         !t2p_check_sample_byte_count(samplecount, 3, "RGBAA sample size"))
+    {
         return 0;
+    }
     samplecount_s = (tmsize_t)samplecount;
     for (i = 0; i < 3 && i < samplecount_s; i++)
+    {
         memmove((uint8_t *)data + i * 3, (uint8_t *)data + i * 4, 3);
+    }
     for (; i < samplecount_s; i++)
+    {
         memcpy((uint8_t *)data + i * 3, (uint8_t *)data + i * 4, 3);
+    }
 
     return t2p_sample_count_to_rgb_size(samplecount, "RGBAA sample size");
 }
@@ -5022,7 +5138,9 @@ tsize_t t2p_sample_rgba_to_rgb(tdata_t data, uint32_t samplecount)
 
     if (!t2p_check_sample_byte_count(samplecount, 4, "RGBA input size") ||
         !t2p_check_sample_byte_count(samplecount, 3, "RGBA sample size"))
+    {
         return 0;
+    }
     samplecount_s = (tmsize_t)samplecount;
     for (i = 0; i < samplecount_s; i++)
     {
@@ -5050,7 +5168,9 @@ tsize_t t2p_sample_lab_signed_to_unsigned(tdata_t buffer, uint32_t samplecount)
     tmsize_t samplecount_s;
 
     if (!t2p_check_sample_byte_count(samplecount, 3, "Lab sample size"))
+    {
         return 0;
+    }
     samplecount_s = (tmsize_t)samplecount;
     for (i = 0; i < samplecount_s; i++)
     {
@@ -5506,7 +5626,9 @@ tsize_t t2p_write_pdf_info(T2P *t2p, TIFF *input, TIFF *output)
     const char mod[] = "t2p_write_pdf_info()";
 
     if (t2p->pdf_datetime[0] == '\0')
+    {
         t2p_pdf_tifftime(t2p, input);
+    }
     if (strlen(t2p->pdf_datetime) > 0)
     {
         add_t2pWriteFile_check(output, (tdata_t) "<< \n/CreationDate ", 18, mod,
@@ -5861,9 +5983,13 @@ void t2p_compose_pdf_page(T2P *t2p)
         t2p->pdf_yres = t2p->pdf_defaultyres;
     }
     if (TIFF_FLOAT_EQ(t2p->pdf_xres, 0.0f))
+    {
         t2p->pdf_xres = t2p->pdf_defaultxres;
+    }
     if (TIFF_FLOAT_EQ(t2p->pdf_yres, 0.0f))
+    {
         t2p->pdf_yres = t2p->pdf_defaultyres;
+    }
     if (t2p->pdf_image_fillpage)
     {
         width_ratio = t2p->pdf_defaultpagewidth / (float)t2p->tiff_width;
@@ -6347,8 +6473,10 @@ tsize_t t2p_write_pdf_xobject_stream_dict(ttile_t tile, T2P *t2p, TIFF *output)
                            written);
     written += t2p_write_pdf_xobject_cs(t2p, output);
     if (t2p->pdf_image_interpolate)
+    {
         add_t2pWriteFile_check(output, (tdata_t) "\n/Interpolate true", 18, mod,
                                written);
+    }
     if ((t2p->pdf_switchdecode != 0)
 #ifdef CCITT_SUPPORT
         && !(t2p->pdf_colorspace & T2P_CS_BILEVEL &&
@@ -6532,7 +6660,9 @@ tsize_t t2p_write_pdf_transfer_dict(T2P *t2p, TIFF *output, uint16_t i)
     const char mod[] = "t2p_write_pdf_transfer_dict()";
 
     if (!t2p_transfer_function_sizes(t2p, &entry_count, &stream_size))
+    {
         return 0;
+    }
 
     add_t2pWriteFile_check(output, (tdata_t) "/FunctionType 0 \n", 17, mod,
                            written);
@@ -6559,7 +6689,9 @@ tsize_t t2p_write_pdf_transfer_stream(T2P *t2p, TIFF *output, uint16_t i)
     tmsize_t stream_size;
 
     if (!t2p_transfer_function_sizes(t2p, &entry_count, &stream_size))
+    {
         return 0;
+    }
     (void)entry_count;
 
     written += t2p_write_pdf_stream(t2p->tiff_transferfunction[i], stream_size,
@@ -6991,7 +7123,9 @@ tsize_t t2p_write_pdf_trailer(T2P *t2p, TIFF *output)
     /* Silence CoverityScan warning about bad crypto function */
     /* coverity[dont_call] */
     for (i = 0; i < sizeof(t2p->pdf_fileid) - 8; i += 8)
+    {
         snprintf(t2p->pdf_fileid + i, 9, "%.8X", (unsigned int)rand());
+    }
 
     add_t2pWriteFile_check(output, (tdata_t) "trailer\n<<\n/Size ", 17, mod,
                            written);
