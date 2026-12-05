@@ -1123,9 +1123,10 @@ extern "C"
      * remain, and registered entries are copied even if their callback is NULL.
      * The sentinel record has all fields zero. Caller frees the array with
      * _TIFFfree(); names and callback pointers are shallow borrowed copies.
-     * Registration removal invalidates names in earlier snapshots. Reallocation
-     * failure frees partial output and returns NULL; no explicit diagnostic is
-     * emitted here. The process-global registry is unsynchronised; serialise
+     * Registration removal invalidates names in earlier snapshots. The array
+     * is allocated once; allocation failure returns NULL with no explicit
+     * diagnostic, and an entry count too large to allocate returns NULL with
+     * an error. The process-global registry is unsynchronised; serialise
      * queries and modifications externally. No registry operation manages
      * active codec state or unloads callback code.
      *

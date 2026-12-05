@@ -446,6 +446,37 @@ TEST_F(CodecTest, ConfiguredListIncludesRegisteredCodecFirst)
     }
 }
 
+TEST_F(CodecTest, ConfiguredListHoldsSeveralRegisteredCodecsNewestFirst)
+{
+    /* The list is sized in one pass and filled in a second (issue #957);
+     * several registrations must all fit, newest first, before the
+     * builtins and the zero terminator. */
+    size_t before = 0;
+    {
+        CodecList list = configuredCodecs();
+        ASSERT_NE(list, nullptr);
+        before = countCodecs(list.get());
+    }
+    CodecRegistration a(kCustomScheme, "UnitTestCodecA", countingInit);
+    CodecRegistration b(static_cast<uint16_t>(kCustomScheme + 1),
+                        "UnitTestCodecB", countingInit);
+    CodecRegistration c(static_cast<uint16_t>(kCustomScheme + 2),
+                        "UnitTestCodecC", countingInit);
+    ASSERT_NE(a.get(), nullptr);
+    ASSERT_NE(b.get(), nullptr);
+    ASSERT_NE(c.get(), nullptr);
+    CodecList list = configuredCodecs();
+    ASSERT_NE(list, nullptr);
+    const size_t n = countCodecs(list.get());
+    ASSERT_EQ(n, before + 3);
+    EXPECT_STREQ(list.get()[0].name, "UnitTestCodecC");
+    EXPECT_STREQ(list.get()[1].name, "UnitTestCodecB");
+    EXPECT_STREQ(list.get()[2].name, "UnitTestCodecA");
+    EXPECT_EQ(list.get()[n].name, nullptr);
+    EXPECT_EQ(list.get()[n].scheme, 0);
+    EXPECT_EQ(list.get()[n].init, nullptr);
+}
+
 TEST_F(CodecTest, ConfiguredListShowsOverriddenBuiltinTwice)
 {
     /*

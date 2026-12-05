@@ -388,51 +388,62 @@ void TIFFUnRegisterCODEC(TIFFCodec *c)
 
 TIFFCodec *TIFFGetConfiguredCODECs(void)
 {
-    int i = 1;
+    static const char module[] = "TIFFGetConfiguredCODECs";
+    const size_t max_count = (size_t)TIFF_TMSIZE_T_MAX / sizeof(TIFFCodec);
+    size_t count = 1; /* the terminating record */
+    size_t i = 0;
     codec_t *cd;
     const TIFFCodec *c;
-    TIFFCodec *codecs = NULL;
-    TIFFCodec *new_codecs;
+    TIFFCodec *codecs;
 
+    /*
+     * Count the entries first and allocate the array once.  Bounding the
+     * count keeps the allocation size positive and representable as a
+     * tmsize_t, so the allocation never takes the size <= 0 path.
+     */
     for (cd = registeredCODECS; cd; cd = cd->next)
     {
-        new_codecs = (TIFFCodec *)_TIFFreallocExt(
-            NULL, codecs, (tmsize_t)((size_t)i * sizeof(TIFFCodec)));
-        if (!new_codecs)
+        if (count >= max_count)
         {
-            _TIFFfreeExt(NULL, codecs);
+            TIFFErrorExt(0, module, "Too many registered codecs");
             return NULL;
         }
-        codecs = new_codecs;
-        _TIFFmemcpy(codecs + i - 1, cd->info, sizeof(TIFFCodec));
-        i++;
+        count++;
     }
     for (c = _TIFFBuiltinCODECS; c->name; c++)
     {
         if (TIFFIsCODECConfigured(c->scheme))
         {
-            new_codecs = (TIFFCodec *)_TIFFreallocExt(
-                NULL, codecs, (tmsize_t)((size_t)i * sizeof(TIFFCodec)));
-            if (!new_codecs)
+            if (count >= max_count)
             {
-                _TIFFfreeExt(NULL, codecs);
+                TIFFErrorExt(0, module, "Too many registered codecs");
                 return NULL;
             }
-            codecs = new_codecs;
-            _TIFFmemcpy(codecs + i - 1, c, sizeof(TIFFCodec));
-            i++;
+            count++;
         }
     }
 
-    new_codecs = (TIFFCodec *)_TIFFreallocExt(
-        NULL, codecs, (tmsize_t)((size_t)i * sizeof(TIFFCodec)));
-    if (!new_codecs)
+    codecs = (TIFFCodec *)_TIFFmallocExt(NULL,
+                                         (tmsize_t)(count * sizeof(TIFFCodec)));
+    if (!codecs)
     {
-        _TIFFfreeExt(NULL, codecs);
         return NULL;
     }
-    codecs = new_codecs;
-    _TIFFmemset(codecs + i - 1, 0, sizeof(TIFFCodec));
+
+    for (cd = registeredCODECS; cd && i < count - 1; cd = cd->next)
+    {
+        _TIFFmemcpy(codecs + i, cd->info, sizeof(TIFFCodec));
+        i++;
+    }
+    for (c = _TIFFBuiltinCODECS; c->name && i < count - 1; c++)
+    {
+        if (TIFFIsCODECConfigured(c->scheme))
+        {
+            _TIFFmemcpy(codecs + i, c, sizeof(TIFFCodec));
+            i++;
+        }
+    }
+    _TIFFmemset(codecs + i, 0, sizeof(TIFFCodec));
 
     return codecs;
 }
