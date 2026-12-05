@@ -422,12 +422,12 @@ TEST(TiffcropConvert, JpegFromRgb)
     std::remove(out.c_str());
 }
 
-/* Characterisation: when the codec refuses the strip geometry (JPEG
- * requires RowsPerStrip to be a multiple of 16, and this source has
- * 12-row strips of 4 samples), tiffcrop reports the failed write but
- * still exits 0, leaving a truncated output with zero strip byte counts
- * behind (see the findings list). */
-TEST(TiffcropConvert, FailedJpegEncodeStillExitsZero)
+/* When the codec refuses the strip geometry (JPEG requires RowsPerStrip
+ * to be a multiple of 16, and this source has 12-row strips of 4
+ * samples), tiffcrop must report the failed write and exit non-zero
+ * rather than leave a truncated output behind with a success status
+ * (#998). */
+TEST(TiffcropConvert, FailedJpegEncodeFails)
 {
     SKIP_WITHOUT_CODEC(COMPRESSION_JPEG, "JPEG");
 
@@ -435,9 +435,63 @@ TEST(TiffcropConvert, FailedJpegEncodeStillExitsZero)
     const std::string out = "tool_tiffcrop_jpeg_failed.tiff";
 
     ToolResult result = runTool("tiffcrop", {"-c", "jpeg", source, out});
-    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.exitCode, 0);
     EXPECT_NE(result.errors.find("can't write strip"), std::string::npos)
         << result.errors;
+    EXPECT_NE(result.errors.find("Unable to write contiguous strip data"),
+              std::string::npos)
+        << result.errors;
+
+    std::remove(out.c_str());
+}
+
+/* ------------------------- write failures ----------------------------- */
+
+/* #998: a failure while writing the image data (here a 1024x1024 output
+ * tile needs a 3 MiB buffer, which the 1 MiB -k limit refuses) must give
+ * a non-zero exit status, not an output file with no tile offsets. */
+TEST(TiffcropWriteFailure, CroppedImageTileBufferRefused)
+{
+    const std::string source = imagePath("rgb-3c-8b.tiff");
+    const std::string out = "tool_tiffcrop_write_failure_cropped.tiff";
+
+    ToolResult result = runTool(
+        "tiffcrop", {"-k", "1", "-t", "-w", "1024", "-l", "1024", source, out});
+    EXPECT_NE(result.exitCode, 0) << result.errors;
+    EXPECT_NE(result.errors.find("Unable to write contiguous tile data"),
+              std::string::npos)
+        << result.errors;
+
+    std::remove(out.c_str());
+}
+
+/* #998: the same failure through the section path (-S), which used to
+ * ignore the write functions' return values silently. */
+TEST(TiffcropWriteFailure, SectionTileBufferRefused)
+{
+    const std::string source = imagePath("rgb-3c-8b.tiff");
+    const std::string out = "tool_tiffcrop_write_failure_section.tiff";
+
+    ToolResult result =
+        runTool("tiffcrop", {"-k", "1", "-t", "-w", "1024", "-l", "1024", "-H",
+                             "72", "-V", "72", "-S", "1:1", source, out});
+    EXPECT_NE(result.exitCode, 0) << result.errors;
+    EXPECT_NE(result.errors.find("Unable to write image section"),
+              std::string::npos)
+        << result.errors;
+
+    std::remove(out.c_str());
+}
+
+/* Control for the two tests above: without the -k limit the same tiled
+ * output is written and is readable. */
+TEST(TiffcropWriteFailure, LargeTileWithoutLimitSucceeds)
+{
+    const std::string source = imagePath("rgb-3c-8b.tiff");
+    const std::string out = "tool_tiffcrop_write_failure_control.tiff";
+
+    runTiffcropOk({"-t", "-w", "1024", "-l", "1024", source, out});
+    EXPECT_TRUE(structurallySound(out));
 
     std::remove(out.c_str());
 }

@@ -10190,6 +10190,7 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
                               unsigned char *sect_buff)
 {
     uint16_t bps, spp;
+    int status;
     uint16_t input_compression, input_photometric;
     uint16_t input_planar;
     const struct cpTag *p;
@@ -10516,25 +10517,31 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
     {
         if (config == PLANARCONFIG_CONTIG)
         {
-            writeBufferToContigTiles(out, sect_buff, length, width, spp, dump);
+            status = writeBufferToContigTiles(out, sect_buff, length, width,
+                                              spp, dump);
         }
         else
         {
-            writeBufferToSeparateTiles(out, sect_buff, length, width, spp,
-                                       dump);
+            status = writeBufferToSeparateTiles(out, sect_buff, length, width,
+                                                spp, dump);
         }
     }
     else
     {
         if (config == PLANARCONFIG_CONTIG)
         {
-            writeBufferToContigStrips(out, sect_buff, length);
+            status = writeBufferToContigStrips(out, sect_buff, length);
         }
         else
         {
-            writeBufferToSeparateStrips(out, sect_buff, length, width, spp,
-                                        dump);
+            status = writeBufferToSeparateStrips(out, sect_buff, length, width,
+                                                 spp, dump);
         }
+    }
+    if (status)
+    {
+        TIFFError("writeSingleSection", "Unable to write image data");
+        return (-1);
     }
 
     if (!TIFFWriteDirectory(out))
@@ -11492,6 +11499,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
                 TIFFError("",
                           "Unable to write contiguous tile data for page %d",
                           pagenum);
+                return (-1);
             }
         }
         else
@@ -11501,6 +11509,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
             {
                 TIFFError("", "Unable to write separate tile data for page %d",
                           pagenum);
+                return (-1);
             }
         }
     }
@@ -11513,6 +11522,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
                 TIFFError("",
                           "Unable to write contiguous strip data for page %d",
                           pagenum);
+                return (-1);
             }
         }
         else
@@ -11522,6 +11532,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
             {
                 TIFFError("", "Unable to write separate strip data for page %d",
                           pagenum);
+                return (-1);
             }
         }
     }
