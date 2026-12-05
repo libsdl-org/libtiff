@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <vector>
@@ -494,6 +495,90 @@ TEST(TiffcropWriteFailure, LargeTileWithoutLimitSucceeds)
     EXPECT_TRUE(structurallySound(out));
 
     std::remove(out.c_str());
+}
+
+/* ------------------------- directory count ---------------------------- */
+
+/* Write a 1x1 8-bit greyscale classic TIFF whose only IFD lacks the
+ * 4-byte link to the next IFD.  TIFFOpen() reads the directory, but
+ * TIFFNumberOfDirectories() cannot follow the link and returns 0. */
+void writeTiffWithoutDirectoryLink(const std::string &path)
+{
+    std::vector<unsigned char> b = {'I', 'I', 42, 0, 10, 0, 0, 0, 0x80, 0};
+    auto put16 = [&b](uint32_t v)
+    {
+        b.push_back(static_cast<unsigned char>(v & 0xff));
+        b.push_back(static_cast<unsigned char>((v >> 8) & 0xff));
+    };
+    auto put32 = [&put16](uint32_t v)
+    {
+        put16(v & 0xffff);
+        put16(v >> 16);
+    };
+    struct Entry
+    {
+        uint16_t tag;
+        uint16_t type;
+        uint32_t value;
+    };
+    const Entry entries[] = {
+        {TIFFTAG_IMAGEWIDTH, TIFF_SHORT, 1},
+        {TIFFTAG_IMAGELENGTH, TIFF_SHORT, 1},
+        {TIFFTAG_BITSPERSAMPLE, TIFF_SHORT, 8},
+        {TIFFTAG_COMPRESSION, TIFF_SHORT, COMPRESSION_NONE},
+        {TIFFTAG_PHOTOMETRIC, TIFF_SHORT, PHOTOMETRIC_MINISBLACK},
+        {TIFFTAG_STRIPOFFSETS, TIFF_LONG, 8},
+        {TIFFTAG_SAMPLESPERPIXEL, TIFF_SHORT, 1},
+        {TIFFTAG_ROWSPERSTRIP, TIFF_SHORT, 1},
+        {TIFFTAG_STRIPBYTECOUNTS, TIFF_LONG, 1},
+    };
+    put16(sizeof(entries) / sizeof(entries[0]));
+    for (const Entry &e : entries)
+    {
+        put16(e.tag);
+        put16(e.type);
+        put32(1);
+        if (e.type == TIFF_SHORT)
+        {
+            put16(e.value);
+            put16(0);
+        }
+        else
+        {
+            put32(e.value);
+        }
+    }
+    /* No next-IFD offset. */
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(b.data()),
+               static_cast<std::streamsize>(b.size()));
+}
+
+/* #962: with no countable directories, "-N last" computed the directory
+ * index as 0 - 1 and reported "Invalid image number 0, File contains
+ * only 0 images".  tiffcrop must reject such a file with its own error,
+ * with or without an image list. */
+TEST(TiffcropDirectoryCount, ZeroDirectoriesRejected)
+{
+    const std::string source = "tool_tiffcrop_zero_dirs_in.tiff";
+    const std::string out = "tool_tiffcrop_zero_dirs_out.tiff";
+    writeTiffWithoutDirectoryLink(source);
+
+    for (const std::vector<std::string> &args :
+         {std::vector<std::string>{source, out},
+          std::vector<std::string>{"-N", "last", source, out}})
+    {
+        ToolResult result = runTool("tiffcrop", args);
+        EXPECT_NE(result.exitCode, 0) << result.errors;
+        EXPECT_NE(result.errors.find("File contains no readable directories"),
+                  std::string::npos)
+            << result.errors;
+        EXPECT_EQ(result.errors.find("Invalid image number"), std::string::npos)
+            << result.errors;
+        std::remove(out.c_str());
+    }
+
+    std::remove(source.c_str());
 }
 
 } /* namespace */

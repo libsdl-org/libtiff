@@ -3144,6 +3144,13 @@ int main(int argc, char *argv[])
 
         /* If only one input file is specified, we can use directory count */
         total_images = TIFFNumberOfDirectories(in);
+        if (total_images == 0)
+        {
+            TIFFError(TIFFFileName(in),
+                      "File contains no readable directories");
+            retval = 1;
+            goto failure;
+        }
         if (total_images > TIFF_DIR_MAX)
         {
             TIFFError(TIFFFileName(in), "File contains too many directories");
@@ -3398,7 +3405,7 @@ int main(int argc, char *argv[])
 
             if (dirnum == MAX_IMAGES - 1)
             {
-                dirnum = TIFFNumberOfDirectories(in) - 1;
+                dirnum = total_images - 1;
             }
 
             if (!TIFFSetDirectory(in, (tdir_t)dirnum))
