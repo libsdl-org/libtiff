@@ -43,7 +43,7 @@
 #include "zstd.h"
 #endif
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
 #include "libdeflate.h"
 #endif
 #define LIBDEFLATE_MAX_COMPRESSION_LEVEL 12
@@ -123,7 +123,7 @@ typedef struct
     /** @brief Owned Ext LERC blob or secondary-decompressed staging. */
     void *compressed_buffer;
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     /**
      * @brief Owned optional libdeflate decompressor released by its matching
      * free function.
@@ -485,7 +485,7 @@ static int LERCPreDecode(TIFF *tif, uint16_t s)
 
     if (sp->additional_compression == LERC_ADD_COMPRESSION_DEFLATE)
     {
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
         enum libdeflate_result res;
         size_t lerc_data_sizet = 0;
         if (sp->libdeflate_dec == NULL)
@@ -1493,7 +1493,7 @@ static int LERCPostEncode(TIFF *tif)
 
     if (sp->additional_compression == LERC_ADD_COMPRESSION_DEFLATE)
     {
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
         if (sp->libdeflate_enc == NULL)
         {
             /* To get results as good as zlib, we ask for an extra */
@@ -1667,7 +1667,7 @@ static void LERCCleanup(TIFF *tif)
     _TIFFfreeExt(tif, sp->compressed_buffer);
     _TIFFfreeExt(tif, sp->mask_buffer);
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     if (sp->libdeflate_dec)
     {
         libdeflate_free_decompressor(sp->libdeflate_dec);
@@ -1855,7 +1855,7 @@ static int LERCVSetField(TIFF *tif, uint32_t tag, va_list ap)
             }
             sp->zipquality = zipquality;
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
             if (sp->libdeflate_enc)
             {
                 libdeflate_free_compressor(sp->libdeflate_enc);

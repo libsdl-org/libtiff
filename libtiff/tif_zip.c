@@ -45,7 +45,7 @@
 #include "tif_predict.h"
 #include "zlib.h"
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
 #include "libdeflate.h"
 #endif
 #define LIBDEFLATE_MAX_COMPRESSION_LEVEL 12
@@ -99,7 +99,7 @@ typedef struct
      * after assignment.
      */
     int subcodec;
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     /**
      * @brief Per-strile selection: minus one undecided, zero zlib, one
      * whole-strile libdeflate.
@@ -252,7 +252,7 @@ static int ZIPPreDecode(TIFF *tif, uint16_t s)
         tif->tif_setupdecode(tif);
     }
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     sp->libdeflate_state = -1;
 #endif
     sp->stream.next_in = tif->tif_rawdata;
@@ -317,7 +317,7 @@ static int ZIPDecode(TIFF *tif, uint8_t *op, tmsize_t occ, uint16_t s)
         return 0;
     }
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     if (sp->libdeflate_state == 1)
     {
         return 0;
@@ -542,7 +542,7 @@ static int ZIPPreEncode(TIFF *tif, uint16_t s)
         tif->tif_setupencode(tif);
     }
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     sp->libdeflate_state = -1;
 #endif
     sp->stream.next_out = tif->tif_rawdata;
@@ -600,7 +600,7 @@ static int ZIPEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
 
     (void)s;
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     if (sp->libdeflate_state == 1)
     {
         return 0;
@@ -777,7 +777,7 @@ static int ZIPPostEncode(TIFF *tif)
         return 0;
     }
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     if (sp->libdeflate_state == 1)
     {
         return 1;
@@ -850,7 +850,7 @@ static void ZIPCleanup(TIFF *tif)
         sp->state = 0;
     }
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     if (sp->libdeflate_dec)
     {
         libdeflate_free_decompressor(sp->libdeflate_dec);
@@ -924,7 +924,7 @@ static int ZIPVSetField(TIFF *tif, uint32_t tag, va_list ap)
             }
             sp->zipquality = zipquality;
 
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
             if (sp->libdeflate_enc)
             {
                 libdeflate_free_compressor(sp->libdeflate_enc);
@@ -944,7 +944,7 @@ static int ZIPVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 TIFFErrorExtR(tif, module, "Invalid DeflateCodec value.");
                 return 0;
             }
-#if !LIBDEFLATE_SUPPORT
+#ifndef LIBDEFLATE_SUPPORT
             if (subcodec == DEFLATE_SUBCODEC_LIBDEFLATE)
             {
                 TIFFErrorExtR(tif, module,
@@ -1126,7 +1126,7 @@ int TIFFInitZIP(TIFF *tif, int scheme)
     /* Default values for codec-specific fields */
     sp->zipquality = Z_DEFAULT_COMPRESSION; /* default comp. level */
     sp->state = 0;
-#if LIBDEFLATE_SUPPORT
+#ifdef LIBDEFLATE_SUPPORT
     sp->subcodec = DEFLATE_SUBCODEC_LIBDEFLATE;
 #else
     sp->subcodec = DEFLATE_SUBCODEC_ZLIB;
