@@ -165,11 +165,10 @@ Options
 
 .. option:: -v
 
-  Place information in the title bar describing
-  what type of window (full color or colormap) is being
-  used, the name of the input file, and the directory
-  index of the image (if non-zero).
-  By default, the window type is not shown in the title bar.
+  Accepted for compatibility, but has no effect.
+  :program:`tiffgt` always displays images in a full color window,
+  and the title bar always shows the name of the input file and the
+  directory index of the image.
 
 Bugs
 ----
