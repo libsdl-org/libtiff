@@ -11,8 +11,8 @@
  * records it with a comment rather than asserting what might be preferable.
  *
  * The write side of strile-array deferral (TIFFDeferStrileArrayWriting,
- * TIFFForceStrileArrayWriting) is covered in test_directory.cpp; this
- * suite covers the read side only.
+ * TIFFForceStrileArrayWriting) is covered in test_dirwrite_robustness.cpp;
+ * this suite only writes files as fixtures for the read-side checks.
  *
  * Chopping tests open with an explicit 'C' or 'c' mode flag so that the
  * expectations do not depend on the build-time STRIPCHOP_DEFAULT.

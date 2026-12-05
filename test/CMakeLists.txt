@@ -22,58 +22,11 @@
 # LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
 # OF THIS SOFTWARE.
 
-# This list should contain all of the TIFF files in the 'images'
-# subdirectory which are intended to be used as input images for
-# tests.  All of these files should use the extension ".tiff".
-set(TIFFIMAGES
-    images/custom_dir_EXIF_GPS.tiff
-    images/logluv-3c-16b.tiff
-    images/minisblack-1c-16b.tiff
-    images/minisblack-1c-8b.tiff
-    images/minisblack-2c-8b-alpha.tiff
-    images/miniswhite-1c-1b.tiff
-    images/palette-1c-1b.tiff
-    images/palette-1c-4b.tiff
-    images/palette-1c-8b.tiff
-    images/rgb-3c-16b.tiff
-    images/rgb-3c-8b.tiff
-    images/quad-lzw-compat.tiff
-    images/lzw-single-strip.tiff
-    images/testfax4.tiff
-    images/testfax3_bug_513.tiff
-    images/32bpp-None.tiff
-)
-if(JPEG_SUPPORT)
-    list(APPEND TIFFIMAGES images/quad-tile.jpg.tiff)
-endif()
-
-set(BMPIMAGES
-    images/palette-1c-8b.bmp
-    images/rgb-3c-8b.bmp)
-
-set(GIFIMAGES
-    images/palette-1c-8b.gif)
-
-set(PNMIMAGES
-    images/minisblack-1c-8b.pgm
-    images/miniswhite-1c-1b.pbm
-    images/rgb-3c-16b.ppm
-    images/rgb-3c-8b.ppm)
-
-# This list should include all of the files in the 'images'
-# subdirectory which are intended to be distributed.  This may include
-# files which are not currently used by the tests.
-set(IMAGES_EXTRA_DIST
-    images/README.txt
-    images/miniswhite-1c-1b.g3
-    images/32bpp-None-jpeg.tiff
-    images/ojpeg_zackthecat_subsamp22_single_strip.tiff
-    images/ojpeg_chewey_subsamp21_multi_strip.tiff
-    images/ojpeg_single_strip_no_rowsperstrip.tiff
-    ${BMPIMAGES}
-    ${GIFIMAGES}
-    ${PNMIMAGES}
-    ${TIFFIMAGES})
+# The tests live in the 'unit' subdirectory and read the images and
+# reference files from the source tree directly.  The authoritative list
+# of distributed test images and reference files is in Makefile.am
+# (REFFILES, TIFFIMAGES, PNMIMAGES, IMAGES_EXTRA_DIST): distribution is
+# an Autotools concern, so CMake keeps no copy of it.
 
 if(TIFF_BUILD_UNITTESTS)
   add_subdirectory(unit)
