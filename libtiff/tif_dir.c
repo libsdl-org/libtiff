@@ -764,6 +764,15 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 }
                 (*tif->tif_cleanup)(tif);
                 tif->tif_flags &= ~TIFF_CODERSETUP;
+                /*
+                 * The previous codec's private tags went with its state.
+                 * Forget their field bits, which the new codec may use for
+                 * different tags.
+                 */
+                for (int bit = FIELD_CODEC; bit <= FIELD_LAST; bit++)
+                {
+                    TIFFClrFieldBit(tif, bit);
+                }
             }
             /*
              * Setup new compression routine state.
@@ -2300,9 +2309,21 @@ int TIFFGetField(TIFF *tif, uint32_t tag, ...)
 int TIFFVGetField(TIFF *tif, uint32_t tag, va_list ap)
 {
     const TIFFField *fip = TIFFFindField(tif, tag, TIFF_ANY);
-    return (fip && (isPseudoTag(tag) || TIFFFieldSet(tif, fip->field_bit))
-                ? (*tif->tif_tagmethods.vgetfield)(tif, tag, ap)
-                : 0);
+    if (fip == NULL || !(isPseudoTag(tag) || TIFFFieldSet(tif, fip->field_bit)))
+    {
+        return 0;
+    }
+    /*
+     * The field definitions of a codec selected earlier stay registered, and
+     * codecs share the field bits from FIELD_CODEC on, so the bit of another
+     * codec's tag can be set: such a tag is not set for the current codec.
+     */
+    if (fip->field_bit >= FIELD_CODEC &&
+        !_TIFFCheckFieldIsValidForCodec(tif, tag))
+    {
+        return 0;
+    }
+    return (*tif->tif_tagmethods.vgetfield)(tif, tag, ap);
 }
 
 /**

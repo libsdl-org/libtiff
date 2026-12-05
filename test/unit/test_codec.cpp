@@ -32,6 +32,7 @@
  * unregistering the same codec twice (the first call frees the entry).
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
@@ -40,6 +41,7 @@
 
 #include <gtest/gtest.h>
 
+#include "tiff_image_compare.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
 
@@ -949,3 +951,240 @@ TEST(CodecChangeWrite, PreviousCodecTagsAreNotWritten)
     ASSERT_NO_FATAL_FAILURE(
         checkCodecChangeFile(mem, cap, COMPRESSION_JPEG, 0, TIFFTAG_PREDICTOR));
 }
+
+/* ===================================================================== */
+/* Changing the compression forgets the codec field bits (#992)          */
+/*                                                                       */
+/* Codecs reuse the field bits from FIELD_CODEC on for different tags,   */
+/* so a bit left set by the previous codec used to make the writer fetch */
+/* and write a tag of the new codec that was never set (Group3Options in */
+/* a Fax4 file, BadFaxLines in a Fax3 file), or report "not supported by */
+/* codec" errors for a write that succeeded.                             */
+/* ===================================================================== */
+
+namespace
+{
+
+/* The tags of the first IFD of a classic file, in file order. */
+std::vector<uint32_t> fileTags(const std::vector<uint8_t> &data)
+{
+    std::vector<uint32_t> tags;
+    if (data.size() < 8)
+    {
+        ADD_FAILURE() << "short header";
+        return tags;
+    }
+    const bool big = data[0] == 'M';
+    const uint32_t off = ccwGet32(&data[4], big);
+    if ((size_t)off + 2 > data.size())
+    {
+        ADD_FAILURE() << "IFD offset out of range";
+        return tags;
+    }
+    const uint32_t n = ccwGet16(&data[off], big);
+    for (uint32_t i = 0; i < n; i++)
+    {
+        const size_t entry = off + 2 + (size_t)i * 12;
+        if (entry + 12 > data.size())
+        {
+            ADD_FAILURE() << "truncated IFD";
+            break;
+        }
+        tags.push_back(ccwGet16(&data[entry], big));
+    }
+    return tags;
+}
+
+/* A codec with its private tags to set: a horizontal predictor, or
+ * Group3Options = FILLBITS. */
+struct CodecSetting
+{
+    uint16_t compression;
+    bool predictor;
+    bool group3Options;
+};
+
+struct CodecSwitch
+{
+    const char *name;
+    CodecSetting first;
+    CodecSetting second;
+    uint16_t bitsPerSample;
+    /* Private codec tags the file must have, and must not have. */
+    std::vector<uint32_t> present;
+    std::vector<uint32_t> absent;
+};
+
+const uint32_t kAllCodecTags[] = {TIFFTAG_PREDICTOR,
+                                  TIFFTAG_JPEGTABLES,
+                                  TIFFTAG_GROUP3OPTIONS,
+                                  TIFFTAG_GROUP4OPTIONS,
+                                  TIFFTAG_BADFAXLINES,
+                                  TIFFTAG_CLEANFAXDATA,
+                                  TIFFTAG_CONSECUTIVEBADFAXLINES};
+
+void applyCodecSetting(TIFF *t, const CodecSetting &c)
+{
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
+    if (c.predictor)
+    {
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL), 1);
+    }
+    if (c.group3Options)
+    {
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_GROUP3OPTIONS, GROUP3OPT_FILLBITS),
+                  1);
+    }
+}
+
+class CodecSwitchWrite : public ::testing::TestWithParam<CodecSwitch>
+{
+};
+
+TEST_P(CodecSwitchWrite, OnlyTheNewCodecTagsAreWritten)
+{
+    const CodecSwitch &p = GetParam();
+    if (!TIFFIsCODECConfigured(p.first.compression) ||
+        !TIFFIsCODECConfigured(p.second.compression))
+    {
+        GTEST_SKIP() << "codec not configured";
+    }
+    constexpr uint32_t kW = 16;
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kW), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, p.bitsPerSample), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1), 1);
+        ASSERT_NO_FATAL_FAILURE(applyCodecSetting(t, p.first));
+        ASSERT_NO_FATAL_FAILURE(applyCodecSetting(t, p.second));
+
+        /* Tags of the previous codec are no longer set. */
+        for (uint32_t tag : p.absent)
+        {
+            SCOPED_TRACE(tag);
+            uint64_t buf[4] = {0, 0, 0, 0};
+            EXPECT_EQ(TIFFGetField(t, tag, &buf[0], &buf[2]), 0);
+        }
+
+        std::vector<uint8_t> row(kW * p.bitsPerSample / 8, 0);
+        ASSERT_GE(TIFFWriteScanline(t, row.data(), 0, 0), 0);
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+    }
+    EXPECT_TRUE(cap.errors().empty())
+        << cap.errors().size() << " errors, first: " << cap.errors()[0];
+
+    const std::vector<uint32_t> tags = fileTags(mem.data());
+    for (uint32_t tag : kAllCodecTags)
+    {
+        const bool expected = std::find(p.present.begin(), p.present.end(),
+                                        tag) != p.present.end();
+        const bool found =
+            std::find(tags.begin(), tags.end(), tag) != tags.end();
+        EXPECT_EQ(found, expected) << "tag " << tag;
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    uint16_t v = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_COMPRESSION, &v), 1);
+    EXPECT_EQ(v, p.second.compression);
+    EXPECT_TRUE(cap.errors().empty());
+}
+
+const CodecSetting kNone = {COMPRESSION_NONE, false, false};
+const CodecSetting kLzw = {COMPRESSION_LZW, false, false};
+const CodecSetting kLzwPred = {COMPRESSION_LZW, true, false};
+const CodecSetting kDeflatePred = {COMPRESSION_ADOBE_DEFLATE, true, false};
+const CodecSetting kJpeg = {COMPRESSION_JPEG, false, false};
+const CodecSetting kFax3Opt = {COMPRESSION_CCITTFAX3, false, true};
+const CodecSetting kFax3 = {COMPRESSION_CCITTFAX3, false, false};
+const CodecSetting kFax4 = {COMPRESSION_CCITTFAX4, false, false};
+
+const CodecSwitch kCodecSwitches[] = {
+    {"Fax3OptionsToFax4", kFax3Opt, kFax4, 1, {}, {TIFFTAG_GROUP3OPTIONS}},
+    {"LzwPredictorToFax3",
+     kLzwPred,
+     kFax3,
+     1,
+     {},
+     {TIFFTAG_PREDICTOR, TIFFTAG_BADFAXLINES}},
+    {"Fax3OptionsToLzwPredictor",
+     kFax3Opt,
+     kLzwPred,
+     8,
+     {TIFFTAG_PREDICTOR},
+     {TIFFTAG_GROUP3OPTIONS, TIFFTAG_BADFAXLINES}},
+    {"Fax4ToFax3Options",
+     kFax4,
+     kFax3Opt,
+     1,
+     {TIFFTAG_GROUP3OPTIONS},
+     {TIFFTAG_GROUP4OPTIONS}},
+    {"JpegToLzwPredictor",
+     kJpeg,
+     kLzwPred,
+     8,
+     {TIFFTAG_PREDICTOR},
+     {TIFFTAG_JPEGTABLES}},
+    {"LzwPredictorToJpeg",
+     kLzwPred,
+     kJpeg,
+     8,
+     {TIFFTAG_JPEGTABLES},
+     {TIFFTAG_PREDICTOR}},
+    {"JpegToNone", kJpeg, kNone, 8, {}, {TIFFTAG_JPEGTABLES}},
+    {"DeflatePredictorToNone", kDeflatePred, kNone, 8, {}, {TIFFTAG_PREDICTOR}},
+    {"DeflatePredictorToLzw", kDeflatePred, kLzw, 8, {}, {TIFFTAG_PREDICTOR}},
+    {"LzwPredictorToDeflatePredictor",
+     kLzwPred,
+     kDeflatePred,
+     8,
+     {TIFFTAG_PREDICTOR},
+     {}},
+    {"NoneToLzwPredictor", kNone, kLzwPred, 8, {TIFFTAG_PREDICTOR}, {}},
+};
+
+INSTANTIATE_TEST_SUITE_P(Switches, CodecSwitchWrite,
+                         ::testing::ValuesIn(kCodecSwitches),
+                         [](const ::testing::TestParamInfo<CodecSwitch> &info)
+                         { return std::string(info.param.name); });
+
+/* A directory read from an OJPEG file: changing its compression drops the
+ * OJPEG tags, which are then reported as not set rather than as "not
+ * supported by codec" errors. */
+TEST(CodecSwitchRead, OjpegTagsAreForgottenAfterCompressionChange)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    const std::string path =
+        tifftest::imagePath("ojpeg_zackthecat_subsamp22_single_strip.tiff");
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFOpenExt(path.c_str(), "r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    uint16_t compression = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_COMPRESSION, &compression), 1);
+    ASSERT_EQ(compression, COMPRESSION_OJPEG);
+    uint16_t proc = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_JPEGPROC, &proc), 1);
+    const size_t errorsBefore = cap.errors().size();
+
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_NONE), 1);
+    EXPECT_EQ(TIFFGetField(t, TIFFTAG_JPEGPROC, &proc), 0);
+    uint64_t offset = 0;
+    EXPECT_EQ(TIFFGetField(t, TIFFTAG_JPEGIFOFFSET, &offset), 0);
+    EXPECT_EQ(cap.errors().size(), errorsBefore)
+        << "last error: " << cap.errors().back();
+}
+
+} // namespace
