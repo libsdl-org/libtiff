@@ -155,18 +155,26 @@
 
 /* define LIBJPEG_ENCAP_EXTERNAL */
 /**
- * @brief Save the calling environment for a later LONGJMP (plain setjmp).
+ * @brief Save the calling environment for a later LONGJMP.
  * @ingroup libtiff_private_ojpeg
  *
  * Expands to setjmp(jbuf), evaluating jbuf once. Used as the controlling
  * expression of an if in each jpeg_*_encap wrapper on sp->exit_jmpbuf;
  * the saved frame is valid only until that wrapper returns.
  *
+ * On MinGW x86_64, _setjmp() is given a NULL frame so that longjmp()
+ * restores the saved registers directly instead of performing an SEH
+ * unwind, which some GCC releases break (see SETJMP in tif_jpeg.c).
+ *
  * @param[out] jbuf JMP_BUF lvalue that receives the saved environment.
  * @return 0 when called directly; the nonzero LONGJMP code (always 1 in
  * this file) when control returns here through LONGJMP.
  */
+#if defined(__MINGW32__) && defined(__x86_64__)
+#define SETJMP(jbuf) _setjmp((jbuf), NULL)
+#else
 #define SETJMP(jbuf) setjmp(jbuf)
+#endif
 /**
  * @brief Jump back to the frame saved by SETJMP (plain longjmp); never
  * returns.
