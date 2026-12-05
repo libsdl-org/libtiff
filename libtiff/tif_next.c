@@ -95,11 +95,13 @@
  * Initialises the whole requested output to white, then checks complete
  * scanline divisibility and decodes available cached input. Requires
  * positive cached row size, nonnegative output extent, matching width and
- * disjoint storage. Malformed spans/runs diagnose and return zero without
- * generally committing local raw cursor progress; output can already be
- * changed. Input exhaustion between rows can end the loop with a successful
- * status and white remaining rows. Normal completion commits raw
- * cursor/counts. No allocation/client I/O or ownership transfer.
+ * disjoint storage. Fractional output diagnoses, zeroes the whole output and
+ * returns zero. Malformed spans/runs diagnose and return zero without
+ * generally committing local raw cursor progress; rows decoded before the
+ * failed one are kept, and the failed row and every row after it are zeroed.
+ * Input exhaustion between rows can end the loop with a successful status and
+ * white remaining rows. Normal completion commits raw cursor/counts. No
+ * allocation/client I/O or ownership transfer.
  *
  * @param[in,out] tif Non-NULL live handle with validated two-bit geometry
  * whose raw cursor and count are updated on success; serialise access.
@@ -135,6 +137,7 @@ static int NeXTDecode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
     if (occ % scanline)
     {
         TIFFErrorExtR(tif, module, "Fractional scanlines cannot be read");
+        _TIFFmemset(buf, 0, occ);
         return (0);
     }
     for (row = buf; cc > 0 && occ > 0; occ -= scanline, row += scanline)
@@ -217,7 +220,7 @@ static int NeXTDecode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
                         TIFFErrorExtR(tif, module,
                                       "Invalid data for scanline %" PRIu32,
                                       tif->tif_dir.td_row);
-                        return (0);
+                        goto fail;
                     }
                     if (cc == 0)
                     {
@@ -236,6 +239,14 @@ static int NeXTDecode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
 bad:
     TIFFErrorExtR(tif, module, "Not enough data for scanline %" PRIu32,
                   tif->tif_dir.td_row);
+fail:
+    /*
+     * Do not leave the white pre-fill or a partly decoded row in the
+     * caller's buffer: zero the failed row and every row after it, as the
+     * other decoders zero the output they did not decode.  occ still counts
+     * the bytes from the start of the failed row to the end of the buffer.
+     */
+    _TIFFmemset(row, 0, occ);
     return (0);
 }
 

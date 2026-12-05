@@ -91,6 +91,9 @@ Bug fixes:
   a strip or tile read from the file mapping is followed by a larger one that
   must be copied, for example because of FillOrder=LSB2MSB (:issue:`984`)
 
+* NeXT: zero the failed row and the rows after it when decoding fails, instead
+  of leaving the white pre-fill and partly decoded pixels (:issue:`1021`)
+
 * TIFFReadRawTile1(): fix signed integer overflow in the mmap bounds check
 
 * tif_read, tif_write: harden the strip row calculation against overflow
