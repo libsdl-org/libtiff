@@ -194,14 +194,16 @@ TEST_F(Webp, LevelAndLosslessTagBehaviour)
     ASSERT_EQ(TIFFGetField(tif, TIFFTAG_WEBP_LEVEL, &value), 1);
     EXPECT_EQ(value, 50);
 
-    /* Enabling lossless silently forces the quality level to 100. */
+    /* Enabling and disabling lossless leaves the level alone (#1025);
+     * the encoder uses quality 100 while lossless is enabled. */
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_WEBP_LOSSLESS, 1), 1);
     ASSERT_EQ(TIFFGetField(tif, TIFFTAG_WEBP_LEVEL, &value), 1);
-    EXPECT_EQ(value, 100);
-    /* Disabling it again does not restore the previous level. */
+    EXPECT_EQ(value, 50);
+    ASSERT_EQ(TIFFGetField(tif, TIFFTAG_WEBP_LOSSLESS, &value), 1);
+    EXPECT_EQ(value, 1);
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_WEBP_LOSSLESS, 0), 1);
     ASSERT_EQ(TIFFGetField(tif, TIFFTAG_WEBP_LEVEL, &value), 1);
-    EXPECT_EQ(value, 100);
+    EXPECT_EQ(value, 50);
 
     ASSERT_EQ(TIFFSetField(tif, TIFFTAG_WEBP_LOSSLESS_EXACT, 0), 1);
     ASSERT_EQ(TIFFGetField(tif, TIFFTAG_WEBP_LOSSLESS_EXACT, &value), 1);
@@ -220,6 +222,81 @@ TEST_F(Webp, LevelAndLosslessTagBehaviour)
     EXPECT_EQ(capture.warnings().size(), 2u);
     EXPECT_TRUE(capture.errors().empty());
     TIFFClose(tif);
+}
+
+TEST_F(Webp, LosslessDoesNotChangeTheLevelUsedForLossyWrites)
+{
+    /* Regression test for #1025: WEBP_LOSSLESS used to overwrite
+     * WEBP_LEVEL with 100, so a lossy write after switching lossless on
+     * and off again used quality 100 instead of the level that was set.
+     * Lossless writes use quality 100 whatever the order of the tags. */
+    constexpr uint32_t kWidth = 32;
+    constexpr uint32_t kLength = 32;
+    const std::vector<uint8_t> pixels = patternPixels(kWidth, kLength, 3);
+
+    enum class Step
+    {
+        level10,
+        level50,
+        lossless,
+        lossy,
+    };
+    auto encode = [&](std::initializer_list<Step> steps)
+    {
+        MemoryTiff mem;
+        TIFF *w = mem.open("w");
+        EXPECT_NE(w, nullptr);
+        if (w == nullptr)
+        {
+            return std::vector<uint8_t>();
+        }
+        setFields(w, kWidth, kLength, kLength);
+        for (Step step : steps)
+        {
+            switch (step)
+            {
+                case Step::level10:
+                    EXPECT_EQ(TIFFSetField(w, TIFFTAG_WEBP_LEVEL, 10), 1);
+                    break;
+                case Step::level50:
+                    EXPECT_EQ(TIFFSetField(w, TIFFTAG_WEBP_LEVEL, 50), 1);
+                    break;
+                case Step::lossless:
+                    EXPECT_EQ(TIFFSetField(w, TIFFTAG_WEBP_LOSSLESS, 1), 1);
+                    break;
+                case Step::lossy:
+                    EXPECT_EQ(TIFFSetField(w, TIFFTAG_WEBP_LOSSLESS, 0), 1);
+                    break;
+            }
+        }
+        EXPECT_EQ(TIFFWriteEncodedStrip(w, 0,
+                                        const_cast<uint8_t *>(pixels.data()),
+                                        static_cast<tmsize_t>(pixels.size())),
+                  static_cast<tmsize_t>(pixels.size()));
+        TIFFClose(w);
+
+        TIFF *r = mem.open("r");
+        EXPECT_NE(r, nullptr);
+        if (r == nullptr)
+        {
+            return std::vector<uint8_t>();
+        }
+        const tmsize_t rawSize = TIFFRawStripSize(r, 0);
+        std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+        EXPECT_EQ(TIFFReadRawStrip(r, 0, raw.data(), rawSize), rawSize);
+        TIFFClose(r);
+        return raw;
+    };
+
+    const std::vector<uint8_t> lossy50 = encode({Step::level50});
+    const std::vector<uint8_t> lossy75 = encode({});
+    ASSERT_FALSE(lossy50.empty());
+    ASSERT_NE(lossy50, lossy75); /* the level matters for this image */
+    EXPECT_EQ(encode({Step::level50, Step::lossless, Step::lossy}), lossy50);
+
+    const std::vector<uint8_t> lossless = encode({Step::lossless});
+    EXPECT_EQ(encode({Step::level10, Step::lossless}), lossless);
+    EXPECT_EQ(encode({Step::lossless, Step::level10}), lossless);
 }
 
 /*
@@ -566,6 +643,37 @@ TEST_F(Webp, GarbageStreamFailsAndZeroFills)
     ASSERT_FALSE(capture.errors().empty());
     EXPECT_TRUE(
         isDiag(capture.errors()[0], "TWebPDecode", {"WebPGetInfo", "failed"}));
+    TIFFClose(tif);
+}
+
+TEST_F(Webp, ScanlineAfterDecodeErrorReportsPreviousError)
+{
+    /* After a decode error, later scanlines of the same strip are refused
+     * with a "previous error" diagnostic from the WebP decoder, not one
+     * that names the Deflate decoder (#1025). */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 4;
+    std::vector<uint8_t> garbage(64);
+    for (size_t i = 0; i < garbage.size(); i++)
+    {
+        garbage[i] = static_cast<uint8_t>(0xA5 ^ (i * 31));
+    }
+
+    MemoryTiff mem;
+    buildWebpFile(mem, garbage, kWidth, kLength, 3);
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> row(kWidth * 3, 0xAA);
+    EXPECT_EQ(TIFFReadScanline(tif, row.data(), 0, 0), -1);
+    const size_t errorsAfterFirst = capture.errors().size();
+    ASSERT_GT(errorsAfterFirst, 0u);
+
+    EXPECT_EQ(TIFFReadScanline(tif, row.data(), 1, 0), -1);
+    ASSERT_GT(capture.errors().size(), errorsAfterFirst);
+    EXPECT_TRUE(isDiag(capture.errors()[errorsAfterFirst], "TWebPDecode",
+                       {"Scanline", "cannot be read due to previous error"}));
+    EXPECT_FALSE(capture.errorsContain("ZIPDecode"));
     TIFFClose(tif);
 }
 
