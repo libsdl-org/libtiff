@@ -30,6 +30,7 @@
 #include <gtest/gtest.h>
 
 #include "raw_tiff.h"
+#include "tiff_image_compare.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
 #include "tool_runner.h"
@@ -333,15 +334,12 @@ TEST(TiffinfoUsage, MissingFileFailsWithDiagnostic)
     EXPECT_NE(result.errors.find("tiffinfo-does-not-exist.tif"),
               std::string::npos)
         << result.errors;
-#if defined(_WIN32)
-    /* The Win32 I/O backend (tif_win32.c) reports a bare "Cannot open". */
-    EXPECT_NE(result.errors.find("Cannot open"), std::string::npos)
-        << result.errors;
-#else
-    EXPECT_NE(result.errors.find("No such file or directory"),
-              std::string::npos)
-        << result.errors;
-#endif
+    /* POSIX TIFFOpen() reports strerror(ENOENT); the Win32 file I/O
+     * path reports a plain "Cannot open". */
+    const bool explained =
+        result.errors.find("No such file or directory") != std::string::npos ||
+        result.errors.find("Cannot open") != std::string::npos;
+    EXPECT_TRUE(explained) << result.errors;
 }
 
 TEST(TiffinfoUsage, NonTiffInputFailsWithDiagnostic)
@@ -1036,6 +1034,61 @@ TEST(TiffinfoRobustness, CorruptStripStopsUnlessIgnoreOptionGiven)
         << continued.errors;
     EXPECT_NE(continued.errors.find("strip 1"), std::string::npos)
         << continued.errors;
+}
+
+/* ====================================================================
+ * Distributed reader files (ported from tiffinfo.sh and the CMake
+ * add_reader_test invocations)
+ * =================================================================== */
+
+TEST(TiffinfoReader, FullFlagsOnExifGpsFile)
+{
+    const ToolResult result =
+        runTiffinfo({"-c", "-D", "-d", "-j", "-s",
+                     tifftest::imagePath("custom_dir_EXIF_GPS.tiff")});
+    EXPECT_EQ(result.exitCode, 0) << result.errors;
+    /* The EXIF and GPS custom directories are found and listed. */
+    expectInOrder(result.output, {
+                                     "EXIFIFDOffset: 738",
+                                     "GPSIFDOffset: 444",
+                                     "--- EXIF directory within directory 0",
+                                     "TIFF Directory at offset 0x2e2 (738)",
+                                     "--- GPS directory within directory 0",
+                                     "TIFF Directory at offset 0x1bc (444)",
+                                 });
+}
+
+TEST(TiffinfoReader, FullFlagsOnSixteenBitGreyscale)
+{
+    const ToolResult result =
+        runTiffinfo({"-c", "-D", "-d", "-j", "-s",
+                     tifftest::imagePath("minisblack-1c-16b.tiff")});
+    EXPECT_EQ(result.exitCode, 0) << result.errors;
+    expectInOrder(result.output, {
+                                     "Bits/Sample: 16",
+                                     "Strip ",
+                                 });
+}
+
+TEST(TiffinfoReader, SubIfdChainsAreTraversed)
+{
+    /* The fixture's directories are LZW-compressed, and tiffinfo fails
+     * on a directory whose codec is not configured. */
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    const ToolResult result =
+        runTiffinfo({tifftest::imagePath("tiff_with_subifd_chain.tif")});
+    EXPECT_EQ(result.exitCode, 0) << result.errors;
+    expectInOrder(result.output,
+                  {
+                      "SubIFD Offsets:  1800  1324",
+                      "--- SubIFD image descriptor tag within TIFF directory 0 "
+                      "with array of 2 SubIFD chains ---",
+                      "--- SubIFD 0 of chain 0 at offset 0x708 (1800):",
+                      "--- SubIFD 0 of chain 1 at offset 0x52c (1324):",
+                  });
 }
 
 } // namespace

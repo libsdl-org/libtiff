@@ -3,6 +3,7 @@
 
 #include "tiff_test_support.h"
 #include "tiffiop.h"
+#include <climits>
 #include <gtest/gtest.h>
 
 #include <cfloat>
@@ -513,4 +514,169 @@ TEST_F(AuxTest, CheckReallocFailureKeepsOriginal)
     EXPECT_TRUE(capture_.errorsContain("Failed to allocate memory for big"));
     // The original block is untouched and still owned by the caller.
     _TIFFfreeExt(tif_, p);
+}
+
+/* ===================================================================== */
+/* ported from test/test_overflow_ext.c                                  */
+/*                                                                       */
+/* The overflow flag of the *Ext() checked arithmetic functions and of   */
+/* _TIFFComputeTileExt(): an overflow returns 0, sets the flag and       */
+/* reports exactly one error; an exact result leaves the flag alone and  */
+/* reports nothing; the flag is never reset, so a chain of operations    */
+/* can share it; a NULL flag is accepted; the functions without the      */
+/* flag are unchanged.                                                   */
+/* ===================================================================== */
+
+TEST_F(AuxTest, ExtArithmeticFlagAndErrorContract)
+{
+    bool ovf;
+    auto errorsBefore = [&] { return capture_.errors().size(); };
+
+    /* Exact results leave the flag alone and report nothing. */
+    size_t n = errorsBefore();
+    ovf = false;
+    EXPECT_EQ(_TIFFMultiply32Ext(tif_, 3, 5, "test", &ovf), 15u);
+    EXPECT_FALSE(ovf);
+    /* A zero product is not an overflow. */
+    EXPECT_EQ(_TIFFMultiply32Ext(tif_, 0, 5, "test", &ovf), 0u);
+    EXPECT_FALSE(ovf);
+    EXPECT_EQ(_TIFFMultiply32Ext(tif_, 5, 0, "test", &ovf), 0u);
+    EXPECT_FALSE(ovf);
+    EXPECT_EQ(_TIFFMultiply32Ext(tif_, 65535, 65537, "test", &ovf), UINT32_MAX);
+    EXPECT_FALSE(ovf);
+    EXPECT_EQ(capture_.errors().size(), n);
+
+    /* An overflow returns 0, sets the flag and reports one error. */
+    n = errorsBefore();
+    ovf = false;
+    EXPECT_EQ(_TIFFMultiply32Ext(tif_, 65536, 65536, "test", &ovf), 0u);
+    EXPECT_TRUE(ovf);
+    EXPECT_EQ(capture_.errors().size(), n + 1);
+
+    n = errorsBefore();
+    ovf = false;
+    EXPECT_EQ(_TIFFAdd64Ext(tif_, 0, 0, "test", &ovf), 0u);
+    EXPECT_FALSE(ovf);
+    EXPECT_EQ(_TIFFAdd64Ext(tif_, UINT64_MAX - 1, 1, "test", &ovf), UINT64_MAX);
+    EXPECT_FALSE(ovf);
+    EXPECT_EQ(capture_.errors().size(), n);
+    ovf = false;
+    EXPECT_EQ(_TIFFAdd64Ext(tif_, UINT64_MAX, 1, "test", &ovf), 0u);
+    EXPECT_TRUE(ovf);
+    EXPECT_EQ(capture_.errors().size(), n + 1);
+
+    n = errorsBefore();
+    ovf = false;
+    EXPECT_EQ(_TIFFCastUInt64ToUInt32Ext(tif_, UINT32_MAX, "test", &ovf),
+              UINT32_MAX);
+    EXPECT_FALSE(ovf);
+    EXPECT_EQ(capture_.errors().size(), n);
+    ovf = false;
+    EXPECT_EQ(_TIFFCastUInt64ToUInt32Ext(tif_, (uint64_t)UINT32_MAX + 1, "test",
+                                         &ovf),
+              0u);
+    EXPECT_TRUE(ovf);
+    EXPECT_EQ(capture_.errors().size(), n + 1);
+
+    /* The flag is never reset, so a chain of operations can share it. */
+    ovf = false;
+    EXPECT_EQ(_TIFFMultiply32Ext(tif_, 65536, 65536, "test", &ovf), 0u);
+    EXPECT_EQ(_TIFFAdd64Ext(tif_, 2, 3, "test", &ovf), 5u);
+    EXPECT_TRUE(ovf);
+
+    /* A NULL flag is accepted, and the functions without it are
+     * unchanged. */
+    EXPECT_EQ(_TIFFMultiply32Ext(tif_, 65536, 65536, "test", nullptr), 0u);
+    EXPECT_EQ(_TIFFMultiply32(tif_, 65536, 65536, "test"), 0u);
+    EXPECT_EQ(_TIFFAdd64(tif_, UINT64_MAX, 1, "test"), 0u);
+    EXPECT_EQ(_TIFFCastUInt64ToUInt32(tif_, (uint64_t)UINT32_MAX + 1, "test"),
+              0u);
+}
+
+TEST_F(AuxTest, ComputeTileExtFlagsTileNumberOverflow)
+{
+    bool ovf;
+    /* 17 tiles of 16x16 per row. */
+    TIFFSetField(tif_, TIFFTAG_IMAGEWIDTH, 17 * 16);
+    TIFFSetField(tif_, TIFFTAG_IMAGELENGTH, 16);
+    TIFFSetField(tif_, TIFFTAG_TILEWIDTH, 16);
+    TIFFSetField(tif_, TIFFTAG_TILELENGTH, 16);
+
+    /* Tile 0 is a valid result, not an overflow. */
+    size_t n = capture_.errors().size();
+    ovf = false;
+    EXPECT_EQ(_TIFFComputeTileExt(tif_, 0, 0, 0, 0, &ovf), 0u);
+    EXPECT_FALSE(ovf);
+    EXPECT_EQ(_TIFFComputeTileExt(tif_, 16 * 16, 0, 0, 0, &ovf), 16u);
+    EXPECT_FALSE(ovf);
+    EXPECT_EQ(capture_.errors().size(), n);
+
+    /* 17 * 0x0FFFFFF0 tiles do not fit in uint32_t. */
+    TIFFSetField(tif_, TIFFTAG_IMAGELENGTH, 0xFFFFFF00U);
+    n = capture_.errors().size();
+    ovf = false;
+    EXPECT_EQ(_TIFFComputeTileExt(tif_, 0, 0xFFFFFE00U, 0, 0, &ovf), 0u);
+    EXPECT_TRUE(ovf);
+    EXPECT_EQ(capture_.errors().size(), n + 1);
+    EXPECT_EQ(TIFFComputeTile(tif_, 0, 0xFFFFFE00U, 0, 0), 0u);
+
+    /* Leave the handle in a state that can be closed. */
+    TIFFSetField(tif_, TIFFTAG_IMAGELENGTH, 16);
+}
+
+/* ===================================================================== */
+/* ported from test/test_parse_uint32.c                                  */
+/*                                                                       */
+/* _TIFFParseUInt32(), the private parser for the                        */
+/* LIBTIFF_STRILE_ARRAY_MAX_RESIZE_COUNT and                             */
+/* LIBTIFF_JPEG_MAX_ALLOWED_SCAN_NUMBER environment variables: invalid,  */
+/* negative and out-of-range input gives the default value.              */
+/* ===================================================================== */
+
+TEST(ParseUInt32, ValidMalformedNegativeAndOutOfRangeInput)
+{
+    struct Case
+    {
+        const char *str;
+        uint32_t maxValue;
+        uint32_t expected;
+    };
+    static const Case kCases[] = {
+        /* Valid input. */
+        {"0", UINT32_MAX, 0},
+        {"100", UINT32_MAX, 100},
+        {"  \t42", UINT32_MAX, 42},
+        {"+42", UINT32_MAX, 42},
+        {"0042", UINT32_MAX, 42},
+        {"4294967295", UINT32_MAX, UINT32_MAX},
+        {"2147483647", INT_MAX, INT_MAX},
+        {"5", 5, 5},
+        /* Missing or malformed input. */
+        {nullptr, UINT32_MAX, 7},
+        {"", UINT32_MAX, 7},
+        {"   ", UINT32_MAX, 7},
+        {"+", UINT32_MAX, 7},
+        {"10x", UINT32_MAX, 7},
+        {"10 ", UINT32_MAX, 7},
+        {"0x10", UINT32_MAX, 7},
+        /* Negative input, which strtoul() would wrap. */
+        {"-0", UINT32_MAX, 7},
+        {"-1", UINT32_MAX, 7},
+        {" -1", UINT32_MAX, 7},
+        {"-4294967295", UINT32_MAX, 7},
+        {"-18446744073709551615", UINT32_MAX, 7},
+        {"-18446744071562067969", INT_MAX, 7},
+        /* Out of range. */
+        {"4294967296", UINT32_MAX, 7},
+        {"18446744073709551617", UINT32_MAX, 7},
+        {"2147483648", INT_MAX, 7},
+        {"6", 5, 7},
+        {"1", 0, 7},
+    };
+    for (const Case &c : kCases)
+    {
+        EXPECT_EQ(_TIFFParseUInt32(c.str, 7, c.maxValue), c.expected)
+            << "input \"" << (c.str ? c.str : "(null)") << "\" max "
+            << c.maxValue;
+    }
 }

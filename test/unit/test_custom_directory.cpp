@@ -39,6 +39,10 @@
 #include "tiff_test_support.h"
 #include "tiffio.h"
 
+/* For the TIFFField/TIFFFieldArray struct definitions used by the ported
+ * custom_dir.c case; every symbol used is exported. */
+#include "tif_dir.h"
+
 namespace
 {
 
@@ -705,5 +709,276 @@ INSTANTIATE_TEST_SUITE_P(CustomDirectory, BadOffset,
                          ::testing::Values(Kind::Exif, Kind::Gps),
                          [](const ::testing::TestParamInfo<Kind> &info)
                          { return std::string(kindName(info.param)); });
+
+/* ===================================================================== */
+/* Ported plain-C custom-directory programs (gtest consolidation batch   */
+/* 5).                                                                   */
+/* ===================================================================== */
+
+/* ported from test/custom_dir.c
+ *
+ * A custom directory whose field array reuses mainline tag numbers with
+ * different types (the "Custom1" pseudo-ImageWidth), the
+ * TIFFCreateCustomDirectory(tif, NULL) regression (issue #916), and an
+ * EXIF IFD plus SubIFD round trip.  The TIFFFieldArray deliberately
+ * declares a count of 2 for its 3-entry array, as the original did. */
+
+constexpr uint32_t kTagSint8 = 65100;
+
+TIFFField kConflictingCustomFields[] = {
+    {TIFFTAG_IMAGEWIDTH, -1, -1, TIFF_ASCII, 0, TIFF_SETGET_ASCII, FIELD_CUSTOM,
+     1, 0, const_cast<char *>("Custom1"), nullptr},
+    {TIFFTAG_DOTRANGE, -1, -1, TIFF_ASCII, 0, TIFF_SETGET_ASCII, FIELD_CUSTOM,
+     1, 0, const_cast<char *>("Custom2"), nullptr},
+    {kTagSint8, -1, -1, TIFF_SBYTE, 0, TIFF_SETGET_SINT8, FIELD_CUSTOM, 1, 0,
+     const_cast<char *>("SINT8"), nullptr},
+};
+
+TIFFFieldArray kConflictingCustomFieldArray = {tfiatOther, 0, 2,
+                                               kConflictingCustomFields};
+
+TEST(CustomDirFile, ConflictingTagsAndNullFieldArray)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    uint64_t dirOffset = 0;
+    uint64_t dirOffset2 = 0;
+    {
+        TiffPtr tif = adopt(mem.open("w+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        unsigned char buf[3] = {0, 127, 255};
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+        ASSERT_NE(TIFFWriteScanline(t, buf, 0, 0), -1);
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+
+        /* An EXIF directory. */
+        ASSERT_EQ(TIFFCreateEXIFDirectory(t), 0);
+        ASSERT_EQ(TIFFSetField(t, EXIFTAG_SPECTRALSENSITIVITY,
+                               "EXIF Spectral Sensitivity"),
+                  1);
+        ASSERT_EQ(TIFFWriteCustomDirectory(t, &dirOffset), 1);
+
+        /* A NULL TIFFFieldArray is an error (issue #916); a default
+         * directory is returned on error, on which mainline tags work but
+         * the custom SINT8 tag does not. */
+        EXPECT_NE(TIFFCreateCustomDirectory(t, nullptr), 0)
+            << "NULL field array was not handled as an error";
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 1), 1);
+        EXPECT_EQ(TIFFSetField(t, kTagSint8, 15), 0)
+            << "TIFFSetField() for the unmerged SINT8 tag did not fail";
+
+        /* A custom directory with tags that conflict with mainline TIFF
+         * tags. */
+        TIFFFreeDirectory(t);
+        ASSERT_EQ(TIFFCreateCustomDirectory(t, &kConflictingCustomFieldArray),
+                  0);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, "*Custom1"), 1)
+            << "can't write pseudo-ImageWidth";
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_DOTRANGE, "*Custom2"), 1)
+            << "can't write pseudo-DotRange";
+        ASSERT_EQ(TIFFWriteCustomDirectory(t, &dirOffset2), 1);
+
+        /* Back to the first directory for the EXIFIFD and SubIFD
+         * pointers. */
+        TIFFSetDirectory(t, 0);
+        TIFFSetField(t, TIFFTAG_EXIFIFD, dirOffset);
+        TIFFSetField(t, TIFFTAG_SUBIFD, 1, &dirOffset2);
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+
+    uint64_t readDirOffset = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_EXIFIFD, &readDirOffset), 1);
+    EXPECT_EQ(readDirOffset, dirOffset);
+
+    uint16_t count16 = 0;
+    uint64_t *dirOffset2Ptr = nullptr;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_SUBIFD, &count16, &dirOffset2Ptr), 1);
+    ASSERT_NE(dirOffset2Ptr, nullptr);
+    EXPECT_EQ(count16, 1);
+    EXPECT_EQ(dirOffset2Ptr[0], dirOffset2);
+
+    char *ascii = nullptr;
+    ASSERT_EQ(TIFFReadEXIFDirectory(t, readDirOffset), 1);
+    ASSERT_EQ(TIFFGetField(t, EXIFTAG_SPECTRALSENSITIVITY, &ascii), 1);
+    EXPECT_STREQ(ascii, "EXIF Spectral Sensitivity");
+
+    ASSERT_EQ(
+        TIFFReadCustomDirectory(t, dirOffset2, &kConflictingCustomFieldArray),
+        1);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGEWIDTH, &ascii), 1);
+    EXPECT_STREQ(ascii, "*Custom1");
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_DOTRANGE, &ascii), 1);
+    EXPECT_STREQ(ascii, "*Custom2");
+}
+
+/* ported from test/test_exif_custom_ifd.c
+ *
+ * The custom-IFD default-field lookup in TIFFReadCustomDirectory()
+ * (merge request !1023): tags not in the custom directory's field array
+ * consult the default TIFF field array before an anonymous field is
+ * created, but only for FIELD_CUSTOM descriptors with a usable get/set
+ * convention and a compatible on-disk type. */
+
+/* Whether the tag is present as an anonymous passcount field readable
+ * with the (count, pointer) convention. */
+::testing::AssertionResult isAnonymousTag(TIFF *tif, uint32_t tag)
+{
+    const TIFFField *fld = TIFFFieldWithTag(tif, tag);
+    if (fld == nullptr)
+    {
+        return ::testing::AssertionFailure()
+               << "tag " << tag << " not registered";
+    }
+    if (!TIFFFieldIsAnonymous(fld))
+    {
+        return ::testing::AssertionFailure()
+               << "tag " << tag << " not anonymous";
+    }
+    if (!TIFFFieldPassCount(fld))
+    {
+        return ::testing::AssertionFailure()
+               << "tag " << tag << " not passcount";
+    }
+    uint32_t count = 0;
+    void *data = nullptr;
+    if (!TIFFGetField(tif, tag, &count, &data) || count == 0 || data == nullptr)
+    {
+        return ::testing::AssertionFailure()
+               << "tag " << tag << " not readable as an anonymous field";
+    }
+    return ::testing::AssertionSuccess();
+}
+
+TEST(ExifCustomIfd, MainIfdTagsStayAnonymous)
+{
+    /* Write a palette ClassicTIFF and read IFD 0 as an EXIF custom
+     * directory: none of its tags are in the EXIF field array, so every
+     * entry takes the default-field lookup path.  ColorMap and
+     * TransferFunction are TIFF_SETGET_OTHER (pre-fix: assert abort in
+     * TIFFFetchNormalTag()); StripOffsets/StripByteCounts are
+     * TIFF_SETGET_UNDEFINED; Compression would invoke
+     * TIFFSetCompressionScheme() if merged.  All must fall back to
+     * anonymous fields and the main IFD must stay readable. */
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 1);
+        TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1);
+        TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8);
+        TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1);
+        TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_PALETTE);
+        TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+        std::vector<uint16_t> cmap(3 * 256, 0);
+        TIFFSetField(t, TIFFTAG_COLORMAP, cmap.data(), cmap.data() + 256,
+                     cmap.data() + 512);
+        std::vector<uint16_t> tf(256, 0);
+        TIFFSetField(t, TIFFTAG_TRANSFERFUNCTION, tf.data());
+        unsigned char pixel = 42;
+        TIFFWriteEncodedStrip(t, 0, &pixel, 1);
+        TIFFWriteDirectory(t);
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    const uint64_t ifd0Off = TIFFCurrentDirOffset(t);
+    /* Pre-fix this hit assert(set_get_field_type != TIFF_SETGET_OTHER). */
+    ASSERT_EQ(TIFFReadEXIFDirectory(t, ifd0Off), 1);
+    EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_COLORMAP));
+    EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_TRANSFERFUNCTION));
+    EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_STRIPOFFSETS));
+    EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_STRIPBYTECOUNTS));
+    EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_COMPRESSION));
+    EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_IMAGEWIDTH));
+
+    /* The main IFD stays readable after being visited as a custom
+     * directory. */
+    ASSERT_EQ(TIFFSetDirectory(t, 0), 1);
+    unsigned char readPixel = 0;
+    ASSERT_EQ(TIFFReadEncodedStrip(t, 0, &readPixel, 1), 1);
+    EXPECT_EQ(readPixel, 42);
+}
+
+/* GPSIFD/EXIFIFD read from a directory that does not define them use the
+ * default scalar descriptor (TIFF_SETGET_UINT64, no passcount) instead of
+ * an anonymous field, in ClassicTIFF (on-disk TIFF_LONG/TIFF_IFD against
+ * a declared TIFF_LONG8) and BigTIFF. */
+void runGpsIfdScalar(const char *mode)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    uint64_t gpsOffWrite = 0;
+    {
+        TiffPtr tif = adopt(mem.open(mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 1);
+        TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1);
+        TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8);
+        TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1);
+        TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+        TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+        /* Reserve space for GPSIFD and EXIFIFD in IFD 0. */
+        TIFFSetField(t, TIFFTAG_GPSIFD, (uint64_t)0);
+        TIFFSetField(t, TIFFTAG_EXIFIFD, (uint64_t)0);
+        unsigned char pixel = 0;
+        TIFFWriteEncodedStrip(t, 0, &pixel, 1);
+        TIFFWriteDirectory(t);
+        /* A non-empty GPS sub-IFD. */
+        TIFFCreateGPSDirectory(t);
+        TIFFSetField(t, GPSTAG_LATITUDEREF, "N");
+        TIFFWriteCustomDirectory(t, &gpsOffWrite);
+        TIFFSetDirectory(t, 0);
+        TIFFSetField(t, TIFFTAG_GPSIFD, gpsOffWrite);
+        TIFFSetField(t, TIFFTAG_EXIFIFD, gpsOffWrite);
+        TIFFWriteDirectory(t);
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    uint64_t gpsOffRead = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_GPSIFD, &gpsOffRead), 1);
+    ASSERT_EQ(gpsOffRead, gpsOffWrite);
+
+    /* Read IFD 0 as a custom (EXIF) directory: GPSIFD and EXIFIFD hit the
+     * default-field lookup and must come out as scalars. */
+    const uint64_t ifd0Off = TIFFCurrentDirOffset(t);
+    ASSERT_EQ(TIFFReadEXIFDirectory(t, ifd0Off), 1);
+    for (const uint32_t tag : {TIFFTAG_GPSIFD, TIFFTAG_EXIFIFD})
+    {
+        SCOPED_TRACE(tag == TIFFTAG_GPSIFD ? "GPSIFD" : "EXIFIFD");
+        const TIFFField *fld = TIFFFieldWithTag(t, tag);
+        ASSERT_NE(fld, nullptr);
+        EXPECT_FALSE(TIFFFieldIsAnonymous(fld))
+            << "not registered with the default scalar definition";
+        EXPECT_FALSE(TIFFFieldPassCount(fld));
+        uint64_t off = 0;
+        ASSERT_EQ(TIFFGetField(t, tag, &off), 1);
+        EXPECT_EQ(off, gpsOffWrite);
+    }
+}
+
+TEST(ExifCustomIfd, GpsIfdScalarClassic) { runGpsIfdScalar("w"); }
+
+TEST(ExifCustomIfd, GpsIfdScalarBigTiff) { runGpsIfdScalar("w8"); }
 
 } // namespace

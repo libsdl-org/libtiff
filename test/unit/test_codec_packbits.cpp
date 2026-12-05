@@ -623,3 +623,129 @@ TEST_F(PackBits, TinyUserRawBufferIsRejectedCleanly)
     EXPECT_TRUE(capture.errorsContain("too small for PackBits encoding"));
     TIFFClose(w);
 }
+
+/* ported from test/test_packbits_small_write_buffer.c
+ *
+ * The PackBits encoder never writes past the end of a small raw data
+ * buffer installed with TIFFWriteBufferSetup(), on either the scanline
+ * path or the strip path.  For every buffer size from 1 to kSwbMaxBuf
+ * the image is written into a buffer followed by a guard region.  The
+ * write must either report an error, or succeed and read back identical
+ * pixels.  The guard must stay untouched in both cases. */
+
+namespace
+{
+
+constexpr uint32_t kSwbWidth = 64;
+constexpr uint32_t kSwbHeight = 2;
+constexpr size_t kSwbMaxBuf = 200;
+/* Buffer sizes from here up must succeed and read back identically. */
+constexpr size_t kSwbSafeMin = kSwbWidth + 3;
+constexpr size_t kSwbGuard = 256;
+constexpr uint8_t kSwbGuardByte = 0xA5;
+
+/* Literal-heavy rows: a single long literal is what overflowed the
+ * buffer. */
+void swbFillImage(uint8_t *img)
+{
+    for (uint32_t y = 0; y < kSwbHeight; y++)
+    {
+        for (uint32_t x = 0; x < kSwbWidth; x++)
+        {
+            img[y * kSwbWidth + x] =
+                (uint8_t)(x * 37u + y * 11u + (x * x) / 5u);
+        }
+    }
+}
+
+void swbTestSize(size_t size, bool stripMode)
+{
+    uint8_t img[kSwbWidth * kSwbHeight];
+    uint8_t readback[kSwbWidth * kSwbHeight];
+    swbFillImage(img);
+
+    std::vector<uint8_t> buf(size + kSwbGuard);
+    memset(buf.data() + size, kSwbGuardByte, kSwbGuard);
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    bool wroteOk = true;
+    {
+        TIFF *tif = mem.open("w", cap.options());
+        ASSERT_NE(tif, nullptr);
+        setFields(tif, kSwbWidth, kSwbHeight, kSwbHeight);
+        ASSERT_EQ(TIFFWriteBufferSetup(tif, buf.data(), (tmsize_t)size), 1)
+            << "size " << size;
+        if (stripMode)
+        {
+            wroteOk =
+                TIFFWriteEncodedStrip(tif, 0, img, (tmsize_t)sizeof(img)) != -1;
+        }
+        else
+        {
+            for (uint32_t y = 0; y < kSwbHeight && wroteOk; y++)
+            {
+                wroteOk =
+                    TIFFWriteScanline(tif, img + y * kSwbWidth, y, 0) == 1;
+            }
+        }
+        TIFFClose(tif);
+    }
+
+    for (size_t i = 0; i < kSwbGuard; i++)
+    {
+        ASSERT_EQ(buf[size + i], kSwbGuardByte)
+            << "size " << size << (stripMode ? " (strip)" : " (scanline)")
+            << ": write past the end of the raw buffer";
+    }
+
+    if (!wroteOk)
+    {
+        ASSERT_LT(size, kSwbSafeMin)
+            << "size " << size << (stripMode ? " (strip)" : " (scanline)")
+            << ": write refused, but this size must succeed";
+        return; /* refused with an error below the safe size: acceptable */
+    }
+
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    if (stripMode)
+    {
+        ASSERT_NE(
+            TIFFReadEncodedStrip(tif, 0, readback, (tmsize_t)sizeof(readback)),
+            -1)
+            << "size " << size
+            << " (strip): reported success but cannot be read";
+    }
+    else
+    {
+        for (uint32_t y = 0; y < kSwbHeight; y++)
+        {
+            ASSERT_EQ(TIFFReadScanline(tif, readback + y * kSwbWidth, y, 0), 1)
+                << "size " << size << " (scanline): reported success but row "
+                << y << " cannot be read";
+        }
+    }
+    TIFFClose(tif);
+    ASSERT_EQ(memcmp(readback, img, sizeof(img)), 0)
+        << "size " << size << (stripMode ? " (strip)" : " (scanline)")
+        << ": reported success but the data differ";
+}
+
+} // namespace
+
+TEST_F(PackBits, SmallWriteBufferNeverOverflowsOnScanlines)
+{
+    for (size_t size = 1; size <= kSwbMaxBuf; size++)
+    {
+        ASSERT_NO_FATAL_FAILURE(swbTestSize(size, false)) << size;
+    }
+}
+
+TEST_F(PackBits, SmallWriteBufferNeverOverflowsOnStrips)
+{
+    for (size_t size = 1; size <= kSwbMaxBuf; size++)
+    {
+        ASSERT_NO_FATAL_FAILURE(swbTestSize(size, true)) << size;
+    }
+}

@@ -26,6 +26,8 @@
 
 #include "tiff_test_support.h"
 #include "tiffio.h"
+#include "tiffiop.h"
+#include <cstring>
 
 namespace
 {
@@ -819,3 +821,388 @@ TEST(OpenOptionsWarnAboutUnknownTags, GovernsFieldWithTagWarning)
 }
 
 } // namespace
+
+/* ===================================================================== */
+/* ported from test/test_open_options.c                                  */
+/*                                                                       */
+/* The scenarios the suite did not yet cover: the TIFFLIB_AT_LEAST()     */
+/* macro, the write-side MaxSingleMemAlloc and MaxCumulatedMemAlloc      */
+/* thresholds (the limits are sizeof(TIFF) + filename-length arithmetic, */
+/* so the exact temp filenames are kept and the tests use real files),   */
+/* the header byte-order harmonisation incl. TIFFUnlinkDirectory() on a  */
+/* swapped BigTIFF, a failed field-table realloc keeping core fields,    */
+/* and the memory limits stopping a 4096-IFD traversal without a         */
+/* TIFFCleanup leak error.                                               */
+/* ===================================================================== */
+
+/* TIFFLIB_AT_LEAST() is a compile-time contract. */
+static_assert(TIFFLIB_AT_LEAST(TIFFLIB_MAJOR_VERSION, TIFFLIB_MINOR_VERSION,
+                               TIFFLIB_MICRO_VERSION),
+              "TIFFLIB_AT_LEAST broken");
+static_assert(TIFFLIB_AT_LEAST(TIFFLIB_MAJOR_VERSION, TIFFLIB_MINOR_VERSION, 0),
+              "TIFFLIB_AT_LEAST broken");
+static_assert(TIFFLIB_AT_LEAST(TIFFLIB_MAJOR_VERSION, 0, 0),
+              "TIFFLIB_AT_LEAST broken");
+static_assert(TIFFLIB_AT_LEAST(TIFFLIB_MAJOR_VERSION - 1, 0, 0),
+              "TIFFLIB_AT_LEAST broken");
+static_assert(!TIFFLIB_AT_LEAST(TIFFLIB_MAJOR_VERSION + 1, 0, 0),
+              "TIFFLIB_AT_LEAST broken");
+static_assert(!TIFFLIB_AT_LEAST(TIFFLIB_MAJOR_VERSION,
+                                TIFFLIB_MINOR_VERSION + 1, 0),
+              "TIFFLIB_AT_LEAST broken");
+static_assert(!TIFFLIB_AT_LEAST(TIFFLIB_MAJOR_VERSION, TIFFLIB_MINOR_VERSION,
+                                TIFFLIB_MICRO_VERSION + 1),
+              "TIFFLIB_AT_LEAST broken");
+
+namespace
+{
+
+/* Write one tiny IFD, as the retired program's write-side fixtures did. */
+void ooWriteWideIfd(TIFF *tif)
+{
+    constexpr uint16_t kSamplesPerPixel = 10000;
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, kSamplesPerPixel);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+}
+
+/* expectWriteDirFail < 0 means the open itself must fail. */
+void ooCheckSingleLimit(tmsize_t limit, bool expectOpenFail,
+                        bool expectWriteDirFail, bool bigTiff)
+{
+    GlobalDiagnostics diag;
+    TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
+    ASSERT_NE(opts, nullptr);
+    TIFFOpenOptionsSetMaxSingleMemAlloc(opts, limit);
+    TIFF *tif =
+        TIFFOpenExt("test_error_handler.tif", bigTiff ? "w8" : "w", opts);
+    TIFFOpenOptionsFree(opts);
+    if (expectOpenFail)
+    {
+        EXPECT_EQ(tif, nullptr)
+            << "TIFFOpenExt() should fail due to the memory limitation";
+        if (tif)
+        {
+            TIFFClose(tif);
+        }
+    }
+    else
+    {
+        ASSERT_NE(tif, nullptr) << "TIFFOpenExt() should succeed";
+        ooWriteWideIfd(tif);
+        EXPECT_EQ(TIFFWriteDirectory(tif) == 0, expectWriteDirFail)
+            << "limit " << limit;
+        TIFFClose(tif);
+    }
+    std::remove("test_error_handler.tif");
+}
+
+void ooCheckCumulatedLimit(tmsize_t limit, bool expectOpenFail,
+                           bool expectWriteDirFail)
+{
+    GlobalDiagnostics diag;
+    TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
+    ASSERT_NE(opts, nullptr);
+    TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, limit);
+    TIFF *tif = TIFFOpenExt("test_error_handler.tif", "w", opts);
+    TIFFOpenOptionsFree(opts);
+    if (expectOpenFail)
+    {
+        EXPECT_EQ(tif, nullptr)
+            << "TIFFOpenExt() should fail due to the memory limitation";
+        if (tif)
+        {
+            TIFFClose(tif);
+        }
+    }
+    else
+    {
+        ASSERT_NE(tif, nullptr) << "TIFFOpenExt() should succeed";
+        ooWriteWideIfd(tif);
+        EXPECT_EQ(TIFFWriteDirectory(tif) == 0, expectWriteDirFail)
+            << "limit " << limit;
+        TIFFClose(tif);
+    }
+    std::remove("test_error_handler.tif");
+}
+
+} // namespace
+
+TEST(OpenOptionsMemLimits, WriteSideSingleAllocationThresholds)
+{
+    constexpr size_t kSpp = 10000;
+    const tmsize_t handleSize =
+        (tmsize_t)(sizeof(TIFF) + strlen("test_error_handler.tif") + 1);
+    for (const bool bigTiff : {false, true})
+    {
+        ASSERT_NO_FATAL_FAILURE(ooCheckSingleLimit(1, true, false, bigTiff))
+            << bigTiff;
+        /* Enough for the handle, not for the 10000-sample
+         * BitsPerSample array the directory write needs. */
+        ASSERT_NO_FATAL_FAILURE(
+            ooCheckSingleLimit(handleSize, false, true, bigTiff))
+            << bigTiff;
+        ASSERT_NO_FATAL_FAILURE(ooCheckSingleLimit(
+            (tmsize_t)(kSpp * sizeof(short)), false, false, bigTiff))
+            << bigTiff;
+    }
+}
+
+TEST(OpenOptionsMemLimits, WriteSideCumulatedAllocationThresholds)
+{
+    const tmsize_t handleSize =
+        (tmsize_t)(sizeof(TIFF) + strlen("test_error_handler.tif") + 1);
+    ASSERT_NO_FATAL_FAILURE(ooCheckCumulatedLimit(1, true, false));
+    ASSERT_NO_FATAL_FAILURE(ooCheckCumulatedLimit(handleSize, false, true));
+    ASSERT_NO_FATAL_FAILURE(
+        ooCheckCumulatedLimit(handleSize + 30000, false, false));
+}
+
+/* ===================================================================== */
+/* Header byte-order harmonisation (test_TIFFheader_swapping)            */
+/* ===================================================================== */
+
+namespace
+{
+
+/* The internal tif_header parameters are always in host byte-order,
+ * whatever mode the file was opened or created with. */
+::testing::AssertionResult ooHeaderInHostOrder(TIFF *tif, const char *mode)
+{
+    if (tif->tif_header.common.tiff_magic != TIFF_BIGENDIAN &&
+        tif->tif_header.common.tiff_magic != TIFF_LITTLEENDIAN)
+    {
+        return ::testing::AssertionFailure()
+               << "bad magic number " << tif->tif_header.common.tiff_magic
+               << " for '" << mode << "'";
+    }
+    if (tif->tif_header.common.tiff_version != TIFF_VERSION_CLASSIC &&
+        tif->tif_header.common.tiff_version != TIFF_VERSION_BIG)
+    {
+        return ::testing::AssertionFailure()
+               << "bad version number " << tif->tif_header.common.tiff_version
+               << " for '" << mode << "'";
+    }
+    if (TIFFIsBigTIFF(tif) && tif->tif_header.big.tiff_offsetsize != 8)
+    {
+        return ::testing::AssertionFailure()
+               << "bad BigTIFF offset-size "
+               << tif->tif_header.big.tiff_offsetsize << " for '" << mode
+               << "'";
+    }
+    return ::testing::AssertionSuccess();
+}
+
+/* Open (and optionally write one IFD to) the file; the header must be in
+ * host byte-order before and after the write.  Returns the open handle
+ * when close is false. */
+void ooOpenAndWrite(const char *filename, const char *mode, bool writeIfd,
+                    bool close, TIFF **tifOut)
+{
+    TIFF *tif = TIFFOpen(filename, mode);
+    if (tifOut != nullptr)
+    {
+        *tifOut = tif;
+    }
+    ASSERT_NE(tif, nullptr) << mode;
+    EXPECT_TRUE(ooHeaderInHostOrder(tif, mode));
+    if (writeIfd)
+    {
+        unsigned char buf[3] = {253, 127, 255};
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1);
+        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+        TIFFWriteScanline(tif, buf, 0, 0);
+        ASSERT_EQ(TIFFWriteDirectory(tif), 1) << mode;
+        EXPECT_TRUE(ooHeaderInHostOrder(tif, mode));
+    }
+    if (close)
+    {
+        TIFFClose(tif);
+        if (tifOut != nullptr)
+        {
+            *tifOut = nullptr;
+        }
+    }
+}
+
+} // namespace
+
+TEST(OpenOptionsHeader, ByteOrderIsHostOrderForEveryModeAndUnlink)
+{
+    /* Provoke swapping and non-swapping on any host; till 4.6.0 the
+     * header fields were swapped or not depending on the open mode. */
+    static const char *const kModes[2][5] = {{"wb", "ab", "w8b", "a8b", "r"},
+                                             {"wl", "al", "w8l", "a8l", "r"}};
+    const char *filename = "test_TIFFheader_swapping.tif";
+    TIFF *tif = nullptr;
+    std::remove(filename);
+
+    for (unsigned i = 0; i < 2; i++)
+    {
+        for (unsigned k = 0; k < 4; k += 2)
+        {
+            /* Create, reopen in append, reopen read-only. */
+            ASSERT_NO_FATAL_FAILURE(
+                ooOpenAndWrite(filename, kModes[i][k], false, true, &tif));
+            ASSERT_NO_FATAL_FAILURE(
+                ooOpenAndWrite(filename, kModes[i][k + 1], true, true, &tif));
+            ASSERT_NO_FATAL_FAILURE(
+                ooOpenAndWrite(filename, kModes[i][4], false, true, &tif));
+            std::remove(filename);
+        }
+
+        for (unsigned k = 1; k < 4; k += 2)
+        {
+            /* Two IFDs written in append mode on a non-existing file,
+             * then TIFFUnlinkDirectory(1): before the fix,
+             * TIFFSetDirectory() failed on a swapped BigTIFF because
+             * TIFFUnlinkDirectory() stored tiff_diroff in the wrong
+             * byte-order. */
+            ASSERT_NO_FATAL_FAILURE(
+                ooOpenAndWrite(filename, kModes[i][k], true, true, &tif));
+            ASSERT_NO_FATAL_FAILURE(
+                ooOpenAndWrite(filename, kModes[i][k], true, false, &tif));
+            ASSERT_NE(tif, nullptr);
+            EXPECT_EQ(TIFFUnlinkDirectory(tif, 1), 1) << kModes[i][k];
+            EXPECT_TRUE(ooHeaderInHostOrder(tif, kModes[i][k]));
+            EXPECT_EQ(TIFFSetDirectory(tif, 0), 1)
+                << "TIFFSetDirectory(0) after TIFFUnlinkDirectory(1) in "
+                << kModes[i][k];
+            TIFFClose(tif);
+            std::remove(filename);
+        }
+    }
+    std::remove(filename);
+}
+
+/* ===================================================================== */
+/* Field-table allocation failure (test_field_table_allocation_failure)  */
+/* ===================================================================== */
+
+TEST(OpenOptionsMemLimits, FailedFieldTableReallocKeepsCoreFields)
+{
+    const char *filename = "test_field_table_allocation_failure.tif";
+    unsigned rejected = 0;
+    TIFFFieldInfo fields[64];
+    static char name[] = "budget field";
+    for (unsigned i = 0; i < 64; ++i)
+    {
+        const TIFFFieldInfo field = {(ttag_t)(65000 + i), 1, 1, TIFF_LONG,
+                                     FIELD_CUSTOM,        1, 0, name};
+        fields[i] = field;
+    }
+    GlobalDiagnostics diag;
+    for (tmsize_t limit = 1024; limit <= 16384; limit += 32)
+    {
+        TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
+        ASSERT_NE(opts, nullptr);
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, limit);
+        TIFF *tif = TIFFOpenExt(filename, "w", opts);
+        TIFFOpenOptionsFree(opts);
+        if (!tif)
+        {
+            continue;
+        }
+        if (TIFFMergeFieldInfo(tif, fields, 64) != 0)
+        {
+            ++rejected;
+            EXPECT_NE(TIFFFieldWithTag(tif, TIFFTAG_IMAGEWIDTH), nullptr)
+                << "a failed field-table realloc dropped the core fields "
+                   "(limit "
+                << limit << ")";
+        }
+        TIFFSetMode(tif, 0);
+        TIFFClose(tif);
+    }
+    std::remove(filename);
+    EXPECT_GT(rejected, 0u)
+        << "no limit in the scanned range made TIFFMergeFieldInfo() fail";
+}
+
+/* ===================================================================== */
+/* Memory limits stop a long directory traversal                         */
+/* (test_TIFFOpenOptionsMemoryLimitsDirectoryTraversal)                  */
+/* ===================================================================== */
+
+TEST(OpenOptionsMemLimits, LimitsStopDirectoryTraversalWithoutLeaks)
+{
+    static const char filename[] = "test_open_options_many_directories.tif";
+    constexpr uint32_t kDirectoryCount = 4096;
+    const tmsize_t limit =
+        (tmsize_t)(sizeof(TIFF) + strlen(filename) + 1 + 30000);
+    {
+        TIFF *tif = TIFFOpen(filename, "w");
+        ASSERT_NE(tif, nullptr);
+        for (uint32_t i = 0; i < kDirectoryCount; ++i)
+        {
+            uint8_t pixel = (uint8_t)i;
+            ASSERT_TRUE(
+                TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1) &&
+                TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1) &&
+                TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8) &&
+                TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1) &&
+                TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1) &&
+                TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE) &&
+                TIFFSetField(tif, TIFFTAG_PHOTOMETRIC,
+                             PHOTOMETRIC_MINISBLACK) &&
+                TIFFWriteScanline(tif, &pixel, 0, 0) >= 0 &&
+                TIFFWriteDirectory(tif))
+                << "cannot write directory " << i;
+        }
+        TIFFClose(tif);
+    }
+
+    struct Capture
+    {
+        static int handler(TIFF *, void *userData, const char *module,
+                           const char *, va_list)
+        {
+            if (module != nullptr && strcmp(module, "TIFFCleanup") == 0)
+            {
+                *(bool *)userData = true;
+            }
+            return 1;
+        }
+    };
+
+    for (const bool singleLimit : {false, true})
+    {
+        bool cleanupError = false;
+        TIFFOpenOptions *opts = TIFFOpenOptionsAlloc();
+        ASSERT_NE(opts, nullptr);
+        if (singleLimit)
+        {
+            /* TIFFReadDirectory() exceeds the single limit when
+             * TIFFHashSetRehash() grows the table.  Accounting stays on
+             * so TIFFCleanup can detect leaks; the cumulative limit is
+             * far above what this fixture can allocate. */
+            TIFFOpenOptionsSetMaxSingleMemAlloc(opts, limit);
+            TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, 16 * 1024 * 1024);
+        }
+        else
+        {
+            /* TIFFReadDirectory() triggers the cumulated limit when
+             * allocating a new directory. */
+            TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, limit);
+        }
+        TIFFOpenOptionsSetErrorHandlerExtR(opts, Capture::handler,
+                                           &cleanupError);
+        TIFF *tif = TIFFOpenExt(filename, "rm", opts);
+        TIFFOpenOptionsFree(opts);
+        ASSERT_NE(tif, nullptr) << "single " << singleLimit;
+        uint32_t directoriesRead = 1;
+        while (TIFFReadDirectory(tif))
+        {
+            ++directoriesRead;
+        }
+        EXPECT_LT(directoriesRead, kDirectoryCount)
+            << (singleLimit ? "single-allocation" : "cumulative")
+            << " memory limit did not stop the directory traversal";
+        TIFFClose(tif);
+        EXPECT_FALSE(cleanupError)
+            << (singleLimit ? "single-allocation" : "cumulative")
+            << " traversal leaked tracked memory";
+    }
+    std::remove(filename);
+}

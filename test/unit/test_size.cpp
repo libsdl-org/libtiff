@@ -1580,4 +1580,257 @@ TEST_P(SizeTest, NearMaxDimensionsCountAsZero)
     EXPECT_TRUE(cap_.warnings().empty());
 }
 
+/* ===================================================================== */
+/* ported from test/test_negative_size_args.c                            */
+/*                                                                       */
+/* Size arguments other than -1 must not be negative in the strip and    */
+/* tile read and write APIs, and in TIFFReadFromUserBuffer() for its     */
+/* output size: a negative size is refused and the caller buffer is not  */
+/* touched.  In the read APIs -1 keeps its whole-strip/-tile meaning;    */
+/* the raw writers and the user-buffer output size have no sentinel and  */
+/* reject every negative value, -1 included.  (The program's comment     */
+/* said it tested -1 and -100 on TIFFWriteRawStrip for classic files,    */
+/* but its code only tested -1 there; the port follows the code.)        */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr int kNegWidth = 64;
+constexpr int kNegLength = 64;
+constexpr int kNegDataSize = kNegWidth * kNegLength;
+constexpr int kNegSmallSize = 64;
+constexpr int kNegGuard = 64;
+constexpr uint8_t kNegGuardByte = 0xA5;
+constexpr uint8_t kNegPattern = 0x3C;
+
+std::vector<uint8_t> negativeSizeImage()
+{
+    std::vector<uint8_t> image(kNegDataSize);
+    uint32_t x = 12345u;
+    for (size_t i = 0; i < image.size(); i++)
+    {
+        x = x * 1103515245u + 12345u;
+        image[i] = (uint8_t)(x >> 16);
+    }
+    return image;
+}
+
+void setNegativeSizeTags(TIFF *tif)
+{
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, (uint32_t)kNegWidth);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, (uint32_t)kNegLength);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, (uint16_t)1);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, (uint16_t)8);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+}
+
+/* Write the image as one strip or one tile. */
+void makeNegativeSizeFile(MemoryTiff &mem, ErrorCapture &cap, bool tiled)
+{
+    const std::vector<uint8_t> image = negativeSizeImage();
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    setNegativeSizeTags(t);
+    if (tiled)
+    {
+        TIFFSetField(t, TIFFTAG_TILEWIDTH, (uint32_t)kNegWidth);
+        TIFFSetField(t, TIFFTAG_TILELENGTH, (uint32_t)kNegLength);
+        ASSERT_EQ(TIFFWriteEncodedTile(t, 0,
+                                       const_cast<uint8_t *>(image.data()),
+                                       (tmsize_t)kNegDataSize),
+                  (tmsize_t)kNegDataSize);
+    }
+    else
+    {
+        TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, (uint32_t)kNegLength);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0,
+                                        const_cast<uint8_t *>(image.data()),
+                                        (tmsize_t)kNegDataSize),
+                  (tmsize_t)kNegDataSize);
+    }
+}
+
+/* A small buffer filled with the pattern, followed by guard bytes. */
+std::vector<uint8_t> guardedPatternBuffer(size_t size)
+{
+    std::vector<uint8_t> buf(size + kNegGuard);
+    memset(buf.data(), kNegPattern, size);
+    memset(buf.data() + size, kNegGuardByte, kNegGuard);
+    return buf;
+}
+
+::testing::AssertionResult bufferUntouched(const std::vector<uint8_t> &buf,
+                                           size_t size)
+{
+    for (size_t i = 0; i < size; i++)
+    {
+        if (buf[i] != kNegPattern)
+        {
+            return ::testing::AssertionFailure()
+                   << "byte " << i << " of the caller buffer was written";
+        }
+    }
+    for (size_t i = 0; i < kNegGuard; i++)
+    {
+        if (buf[size + i] != kNegGuardByte)
+        {
+            return ::testing::AssertionFailure()
+                   << "guard byte " << i << " was written";
+        }
+    }
+    return ::testing::AssertionSuccess();
+}
+
+} // namespace
+
+TEST(NegativeSizeArgs, EncodedReadsRefuseNegativeSizes)
+{
+    for (const bool tiled : {false, true})
+    {
+        SCOPED_TRACE(tiled ? "tiled" : "striped");
+        MemoryTiff mem;
+        ErrorCapture cap;
+        ASSERT_NO_FATAL_FAILURE(makeNegativeSizeFile(mem, cap, tiled));
+        TiffPtr tif = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+
+        std::vector<uint8_t> small = guardedPatternBuffer(kNegSmallSize);
+        const tmsize_t r =
+            tiled ? TIFFReadEncodedTile(t, 0, small.data(), (tmsize_t)-2)
+                  : TIFFReadEncodedStrip(t, 0, small.data(), (tmsize_t)-2);
+        EXPECT_EQ(r, (tmsize_t)-1) << "size -2 was accepted";
+        EXPECT_TRUE(bufferUntouched(small, kNegSmallSize));
+
+        std::vector<uint8_t> full = guardedPatternBuffer(kNegDataSize);
+        const tmsize_t ctrl =
+            tiled ? TIFFReadEncodedTile(t, 0, full.data(), (tmsize_t)-1)
+                  : TIFFReadEncodedStrip(t, 0, full.data(), (tmsize_t)-1);
+        EXPECT_EQ(ctrl, (tmsize_t)kNegDataSize) << "the size -1 control failed";
+    }
+}
+
+TEST(NegativeSizeArgs, RawReadsRefuseNegativeSizes)
+{
+    for (const bool tiled : {false, true})
+    {
+        SCOPED_TRACE(tiled ? "tiled" : "striped");
+        MemoryTiff mem;
+        ErrorCapture cap;
+        ASSERT_NO_FATAL_FAILURE(makeNegativeSizeFile(mem, cap, tiled));
+        TiffPtr tif = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+
+        std::vector<uint8_t> small = guardedPatternBuffer(kNegSmallSize);
+        const tmsize_t r =
+            tiled ? TIFFReadRawTile(t, 0, small.data(), (tmsize_t)-2)
+                  : TIFFReadRawStrip(t, 0, small.data(), (tmsize_t)-2);
+        EXPECT_EQ(r, (tmsize_t)-1) << "size -2 was accepted";
+        EXPECT_TRUE(bufferUntouched(small, kNegSmallSize));
+
+        std::vector<uint8_t> full = guardedPatternBuffer(kNegDataSize);
+        const tmsize_t ctrl =
+            tiled ? TIFFReadRawTile(t, 0, full.data(), (tmsize_t)-1)
+                  : TIFFReadRawStrip(t, 0, full.data(), (tmsize_t)-1);
+        EXPECT_EQ(ctrl, (tmsize_t)kNegDataSize) << "the size -1 control failed";
+    }
+}
+
+TEST(NegativeSizeArgs, UserBufferOutputRefusesEveryNegativeSize)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ASSERT_NO_FATAL_FAILURE(makeNegativeSizeFile(mem, cap, false));
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+
+    std::vector<uint8_t> in(kNegDataSize);
+    ASSERT_EQ(TIFFReadRawStrip(t, 0, in.data(), (tmsize_t)kNegDataSize),
+              (tmsize_t)kNegDataSize);
+
+    /* Output sizes -2 and -1 have no sentinel here: both are refused. */
+    for (const tmsize_t bad : {(tmsize_t)-2, (tmsize_t)-1})
+    {
+        SCOPED_TRACE((long)bad);
+        std::vector<uint8_t> small = guardedPatternBuffer(kNegSmallSize);
+        EXPECT_EQ(TIFFReadFromUserBuffer(t, 0, in.data(),
+                                         (tmsize_t)kNegDataSize, small.data(),
+                                         bad),
+                  0)
+            << "a negative output size was accepted";
+        EXPECT_TRUE(bufferUntouched(small, kNegSmallSize));
+    }
+    std::vector<uint8_t> full = guardedPatternBuffer(kNegDataSize);
+    EXPECT_EQ(TIFFReadFromUserBuffer(t, 0, in.data(), (tmsize_t)kNegDataSize,
+                                     full.data(), (tmsize_t)kNegDataSize),
+              1)
+        << "the positive control failed";
+}
+
+TEST(NegativeSizeArgs, RawWritersRefuseNegativeSizes)
+{
+    std::vector<uint8_t> image = negativeSizeImage();
+    const std::vector<uint8_t> pristine = image;
+
+    {
+        /* BigTIFF raw strip write with -100. */
+        MemoryTiff mem;
+        ErrorCapture cap;
+        TiffPtr tif = adopt(mem.open("w8", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        setNegativeSizeTags(t);
+        TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, (uint32_t)kNegLength);
+        EXPECT_EQ(TIFFWriteRawStrip(t, 0, image.data(), (tmsize_t)-100),
+                  (tmsize_t)-1)
+            << "TIFFWriteRawStrip (BigTIFF) accepted a negative count";
+        EXPECT_EQ(image, pristine);
+    }
+    {
+        /* Classic raw strip write: -1 is refused and a positive write
+         * still succeeds afterwards. */
+        MemoryTiff mem;
+        ErrorCapture cap;
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        setNegativeSizeTags(t);
+        TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, (uint32_t)kNegLength);
+        EXPECT_EQ(TIFFWriteRawStrip(t, 0, image.data(), (tmsize_t)-1),
+                  (tmsize_t)-1)
+            << "TIFFWriteRawStrip accepted size -1";
+        EXPECT_EQ(image, pristine);
+        EXPECT_EQ(TIFFWriteRawStrip(t, 0, image.data(), (tmsize_t)kNegDataSize),
+                  (tmsize_t)kNegDataSize)
+            << "the positive control failed after a rejected write";
+    }
+    {
+        /* Raw tile write: -1 and -100 are refused, then a positive write
+         * succeeds. */
+        MemoryTiff mem;
+        ErrorCapture cap;
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        setNegativeSizeTags(t);
+        TIFFSetField(t, TIFFTAG_TILEWIDTH, (uint32_t)kNegWidth);
+        TIFFSetField(t, TIFFTAG_TILELENGTH, (uint32_t)kNegLength);
+        for (const tmsize_t bad : {(tmsize_t)-1, (tmsize_t)-100})
+        {
+            EXPECT_EQ(TIFFWriteRawTile(t, 0, image.data(), bad), (tmsize_t)-1)
+                << "TIFFWriteRawTile accepted size " << (long)bad;
+            EXPECT_EQ(image, pristine);
+        }
+        EXPECT_EQ(TIFFWriteRawTile(t, 0, image.data(), (tmsize_t)kNegDataSize),
+                  (tmsize_t)kNegDataSize)
+            << "the positive control failed after a rejected write";
+    }
+}
+
 } // namespace

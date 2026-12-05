@@ -50,8 +50,31 @@ which make || which ninja || { echo "Neither make nor ninja found in Cygwin"; ex
 cmake --version
 gcc --version || { echo "gcc not found in Cygwin"; exit 1; }
 
+# GoogleTest is not packaged for Cygwin: fetch the pinned release and
+# build it inside the build tree, then point the libtiff configure at it.
+GTEST_VERSION="v1.18.0"
+GTEST_DIR="${SOURCE_DIR}/cmake-gtest"
+echo ""
+echo "============================================================"
+echo "Building GoogleTest ${GTEST_VERSION}"
+echo "============================================================"
+rm -rf "$GTEST_DIR"
+# A Windows git may serve the clone, so hand it a mixed-style path.
+git clone --depth 1 --branch "$GTEST_VERSION" \
+    https://github.com/google/googletest "$(cygpath -m "${GTEST_DIR}/src")"
+cmake -G "$GENERATOR" \
+    -S "${GTEST_DIR}/src" -B "${GTEST_DIR}/build" \
+    -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+    -DCMAKE_INSTALL_PREFIX="${GTEST_DIR}/install" \
+    -DBUILD_SHARED_LIBS=OFF
+cmake --build "${GTEST_DIR}/build" --config "$BUILD_TYPE"
+cmake --build "${GTEST_DIR}/build" --config "$BUILD_TYPE" --target install
+
 # Configure CMake options
 CMAKE_OPTS="-Dfatal-warnings=ON -Dextra-warnings=ON -Dcxx-compat-warnings=ON"
+# The unit tests are a hard requirement in CI; fail loudly without GoogleTest.
+CMAKE_OPTS="$CMAKE_OPTS -Dunit-tests:BOOL=ON"
+CMAKE_OPTS="$CMAKE_OPTS -DGTest_ROOT=${GTEST_DIR}/install"
 CMAKE_OPTS="$CMAKE_OPTS -DCMAKE_UNITY_BUILD=ON"
 
 # Disable docs due to potential Sphinx issues on Cygwin

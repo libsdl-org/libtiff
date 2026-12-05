@@ -25,6 +25,11 @@
 #include <vector>
 
 #if defined(_WIN32)
+/* Keep windows.h from defining the min/max macros, which break
+ * std::min/std::max in the suites that include this header. */
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <process.h>
 #include <windows.h>
 #else
@@ -62,7 +67,12 @@ inline std::string toolPath(const char *name)
 namespace internal
 {
 
-inline std::string slurpAndRemove(const std::string &path)
+/* With raw false, the capture is treated as text: the tools write text
+ * to stdout and stderr, which the Windows C runtime expands to CRLF
+ * line endings, and the tests assert on the POSIX text, so CRLF is
+ * folded back to LF.  Raw capture (runToolRaw) returns the bytes
+ * exactly as written, for tools that emit binary output on stdout. */
+inline std::string slurpAndRemove(const std::string &path, bool raw = false)
 {
     std::ostringstream text;
     {
@@ -70,25 +80,16 @@ inline std::string slurpAndRemove(const std::string &path)
         text << in.rdbuf();
     }
     std::remove(path.c_str());
-    return text.str();
-}
-
-/* The tools write standard output and standard error in text mode, which
- * on Windows turns each "\n" into "\r\n".  Undo that, so that tests can
- * compare captured text with the same expectations on every platform. */
-inline std::string normalizeNewlines(std::string text)
-{
-    std::string::size_type out = 0;
-    for (std::string::size_type in = 0; in < text.size(); in++)
+    std::string captured = text.str();
+    if (!raw)
     {
-        if (text[in] == '\r' && in + 1 < text.size() && text[in + 1] == '\n')
+        std::string::size_type at = 0;
+        while ((at = captured.find("\r\n", at)) != std::string::npos)
         {
-            continue;
+            captured.erase(at, 1);
         }
-        text[out++] = text[in];
     }
-    text.resize(out);
-    return text;
+    return captured;
 }
 
 /* A fresh name for a capture file in the current working directory. */
@@ -142,7 +143,8 @@ inline std::string quoteArgument(const std::string &arg)
 }
 
 inline ToolResult runTool(const std::string &exe,
-                          const std::vector<std::string> &args)
+                          const std::vector<std::string> &args,
+                          bool rawStdout = false)
 {
     ToolResult result;
     const std::string outPath = internal::captureName("out");
@@ -202,17 +204,16 @@ inline ToolResult runTool(const std::string &exe,
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }
-    result.output =
-        internal::normalizeNewlines(internal::slurpAndRemove(outPath));
-    result.errors =
-        internal::normalizeNewlines(internal::slurpAndRemove(errPath));
+    result.output = internal::slurpAndRemove(outPath, rawStdout);
+    result.errors = internal::slurpAndRemove(errPath);
     return result;
 }
 
 #else /* POSIX */
 
 inline ToolResult runTool(const std::string &exe,
-                          const std::vector<std::string> &args)
+                          const std::vector<std::string> &args,
+                          bool rawStdout = false)
 {
     ToolResult result;
     const std::string outPath = internal::captureName("out");
@@ -269,7 +270,7 @@ inline ToolResult runTool(const std::string &exe,
             }
         }
     }
-    result.output = internal::slurpAndRemove(outPath);
+    result.output = internal::slurpAndRemove(outPath, rawStdout);
     result.errors = internal::slurpAndRemove(errPath);
     return result;
 }
@@ -281,6 +282,14 @@ inline ToolResult runTool(const char *name,
                           const std::vector<std::string> &args)
 {
     return runTool(toolPath(name), args);
+}
+
+/* As runTool, but the captured stdout keeps its bytes exactly as the
+ * tool wrote them (no CRLF folding), for binary output such as PDF. */
+inline ToolResult runToolRaw(const char *name,
+                             const std::vector<std::string> &args)
+{
+    return runTool(toolPath(name), args, true);
 }
 
 } // namespace tifftest

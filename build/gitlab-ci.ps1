@@ -90,7 +90,8 @@ function Initialize-Vcpkg {
             "liblzma",        # LZMA codec
             "zstd",           # ZSTD codec
             "libwebp",        # WebP codec
-            "lerc"            # LERC codec
+            "lerc",           # LERC codec
+            "gtest"           # Unit test framework (unit tests are required)
         )
 
         # Determine triplet based on LinkType.  Static libraries use
@@ -152,7 +153,10 @@ function Invoke-CMakeConfigure {
             "-DCMAKE_UNITY_BUILD=ON",
             "-Dfatal-warnings=ON",
             "-Dextra-warnings=ON",
-            "-Dcxx-compat-warnings=ON"
+            "-Dcxx-compat-warnings=ON",
+            # The unit tests are a hard requirement in CI; fail loudly
+            # without GoogleTest.
+            "-Dunit-tests:BOOL=ON"
         )
 
         # Add vcpkg toolchain if available

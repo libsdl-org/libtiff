@@ -32,13 +32,19 @@
 
 #include <gtest/gtest.h>
 
+#include "tiff_image_compare.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
+
+/* For the tif_rawdata/tif_rawdatasize/TIFF_MYBUFFER checks of the ported
+ * test_read_buffer_setup.c, under the batch's internal-header ruling. */
+#include "tiffiop.h"
 
 namespace
 {
 
 using tifftest::ErrorCapture;
+using tifftest::isDiag;
 using tifftest::MemoryTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
@@ -1240,5 +1246,1665 @@ TEST(StripIODeflate, EncodedRoundTripAndUserBuffer)
     EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
+
+/* ===================================================================== */
+/* Ported plain-C strip write-path programs (gtest consolidation batch   */
+/* 5).                                                                   */
+/* ===================================================================== */
+
+/* ported from test/strip_rw.c (with the strip.c loop helpers and the one
+ * live array of test_arrays.c)
+ *
+ * Uncompressed single-sample strip round trips for four geometries: a
+ * single-line image, a single-column image, and a 37x23 image with one
+ * row and with all rows per strip. */
+
+/* The 851-byte (37*23) deterministic pattern standing in for the retired
+ * test_arrays.c byte_array1. */
+constexpr uint32_t kStripXSize = 37;
+constexpr uint32_t kStripYSize = 23;
+
+std::vector<uint8_t> stripPattern()
+{
+    std::vector<uint8_t> data(kStripXSize * kStripYSize);
+    for (size_t i = 0; i < data.size(); i++)
+    {
+        data[i] = static_cast<uint8_t>(i * 7u + 3u);
+    }
+    return data;
+}
+
+/* The write/read/verify cycle of create_image_striped() and
+ * read_image_striped(): write the array as encoded strips, reopen, check
+ * the tags and compare every strip (reading with size -1). */
+void stripRoundTrip(uint32_t width, uint32_t length, uint32_t rowsPerStrip)
+{
+    const std::vector<uint8_t> array = stripPattern();
+    const tmsize_t size = (tmsize_t)array.size();
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, width), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, length), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, rowsPerStrip), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+
+        const tmsize_t stripsize = TIFFStripSize(t);
+        ASSERT_NE(stripsize, 0);
+        const tstrip_t nstrips = TIFFNumberOfStrips(t);
+        tstrip_t strip = 0;
+        for (tmsize_t offset = 0; offset < size && strip < nstrips;
+             offset += stripsize, strip++)
+        {
+            const tmsize_t bufsize = std::min(size - offset, stripsize);
+            ASSERT_EQ(TIFFWriteEncodedStrip(
+                          t, strip,
+                          const_cast<uint8_t *>(array.data()) + offset,
+                          bufsize),
+                      bufsize)
+                << "strip " << strip;
+        }
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    EXPECT_EQ(TIFFIsTiled(t), 0);
+    uint32_t u32 = 0;
+    uint16_t u16 = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGEWIDTH, &u32), 1);
+    EXPECT_EQ(u32, width);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &u32), 1);
+    EXPECT_EQ(u32, length);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_BITSPERSAMPLE, &u16), 1);
+    EXPECT_EQ(u16, 8);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_PHOTOMETRIC, &u16), 1);
+    EXPECT_EQ(u16, PHOTOMETRIC_MINISBLACK);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_SAMPLESPERPIXEL, &u16), 1);
+    EXPECT_EQ(u16, 1);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_ROWSPERSTRIP, &u32), 1);
+    EXPECT_EQ(u32, rowsPerStrip);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_PLANARCONFIG, &u16), 1);
+    EXPECT_EQ(u16, PLANARCONFIG_CONTIG);
+
+    const tmsize_t stripsize = TIFFStripSize(t);
+    ASSERT_NE(stripsize, 0);
+    const tstrip_t nstrips = TIFFNumberOfStrips(t);
+    std::vector<uint8_t> buf((size_t)stripsize);
+    tstrip_t strip = 0;
+    for (tmsize_t offset = 0; offset < size && strip < nstrips;
+         offset += stripsize, strip++)
+    {
+        const tmsize_t bufsize = std::min(size - offset, stripsize);
+        ASSERT_EQ(TIFFReadEncodedStrip(t, strip, buf.data(), -1), bufsize)
+            << "strip " << strip;
+        ASSERT_EQ(memcmp(buf.data(), array.data() + offset, (size_t)bufsize), 0)
+            << "wrong data read for strip " << strip;
+    }
+}
+
+TEST(StripRw, RoundTripGeometries)
+{
+    struct Geometry
+    {
+        const char *name;
+        uint32_t width;
+        uint32_t length;
+        uint32_t rowsPerStrip;
+    };
+    const Geometry kGeometries[] = {
+        {"single line", kStripXSize * kStripYSize, 1, 1},
+        {"single column", 1, kStripXSize * kStripYSize, 1},
+        {"one row per strip", kStripXSize, kStripYSize, 1},
+        {"all rows in one strip", kStripXSize, kStripYSize, kStripYSize},
+    };
+    for (const Geometry &g : kGeometries)
+    {
+        SCOPED_TRACE(g.name);
+        ASSERT_NO_FATAL_FAILURE(
+            stripRoundTrip(g.width, g.length, g.rowsPerStrip));
+    }
+}
+
+/* ported from test/test_append_to_strip.c
+ *
+ * TIFFAppendToStrip() through TIFFWriteRawStrip() (issue #489): raw
+ * one-byte writes append to the open strip, and the strip byte counts
+ * come out as {5, 4} for 9 rows at 5 rows per strip. */
+TEST(AppendToStrip, RawWritesAppendToTheOpenStrip)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_NONE), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 9), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 5), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        for (int row = 0; row < 9; ++row)
+        {
+            char c = (char)row;
+            const int strip = row < 5 ? 0 : 1;
+            ASSERT_EQ(TIFFWriteRawStrip(t, (uint32_t)strip, &c, 1), 1)
+                << "row " << row;
+        }
+    }
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    toff_t *byteCounts = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_STRIPBYTECOUNTS, &byteCounts), 1);
+    ASSERT_NE(byteCounts, nullptr);
+    EXPECT_EQ(byteCounts[0], 5u);
+    EXPECT_EQ(byteCounts[1], 4u);
+    for (int row = 0; row < 9; ++row)
+    {
+        char c = -1;
+        ASSERT_EQ(TIFFReadScanline(tif.get(), &c, (uint32_t)row, 0), 1);
+        EXPECT_EQ(c, (char)row) << "scanline " << row;
+    }
+}
+
+/* ported from test/test_write_after_read_same_strip.c
+ *
+ * Write scanlines of a strip, read that strip back, then write to it
+ * again on the same handle.  Reading tears down the encoder state of the
+ * WebP, ZSTD, Deflate, LZMA and LERC codecs; the second write must fail
+ * cleanly instead of using it (it used to crash or hit an assertion). */
+struct WarsCodec
+{
+    uint16_t compression;
+    const char *name;
+};
+
+/* One parameter instance per codec, so a codec missing from the build
+ * reports SKIPPED instead of silently passing. */
+class WriteAfterReadSameStrip : public ::testing::TestWithParam<WarsCodec>
+{
+};
+
+TEST_P(WriteAfterReadSameStrip, SecondWriteFailsCleanly)
+{
+    constexpr int kW = 16;
+    constexpr int kH = 16;
+    constexpr int kRps = 8;
+    constexpr int kSpp = 4;
+    const WarsCodec &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+    {
+        GTEST_SKIP() << c.name << " codec not configured";
+    }
+    MemoryTiff mem;
+    ErrorCapture cap;
+    unsigned char line[kW * kSpp];
+    unsigned char strip[kW * kRps * kSpp];
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kW), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kH), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, kSpp), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kRps), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, c.compression), 1);
+    memset(line, 0xAB, sizeof(line));
+    /* Strip 0, then strip 1 in full: starting strip 1 flushes strip
+     * 0, and the read below flushes strip 1 (LERC can only encode a
+     * complete strip). */
+    for (int row = 0; row < kH; row++)
+    {
+        ASSERT_EQ(TIFFWriteScanline(t, line, (uint32_t)row, 0), 1)
+            << "row " << row;
+    }
+    ASSERT_EQ(TIFFReadEncodedStrip(t, 0, strip, sizeof(strip)),
+              (tmsize_t)sizeof(strip));
+    /* Used to crash (NULL buffer) or hit an assertion. */
+    EXPECT_NE(TIFFWriteScanline(t, line, 0, 0), 1)
+        << "a write after reading the same strip should fail";
+}
+
+INSTANTIATE_TEST_SUITE_P(Codecs, WriteAfterReadSameStrip,
+                         ::testing::Values(WarsCodec{COMPRESSION_WEBP, "WebP"},
+                                           WarsCodec{COMPRESSION_ZSTD, "ZSTD"},
+                                           WarsCodec{COMPRESSION_ADOBE_DEFLATE,
+                                                     "Deflate"},
+                                           WarsCodec{COMPRESSION_LZMA, "LZMA"},
+                                           WarsCodec{COMPRESSION_LERC, "LERC"}),
+                         [](const ::testing::TestParamInfo<WarsCodec> &info)
+                         { return std::string(info.param.name); });
+
+/* ported from test/test_mixed_read_write.c
+ *
+ * TIFFReadScanline() after TIFFWriteScanline() on an "r+" handle: the
+ * write leaves its strip pending in the raw buffer, the next strip read
+ * is larger than that buffer and reallocates it, and the pending strip
+ * must be written out first - both when the read succeeds and when it
+ * fails because the file is truncated. */
+
+namespace
+{
+
+constexpr int kMixedWidth = 16384;
+
+/* Patch the second StripByteCounts value in the classic IFD to 60000, so
+ * that the second strip extends past the end of the file. */
+void truncateSecondStrip(std::vector<uint8_t> &data, uint64_t diroff)
+{
+    const bool bigEndian = data[0] == 'M';
+    auto get16 = [&](size_t off)
+    {
+        return bigEndian ? (uint16_t)((data[off] << 8) | data[off + 1])
+                         : (uint16_t)((data[off + 1] << 8) | data[off]);
+    };
+    auto get32 = [&](size_t off)
+    {
+        return bigEndian
+                   ? ((uint32_t)data[off] << 24 |
+                      (uint32_t)data[off + 1] << 16 |
+                      (uint32_t)data[off + 2] << 8 | (uint32_t)data[off + 3])
+                   : ((uint32_t)data[off + 3] << 24 |
+                      (uint32_t)data[off + 2] << 16 |
+                      (uint32_t)data[off + 1] << 8 | (uint32_t)data[off]);
+    };
+    auto put32 = [&](size_t off, uint32_t v)
+    {
+        if (bigEndian)
+        {
+            data[off] = (uint8_t)(v >> 24);
+            data[off + 1] = (uint8_t)(v >> 16);
+            data[off + 2] = (uint8_t)(v >> 8);
+            data[off + 3] = (uint8_t)v;
+        }
+        else
+        {
+            data[off] = (uint8_t)v;
+            data[off + 1] = (uint8_t)(v >> 8);
+            data[off + 2] = (uint8_t)(v >> 16);
+            data[off + 3] = (uint8_t)(v >> 24);
+        }
+    };
+    const uint16_t count = get16((size_t)diroff);
+    for (uint16_t i = 0; i < count; i++)
+    {
+        const size_t entry = (size_t)diroff + 2 + (size_t)i * 12;
+        if (get16(entry) != TIFFTAG_STRIPBYTECOUNTS)
+        {
+            continue;
+        }
+        ASSERT_EQ(get16(entry + 2), TIFF_LONG);
+        const uint32_t offset = get32(entry + 8);
+        put32(offset + 4, 60000);
+        return;
+    }
+    FAIL() << "StripByteCounts entry not found";
+}
+
+void runMixedReadWrite(bool truncated)
+{
+    std::vector<uint8_t> row0(kMixedWidth, 0x20);
+    std::vector<uint8_t> newRow0(kMixedWidth, 0xA5);
+    std::vector<uint8_t> row1(kMixedWidth);
+    std::vector<uint8_t> buf(kMixedWidth);
+    uint32_t seed = 1;
+    /* Random data does not compress, so the encoded second strip is
+     * larger than the raw buffer TIFFWriteScanline() sets up. */
+    for (int i = 0; i < kMixedWidth; i++)
+    {
+        seed = seed * 1664525U + 1013904223U;
+        row1[(size_t)i] = (uint8_t)(seed >> 24);
+    }
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kMixedWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_LZW), 1);
+        ASSERT_EQ(TIFFWriteScanline(t, row0.data(), 0, 0), 1);
+        ASSERT_EQ(TIFFWriteScanline(t, row1.data(), 1, 0), 1);
+    }
+
+    if (truncated)
+    {
+        uint64_t diroff;
+        {
+            TiffPtr tif = adopt(mem.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            diroff = TIFFCurrentDirOffset(tif.get());
+        }
+        ASSERT_NO_FATAL_FAILURE(truncateSecondStrip(mem.data(), diroff));
+    }
+
+    {
+        TiffPtr tif = adopt(mem.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFWriteScanline(t, newRow0.data(), 0, 0), 1);
+        if (truncated)
+        {
+            EXPECT_EQ(TIFFReadScanline(t, buf.data(), 1, 0), -1)
+                << "the truncated second strip should not read";
+        }
+        else
+        {
+            ASSERT_EQ(TIFFReadScanline(t, buf.data(), 1, 0), 1);
+            EXPECT_EQ(memcmp(buf.data(), row1.data(), kMixedWidth), 0)
+                << "row 1 has unexpected content";
+        }
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFReadScanline(tif.get(), buf.data(), 0, 0), 1);
+    EXPECT_EQ(memcmp(buf.data(), newRow0.data(), kMixedWidth), 0)
+        << "the pending strip 0 was not written out";
+}
+
+} // namespace
+
+TEST(MixedReadWrite, PendingStripIsFlushedBeforeTheRead)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    {
+        SCOPED_TRACE("truncated");
+        ASSERT_NO_FATAL_FAILURE(runMixedReadWrite(true));
+    }
+    SCOPED_TRACE("intact");
+    ASSERT_NO_FATAL_FAILURE(runMixedReadWrite(false));
+}
+
+/* ported from test/test_write_buffer_size.c
+ *
+ * Caller-supplied raw data buffers for TIFFWriteBufferSetup().  The setup
+ * refuses a size of zero or less, other than -1 (the library default).
+ * LZW refuses a buffer of fewer than 5 bytes when it starts a strip, and
+ * the refused write must not touch memory past the buffer.  LZW with 5
+ * bytes or more, and ZIP with a 1-byte buffer, give the same file as the
+ * library default buffer. */
+
+namespace
+{
+
+constexpr int kWbWidth = 4096;
+constexpr int kWbLength = 16;
+constexpr int kWbGuard = 16;
+
+std::vector<uint8_t> writeBufferImage()
+{
+    std::vector<uint8_t> image((size_t)kWbWidth * kWbLength);
+    uint32_t x = 12345u;
+    for (size_t i = 0; i < image.size(); i++)
+    {
+        x = x * 1103515245u + 12345u;
+        image[i] = (uint8_t)(x >> 16);
+    }
+    return image;
+}
+
+/* Writes the test image; with useDefault the library allocates the raw
+ * buffer, otherwise a bufsize-byte caller buffer with guard bytes is
+ * installed.  Sets *writeOk and *guardOk. */
+void writeBufferedImage(MemoryTiff &mem, uint16_t compression, bool useDefault,
+                        tmsize_t bufsize, bool *writeOk, bool *guardOk)
+{
+    const std::vector<uint8_t> image = writeBufferImage();
+    *writeOk = true;
+    *guardOk = true;
+    ErrorCapture cap;
+    std::vector<uint8_t> raw;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        TIFFSetField(t, TIFFTAG_IMAGEWIDTH, (uint32_t)kWbWidth);
+        TIFFSetField(t, TIFFTAG_IMAGELENGTH, (uint32_t)kWbLength);
+        TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, (uint16_t)1);
+        TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, (uint16_t)8);
+        TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+        TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, (uint32_t)kWbLength);
+        TIFFSetField(t, TIFFTAG_COMPRESSION, compression);
+        if (!useDefault)
+        {
+            raw.resize((size_t)bufsize + kWbGuard);
+            memset(raw.data() + bufsize, 0xA5, kWbGuard);
+            if (!TIFFWriteBufferSetup(t, raw.data(), bufsize))
+            {
+                *writeOk = false;
+            }
+        }
+        for (uint32_t row = 0; *writeOk && row < kWbLength; row++)
+        {
+            if (TIFFWriteScanline(t,
+                                  const_cast<uint8_t *>(image.data()) +
+                                      (size_t)row * kWbWidth,
+                                  row, 0) < 0)
+            {
+                *writeOk = false;
+            }
+        }
+    }
+    if (!raw.empty())
+    {
+        for (int i = 0; i < kWbGuard; i++)
+        {
+            if (raw[(size_t)bufsize + (size_t)i] != 0xA5)
+            {
+                *guardOk = false;
+            }
+        }
+    }
+}
+
+} // namespace
+
+TEST(WriteBufferSize, NonPositiveSizesAreRefused)
+{
+    for (const tmsize_t bad : {(tmsize_t)0, (tmsize_t)-2})
+    {
+        SCOPED_TRACE((long)bad);
+        MemoryTiff mem;
+        ErrorCapture cap;
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        unsigned char buf[16];
+        EXPECT_EQ(TIFFWriteBufferSetup(tif.get(), buf, bad), 0)
+            << "TIFFWriteBufferSetup accepted size " << (long)bad;
+    }
+}
+
+TEST(WriteBufferSize, LzwRefusesTinyBuffersWithoutOverrun)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    for (const tmsize_t size : {1, 2, 3, 4})
+    {
+        SCOPED_TRACE((long)size);
+        MemoryTiff mem;
+        bool writeOk;
+        bool guardOk;
+        ASSERT_NO_FATAL_FAILURE(writeBufferedImage(mem, COMPRESSION_LZW, false,
+                                                   size, &writeOk, &guardOk));
+        EXPECT_FALSE(writeOk)
+            << "LZW accepted a " << (long)size << "-byte raw buffer";
+        EXPECT_TRUE(guardOk) << "the refused write overran the buffer";
+    }
+}
+
+TEST(WriteBufferSize, LzwMatchesTheDefaultBuffer)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    MemoryTiff ref;
+    bool writeOk;
+    bool guardOk;
+    ASSERT_NO_FATAL_FAILURE(
+        writeBufferedImage(ref, COMPRESSION_LZW, true, 0, &writeOk, &guardOk));
+    ASSERT_TRUE(writeOk);
+    for (const tmsize_t size : {5, 8, 4096})
+    {
+        SCOPED_TRACE((long)size);
+        MemoryTiff mem;
+        ASSERT_NO_FATAL_FAILURE(writeBufferedImage(mem, COMPRESSION_LZW, false,
+                                                   size, &writeOk, &guardOk));
+        EXPECT_TRUE(writeOk);
+        EXPECT_TRUE(guardOk);
+        EXPECT_EQ(mem.data(), ref.data())
+            << "the file differs from the default-buffer output";
+    }
+}
+
+TEST(WriteBufferSize, ZipMatchesTheDefaultBufferWithOneByte)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_ADOBE_DEFLATE))
+    {
+        GTEST_SKIP() << "Deflate codec not configured";
+    }
+    MemoryTiff ref;
+    bool writeOk;
+    bool guardOk;
+    ASSERT_NO_FATAL_FAILURE(writeBufferedImage(ref, COMPRESSION_ADOBE_DEFLATE,
+                                               true, 0, &writeOk, &guardOk));
+    ASSERT_TRUE(writeOk);
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeBufferedImage(mem, COMPRESSION_ADOBE_DEFLATE,
+                                               false, 1, &writeOk, &guardOk));
+    EXPECT_TRUE(writeOk);
+    EXPECT_TRUE(guardOk);
+    EXPECT_EQ(mem.data(), ref.data())
+        << "the file differs from the default-buffer output";
+}
+
+/* ported from test/test_read_buffer_setup.c
+ *
+ * TIFFReadBufferSetup() between two TIFFReadScanline() calls on the same
+ * strip makes the next read load the strip into the new buffer, and a
+ * failed setup leaves the handle without a buffer but owning the next
+ * one.  The tif_rawdata/tif_rawdatasize/TIFF_MYBUFFER reads fall under
+ * the internal-header ruling. */
+
+namespace
+{
+
+constexpr int kRbWidth = 8;
+constexpr int kRbHeight = 4;
+
+void writeReadBufferFile(MemoryTiff &mem, ErrorCapture &cap)
+{
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kRbWidth);
+    TIFFSetField(t, TIFFTAG_IMAGELENGTH, kRbHeight);
+    TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+    TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kRbHeight);
+    unsigned char row[kRbWidth];
+    for (uint32_t y = 0; y < kRbHeight; y++)
+    {
+        for (int i = 0; i < kRbWidth; i++)
+        {
+            row[i] = (unsigned char)(y * kRbWidth + (uint32_t)i);
+        }
+        ASSERT_EQ(TIFFWriteScanline(t, row, y, 0), 1) << "row " << y;
+    }
+}
+
+::testing::AssertionResult rowReadsBack(TIFF *tif, uint32_t row)
+{
+    unsigned char buf[kRbWidth];
+    if (TIFFReadScanline(tif, buf, row, 0) != 1)
+    {
+        return ::testing::AssertionFailure()
+               << "reading row " << row << " failed";
+    }
+    for (int i = 0; i < kRbWidth; i++)
+    {
+        if (buf[i] != (unsigned char)(row * kRbWidth + (uint32_t)i))
+        {
+            return ::testing::AssertionFailure() << "wrong data in row " << row;
+        }
+    }
+    return ::testing::AssertionSuccess();
+}
+
+} // namespace
+
+TEST(ReadBufferSetup, ReplacementBuffersAreUsedByTheNextRead)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ASSERT_NO_FATAL_FAILURE(writeReadBufferFile(mem, cap));
+
+    static unsigned char userBuffer[16384];
+    /* "m": no memory mapping, so the strip is read into tif_rawdata. */
+    TiffPtr tif = adopt(mem.open("rm", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    EXPECT_TRUE(rowReadsBack(t, 0));
+
+    /* Library-owned buffer. */
+    ASSERT_EQ(TIFFReadBufferSetup(t, nullptr, kRbWidth * kRbHeight), 1);
+    EXPECT_TRUE(rowReadsBack(t, 1));
+
+    /* A rejected replacement frees the owned buffer and returns 0. */
+    EXPECT_EQ(TIFFReadBufferSetup(t, nullptr, 0), 0);
+    EXPECT_TRUE(rowReadsBack(t, 2));
+
+    /* A caller-supplied buffer: the strip must be loaded into it. */
+    ASSERT_EQ(TIFFReadBufferSetup(t, userBuffer, sizeof(userBuffer)), 1);
+    EXPECT_TRUE(rowReadsBack(t, 3));
+    for (int i = 0; i < kRbWidth * kRbHeight; i++)
+    {
+        ASSERT_EQ(userBuffer[i], (unsigned char)i)
+            << "the strip was not loaded into the user buffer";
+    }
+}
+
+TEST(ReadBufferSetup, FailedSetupLeavesTheHandleOwningTheNextBuffer)
+{
+    MemoryTiff mem;
+    {
+        ErrorCapture cap;
+        ASSERT_NO_FATAL_FAILURE(writeReadBufferFile(mem, cap));
+    }
+
+    static unsigned char userBuffer[16384];
+    ErrorCapture cap;
+    /* Small enough to refuse a 1 MiB buffer, large enough for the
+     * strip. */
+    TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 4096);
+    TiffPtr tif = adopt(mem.open("rm", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+
+    ASSERT_EQ(TIFFReadBufferSetup(t, userBuffer, sizeof(userBuffer)), 1);
+    EXPECT_TRUE(rowReadsBack(t, 0));
+
+    const size_t errorsBefore = cap.errors().size();
+    EXPECT_EQ(TIFFReadBufferSetup(t, nullptr, 1 << 20), 0)
+        << "a buffer over the memory limit was accepted";
+    EXPECT_GT(cap.errors().size(), errorsBefore)
+        << "the failed TIFFReadBufferSetup reported no error";
+    /* The user buffer is dropped and a later read has to allocate. */
+    EXPECT_EQ(t->tif_rawdata, nullptr);
+    EXPECT_EQ(t->tif_rawdatasize, 0);
+    EXPECT_NE(t->tif_flags & TIFF_MYBUFFER, 0u);
+
+    const size_t errorsAfterSetup = cap.errors().size();
+    EXPECT_TRUE(rowReadsBack(t, 1));
+    /* A size of -1 skips the direct read of uncompressed data into buf,
+     * so the strip is loaded into the raw data buffer. */
+    unsigned char buf[kRbWidth * kRbHeight];
+    memset(buf, 0, sizeof(buf));
+    ASSERT_EQ(TIFFReadEncodedStrip(t, 0, buf, (tmsize_t)-1),
+              (tmsize_t)sizeof(buf));
+    for (int i = 0; i < kRbWidth * kRbHeight; i++)
+    {
+        ASSERT_EQ(buf[i], (unsigned char)i);
+    }
+    EXPECT_NE(t->tif_rawdata, userBuffer)
+        << "the strip was loaded into the dropped user buffer";
+    EXPECT_EQ(cap.errors().size(), errorsAfterSetup)
+        << "reading after the failed setup reported an error";
+}
+
+/* ===================================================================== */
+/* Ported plain-C user-buffer and postdecode read programs (gtest        */
+/* consolidation batch 5).                                               */
+/* ===================================================================== */
+
+/* ported from test/read_from_user_buffer.c
+ *
+ * TIFFReadFromUserBuffer() decodes from caller-owned input, and must not
+ * leave subsequent normal reads dependent on that temporary buffer. */
+TEST(ReadFromUserBuffer, StaleInputBufferIsNotReused)
+{
+    static const uint8_t kPixels[8] = {0x11, 0x12, 0x13, 0x14,
+                                       0x21, 0x22, 0x23, 0x24};
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 4), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_NONE), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 2), 1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, (void *)kPixels,
+                                        (tmsize_t)sizeof(kPixels)),
+                  (tmsize_t)sizeof(kPixels));
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+
+    /* Decode only the first half of the caller-owned input; the decoder
+     * leaves its raw cursor at inbuf + 4. */
+    uint8_t inbuf[8] = {0xA1, 0xA2, 0xA3, 0xA4, 0xB1, 0xB2, 0xB3, 0xB4};
+    uint8_t partial[4] = {0};
+    ASSERT_EQ(TIFFReadFromUserBuffer(t, 0, inbuf, sizeof(inbuf), partial,
+                                     sizeof(partial)),
+              1);
+    const uint8_t kExpectedPartial[4] = {0xA1, 0xA2, 0xA3, 0xA4};
+    EXPECT_EQ(memcmp(partial, kExpectedPartial, sizeof(partial)), 0);
+
+    /* Overwrite the remaining caller-owned input: the next normal read
+     * must come from the file, not from the stale temporary buffer. */
+    memset(inbuf + 4, 0xCC, 4);
+    uint8_t row[4] = {0};
+    ASSERT_EQ(TIFFReadScanline(t, row, 0, 0), 1);
+    const uint8_t kExpectedRow[4] = {0x11, 0x12, 0x13, 0x14};
+    EXPECT_EQ(memcmp(row, kExpectedRow, sizeof(row)), 0)
+        << "the read reused TIFFReadFromUserBuffer() state";
+}
+
+/* ported from test/test_user_buffer_decode_failure.c
+ *
+ * TIFFReadFromUserBuffer() reports a failed decode in the same cases as
+ * TIFFReadEncodedStrip().  The compressed data of a CCITT fax strip or
+ * tile is cut at every length; TIFFReadEncodedStrip() on a file holding
+ * the cut data is the reference, and TIFFReadFromUserBuffer(),
+ * TIFFReadEncodedTile() and TIFFReadRGBATileExt() must agree with it at
+ * every cut.  Every read uses a newly opened file: for cut data the 2D
+ * decoder's result can depend on an earlier decode on the same handle. */
+
+namespace
+{
+
+constexpr int kUdfWidth = 64;
+constexpr int kUdfHeight = 32;
+constexpr int kUdfDecodedSize = (kUdfWidth / 8) * kUdfHeight;
+
+struct FaxCase
+{
+    const char *name;
+    uint16_t compression;
+    uint32_t group3options;
+};
+
+constexpr FaxCase kFaxCases[] = {
+    {"G4", COMPRESSION_CCITTFAX4, 0},
+    {"G3 1D", COMPRESSION_CCITTFAX3, 0},
+    {"G3 2D", COMPRESSION_CCITTFAX3, GROUP3OPT_2DENCODING},
+    {"RLE", COMPRESSION_CCITTRLE, 0},
+};
+
+/* Runs of black and white of varying length, and some mixed bytes. */
+void fillFaxImage(unsigned char *data)
+{
+    uint32_t state = 12345;
+    for (int i = 0; i < kUdfDecodedSize; i++)
+    {
+        state = state * 1664525u + 1013904223u;
+        if ((state & 0x300) != 0)
+        {
+            data[i] = (state & 0x400) ? 0xFF : 0x00;
+        }
+        else
+        {
+            data[i] = (unsigned char)(state >> 24);
+        }
+    }
+}
+
+TiffPtr createFaxFile(MemoryTiff &mem, ErrorCapture &cap, const FaxCase &tc,
+                      bool tiled)
+{
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    EXPECT_NE(tif, nullptr);
+    if (!tif)
+    {
+        return tif;
+    }
+    TIFF *t = tif.get();
+    EXPECT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kUdfWidth), 1);
+    EXPECT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kUdfHeight), 1);
+    EXPECT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 1), 1);
+    EXPECT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    EXPECT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    EXPECT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISWHITE), 1);
+    EXPECT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, tc.compression), 1);
+    if (tc.group3options)
+    {
+        EXPECT_EQ(TIFFSetField(t, TIFFTAG_GROUP3OPTIONS, tc.group3options), 1);
+    }
+    if (tiled)
+    {
+        EXPECT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, kUdfWidth), 1);
+        EXPECT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, kUdfHeight), 1);
+    }
+    else
+    {
+        EXPECT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kUdfHeight), 1);
+    }
+    return tif;
+}
+
+/* Writes the first `keep` bytes of raw as the only strip of a file and
+ * reads it back with TIFFReadEncodedStrip(): 1 on success, 0 on failure. */
+int readCutAsStrip(const FaxCase &tc, unsigned char *raw, tmsize_t keep,
+                   ErrorCapture &cap)
+{
+    MemoryTiff mem;
+    {
+        TiffPtr tif = createFaxFile(mem, cap, tc, false);
+        if (!tif)
+        {
+            return -1;
+        }
+        if (TIFFWriteRawStrip(tif.get(), 0, raw, keep) != keep)
+        {
+            return -1;
+        }
+    }
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    if (!tif)
+    {
+        return -1;
+    }
+    unsigned char decoded[kUdfDecodedSize];
+    const tmsize_t ret =
+        TIFFReadEncodedStrip(tif.get(), 0, decoded, kUdfDecodedSize);
+    return ret < 0 ? 0 : 1;
+}
+
+/* The same cut as the only tile, read with TIFFReadEncodedTile() and
+ * TIFFReadRGBATileExt(). */
+int readCutAsTile(const FaxCase &tc, unsigned char *raw, tmsize_t keep,
+                  ErrorCapture &cap, int *encoded, int *rgba)
+{
+    MemoryTiff mem;
+    {
+        TiffPtr tif = createFaxFile(mem, cap, tc, true);
+        if (!tif)
+        {
+            return -1;
+        }
+        if (TIFFWriteRawTile(tif.get(), 0, raw, keep) != keep)
+        {
+            return -1;
+        }
+    }
+    {
+        TiffPtr tif = adopt(mem.open("r", cap.options()));
+        if (!tif)
+        {
+            return -1;
+        }
+        unsigned char decoded[kUdfDecodedSize];
+        *encoded =
+            TIFFReadEncodedTile(tif.get(), 0, decoded, kUdfDecodedSize) < 0 ? 0
+                                                                            : 1;
+    }
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    if (!tif)
+    {
+        return -1;
+    }
+    /* stop_on_error, so that a failed decode is reported as a zero return
+     * and can be compared with the reference. */
+    std::vector<uint32_t> raster((size_t)kUdfWidth * kUdfHeight);
+    *rgba = TIFFReadRGBATileExt(tif.get(), 0, 0, raster.data(), 1) ? 1 : 0;
+    return 0;
+}
+
+/* Returns the number of cuts the reference rejected and adds the tile
+ * rejections to *tileRejected; fails the test on any mismatch. */
+void runFaxLayout(const FaxCase &tc, bool tiled, int *rejected,
+                  int *tileRejected)
+{
+    SCOPED_TRACE(tiled ? "tile" : "strip");
+    ErrorCapture cap;
+    unsigned char image[kUdfDecodedSize];
+    unsigned char decoded[kUdfDecodedSize];
+    fillFaxImage(image);
+
+    MemoryTiff full;
+    {
+        TiffPtr tif = createFaxFile(full, cap, tc, tiled);
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(
+            tiled ? TIFFWriteEncodedTile(tif.get(), 0, image, kUdfDecodedSize)
+                  : TIFFWriteEncodedStrip(tif.get(), 0, image, kUdfDecodedSize),
+            kUdfDecodedSize);
+    }
+
+    tmsize_t rawsize;
+    std::vector<unsigned char> raw;
+    {
+        TiffPtr tif = adopt(full.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        rawsize = (tmsize_t)TIFFGetStrileByteCount(tif.get(), 0);
+        raw.resize((size_t)rawsize);
+        ASSERT_EQ(tiled ? TIFFReadRawTile(tif.get(), 0, raw.data(), rawsize)
+                        : TIFFReadRawStrip(tif.get(), 0, raw.data(), rawsize),
+                  rawsize);
+
+        /* The intact data has to decode to the image that was written. */
+        memset(decoded, 0xAA, sizeof(decoded));
+        ASSERT_EQ(TIFFReadFromUserBuffer(tif.get(), 0, raw.data(), rawsize,
+                                         decoded, kUdfDecodedSize),
+                  1);
+        ASSERT_EQ(memcmp(decoded, image, kUdfDecodedSize), 0);
+    }
+
+    for (tmsize_t keep = 1; keep < rawsize; keep++)
+    {
+        const int reference = readCutAsStrip(tc, raw.data(), keep, cap);
+        int encodedTile = -1;
+        int rgbaTile = -1;
+        ASSERT_GE(reference, 0) << "cut " << keep << ": setup failed";
+        ASSERT_EQ(
+            readCutAsTile(tc, raw.data(), keep, cap, &encodedTile, &rgbaTile),
+            0)
+            << "cut " << keep << ": tile setup failed";
+
+        /* The intact file only supplies the tags here. */
+        int fromBuffer;
+        {
+            TiffPtr tif = adopt(full.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            fromBuffer = TIFFReadFromUserBuffer(tif.get(), 0, raw.data(), keep,
+                                                decoded, kUdfDecodedSize);
+        }
+
+        if (!reference)
+        {
+            (*rejected)++;
+        }
+        ASSERT_EQ(fromBuffer != 0, reference != 0)
+            << "cut to " << keep << " of " << rawsize
+            << " bytes: TIFFReadFromUserBuffer() disagrees with "
+               "TIFFReadEncodedStrip()";
+        if (!encodedTile)
+        {
+            (*tileRejected)++;
+        }
+        ASSERT_EQ(encodedTile, reference)
+            << "cut to " << keep << " of " << rawsize
+            << " bytes: TIFFReadEncodedTile() disagrees";
+        ASSERT_EQ(rgbaTile, reference)
+            << "cut to " << keep << " of " << rawsize
+            << " bytes: TIFFReadRGBATileExt() disagrees";
+    }
+}
+
+} // namespace
+
+TEST(UserBufferDecodeFailure, AgreesWithTheEncodedReadsAtEveryCut)
+{
+    bool tested = false;
+    int rejected = 0;
+    int tileRejected = 0;
+    for (const FaxCase &tc : kFaxCases)
+    {
+        if (!TIFFIsCODECConfigured(tc.compression))
+        {
+            continue;
+        }
+        tested = true;
+        SCOPED_TRACE(tc.name);
+        for (const bool tiled : {false, true})
+        {
+            ASSERT_NO_FATAL_FAILURE(
+                runFaxLayout(tc, tiled, &rejected, &tileRejected));
+        }
+    }
+    if (!tested)
+    {
+        GTEST_SKIP() << "no CCITT codec configured";
+    }
+    /* Without a failing decode the comparisons above say nothing. */
+    EXPECT_GT(rejected, 0) << "no cut made a decoder fail";
+    EXPECT_GT(tileRejected, 0) << "no cut made TIFFReadEncodedTile() fail";
+}
+
+/* ported from test/test_user_buffer_input_size.c
+ *
+ * TIFFReadFromUserBuffer() must reject a nonpositive input size (it used
+ * to decode with the byte count declared in the file, reading beyond the
+ * caller's input).  A rejected call must not write to the output buffer
+ * and must leave the handle usable, on "r" and unmapped "rm" handles. */
+
+namespace
+{
+
+constexpr uint8_t kUbisFill = 0xAA;
+constexpr int kUbisTileSize = 16;
+
+/* TIFFReadFromUserBuffer() with insize 0 and -1 must return 0 and leave
+ * the output untouched. */
+void expectNonPositiveInputRejected(TIFF *tif)
+{
+    for (const tmsize_t insize : {(tmsize_t)0, (tmsize_t)-1})
+    {
+        unsigned char input[64] = {0};
+        unsigned char output[64];
+        memset(output, kUbisFill, sizeof(output));
+        EXPECT_EQ(TIFFReadFromUserBuffer(tif, 0, input, insize, output,
+                                         sizeof(output)),
+                  0)
+            << "insize " << (long)insize << " was accepted";
+        for (size_t j = 0; j < sizeof(output); j++)
+        {
+            ASSERT_EQ(output[j], kUbisFill)
+                << "insize " << (long)insize
+                << " wrote to the output buffer at " << j;
+        }
+    }
+}
+
+unsigned char ubisTilePixel(uint32_t tile, uint32_t i)
+{
+    return (unsigned char)(tile * 64 + i * 7);
+}
+
+} // namespace
+
+TEST(UserBufferInputSize, StrippedFileRejectsNonPositiveSizes)
+{
+    for (const char *mode : {"r", "rm"})
+    {
+        SCOPED_TRACE(mode);
+        ErrorCapture cap;
+        TiffPtr tif = adopt(
+            TIFFOpenExt(tifftest::imagePath("minisblack-1c-8b.tiff").c_str(),
+                        mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        const tmsize_t stripsize = TIFFStripSize(t);
+        std::vector<unsigned char> expected((size_t)stripsize);
+        {
+            ErrorCapture refCap;
+            TiffPtr ref = adopt(TIFFOpenExt(
+                tifftest::imagePath("minisblack-1c-8b.tiff").c_str(), "r",
+                refCap.options()));
+            ASSERT_NE(ref, nullptr);
+            ASSERT_EQ(
+                TIFFReadEncodedStrip(ref.get(), 0, expected.data(), stripsize),
+                stripsize);
+        }
+        /* Pass 0 starts on the newly opened handle, pass 1 after a read.
+         * The reads pass size -1, which bypasses the direct read of
+         * uncompressed data, so the data goes through the raw buffer. */
+        std::vector<unsigned char> buf((size_t)stripsize);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            SCOPED_TRACE(pass);
+            ASSERT_NO_FATAL_FAILURE(expectNonPositiveInputRejected(t));
+            memset(buf.data(), 0, (size_t)stripsize);
+            ASSERT_EQ(TIFFReadEncodedStrip(t, 0, buf.data(), (tmsize_t)-1),
+                      stripsize)
+                << "the read after a rejected call failed";
+            ASSERT_EQ(memcmp(buf.data(), expected.data(), (size_t)stripsize),
+                      0);
+        }
+    }
+}
+
+TEST(UserBufferInputSize, TiledFileRejectsNonPositiveSizes)
+{
+    /* An 8-bit image of 2x2 uncompressed tiles. */
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 2 * kUbisTileSize), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2 * kUbisTileSize), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_NONE), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, kUbisTileSize), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, kUbisTileSize), 1);
+        unsigned char tilebuf[kUbisTileSize * kUbisTileSize];
+        for (uint32_t tile = 0; tile < 4; tile++)
+        {
+            for (uint32_t i = 0; i < sizeof(tilebuf); i++)
+            {
+                tilebuf[i] = ubisTilePixel(tile, i);
+            }
+            ASSERT_EQ(TIFFWriteEncodedTile(t, tile, tilebuf, sizeof(tilebuf)),
+                      (tmsize_t)sizeof(tilebuf));
+        }
+    }
+
+    for (const char *mode : {"r", "rm"})
+    {
+        SCOPED_TRACE(mode);
+        TiffPtr tif = adopt(mem.open(mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        /* Tile 0 starts on the newly opened handle; the rest follow a
+         * read. */
+        unsigned char buf[kUbisTileSize * kUbisTileSize];
+        for (uint32_t tile = 0; tile < 4; tile++)
+        {
+            SCOPED_TRACE(tile);
+            ASSERT_NO_FATAL_FAILURE(expectNonPositiveInputRejected(t));
+            memset(buf, 0, sizeof(buf));
+            ASSERT_EQ(TIFFReadEncodedTile(t, tile, buf, (tmsize_t)-1),
+                      (tmsize_t)sizeof(buf))
+                << "the read after a rejected call failed";
+            for (uint32_t i = 0; i < sizeof(buf); i++)
+            {
+                ASSERT_EQ(buf[i], ubisTilePixel(tile, i))
+                    << "wrong data at " << i;
+            }
+        }
+    }
+}
+
+/* ported from test/test_postdecode_length.c
+ *
+ * The postdecode byte-swap length checks (issue #669): a byte count that
+ * is not a multiple of the sample size on a byte-swapped file must fail
+ * cleanly instead of triggering an assertion, and must leave the handle
+ * usable.  TIFFReadFromUserBuffer() must restore its temporary input
+ * state on this failure path. */
+
+namespace
+{
+
+/* Write mode producing a file whose byte order is opposite to the host,
+ * so that reads and writes go through the byte-swapping postdecode
+ * routines. */
+const char *swappedWriteMode()
+{
+    union
+    {
+        uint16_t value;
+        uint8_t bytes[2];
+    } probe;
+    probe.value = 1;
+    return probe.bytes[0] == 1 ? "wb" : "wl";
+}
+
+void setPostdecodeFields(TIFF *tif, uint32_t width, uint32_t length,
+                         uint16_t bitspersample)
+{
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bitspersample), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1), 1);
+}
+
+} // namespace
+
+TEST(PostdecodeLength, OddReadSizesFailCleanlyOn16BitData)
+{
+    static const uint16_t kRow0[4] = {0x0102, 0x0304, 0x0506, 0x0708};
+    static const uint16_t kRow1[4] = {0x1112, 0x1314, 0x1516, 0x1718};
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open(swappedWriteMode(), cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setPostdecodeFields(t, 4, 2, 16));
+        /* TIFFWriteEncodedStrip() byte-swaps the source in place, so pass
+         * copies. */
+        uint16_t strip[4];
+        memcpy(strip, kRow0, 8);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip, 8), 8);
+        memcpy(strip, kRow1, 8);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 1, strip, 8), 8);
+    }
+
+    /* No memory mapping, so the uncompressed read shortcut (raw read then
+     * postdecode) is also exercised. */
+    TiffPtr tif = adopt(mem.open("rm", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+
+    uint16_t buffer[4];
+    /* An odd byte count is rejected... */
+    EXPECT_EQ(TIFFReadEncodedStrip(t, 0, buffer, 7), (tmsize_t)-1)
+        << "an odd size on byte-swapped 16-bit data was accepted";
+    /* ...without breaking subsequent full reads. */
+    ASSERT_EQ(TIFFReadEncodedStrip(t, 0, buffer, 8), 8);
+    ASSERT_EQ(memcmp(buffer, kRow0, 8), 0);
+
+    uint8_t rawstrip[8];
+    ASSERT_EQ(TIFFReadRawStrip(t, 0, rawstrip, 8), 8);
+
+    /* An odd output size makes TIFFReadFromUserBuffer() report failure
+     * (zero), not a truthy -1. */
+    uint8_t inbuf[8];
+    uint16_t outbuf[4];
+    memcpy(inbuf, rawstrip, 8);
+    EXPECT_EQ(TIFFReadFromUserBuffer(t, 0, inbuf, 8, outbuf, 7), 0)
+        << "an odd output size was not reported as failure";
+
+    /* The failure restores the library-owned buffer state: a subsequent
+     * normal read must not touch the caller's input buffer. */
+    memset(inbuf, 0xCC, sizeof(inbuf));
+    ASSERT_EQ(TIFFReadEncodedStrip(t, 1, buffer, 8), 8);
+    ASSERT_EQ(memcmp(buffer, kRow1, 8), 0)
+        << "the failure corrupted the handle state";
+
+    /* A valid TIFFReadFromUserBuffer() call still succeeds. */
+    memcpy(inbuf, rawstrip, 8);
+    ASSERT_EQ(TIFFReadFromUserBuffer(t, 0, inbuf, 8, outbuf, 8), 1);
+    EXPECT_EQ(memcmp(outbuf, kRow0, 8), 0);
+}
+
+TEST(PostdecodeLength, EveryPartialSampleLengthIsRejected)
+{
+    /* Every nonzero remainder for the 24-, 32- and 64-bit swap widths,
+     * including recovery after rejected reads and writes. */
+    for (const uint16_t bitspersample : {24, 32, 64})
+    {
+        SCOPED_TRACE(bitspersample);
+        const uint64_t kRow[2] = {UINT64_C(0x0102030405060708),
+                                  UINT64_C(0x1112131415161718)};
+        const tmsize_t samplebytes = bitspersample / 8;
+        const tmsize_t size = 2 * samplebytes;
+        MemoryTiff mem;
+        ErrorCapture cap;
+        {
+            TiffPtr tif = adopt(mem.open(swappedWriteMode(), cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(
+                setPostdecodeFields(t, 2, 1, bitspersample));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT),
+                      1);
+            uint64_t strip[2];
+            for (tmsize_t remainder = 1; remainder < samplebytes; ++remainder)
+            {
+                memcpy(strip, kRow, sizeof(strip));
+                ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip, size - remainder),
+                          -1)
+                    << "a partial-sample write was accepted";
+                ASSERT_EQ(memcmp(strip, kRow, sizeof(strip)), 0)
+                    << "the rejected write swapped the source";
+            }
+            memcpy(strip, kRow, sizeof(strip));
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip, size), size)
+                << "the full-sample write failed after a rejection";
+        }
+
+        TiffPtr tif = adopt(mem.open("rm", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NE(TIFFIsByteSwapped(t), 0);
+        uint64_t buffer[2];
+        for (tmsize_t remainder = 1; remainder < samplebytes; ++remainder)
+        {
+            ASSERT_EQ(TIFFReadEncodedStrip(t, 0, buffer, size - remainder), -1)
+                << "a partial-sample read was accepted";
+            ASSERT_EQ(TIFFReadEncodedStrip(t, 0, buffer, size), size)
+                << "the full-sample read failed after a rejection";
+            ASSERT_EQ(memcmp(buffer, kRow, (size_t)size), 0);
+        }
+    }
+}
+
+TEST(PostdecodeLength, Issue669SwabLengthErrorIsReported)
+{
+    /* The geometry and old-style LZW payload of the 152-byte issue #669
+     * reproducer.  Current strip sizing rounds up to a whole subsampling
+     * block (18 bytes); the original four-byte output request exercises
+     * the 24-bit length rejection, whose exact diagnostic is pinned. */
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open(swappedWriteMode(), cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        uint8_t rawstrip[] = {0, 1, 0, 0, 0, 0};
+        ASSERT_NO_FATAL_FAILURE(setPostdecodeFields(t, 1, 2, 24));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_YCBCR), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_YCBCRSUBSAMPLING, 1, 4), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_LZW), 1);
+        ASSERT_EQ(TIFFWriteRawStrip(t, 0, rawstrip, sizeof(rawstrip)),
+                  (tmsize_t)sizeof(rawstrip));
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+    }
+
+    TiffPtr tif = adopt(mem.open("rm", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_NE(TIFFIsByteSwapped(t), 0);
+    ASSERT_EQ(TIFFStripSize(t), 18);
+    uint64_t buffer[2];
+    const size_t errorsBefore = cap.errors().size();
+    EXPECT_EQ(TIFFReadEncodedStrip(t, 0, buffer, 4), -1);
+    ASSERT_GT(cap.errors().size(), errorsBefore);
+    EXPECT_TRUE(isDiag(cap.errors().back(), "TIFFReadEncodedStrip",
+                       {"_TIFFSwab24BitData", "not a multiple of 3"}));
+}
+
+TEST(PostdecodeLength, OddWriteSizesFailBeforeSwappingTheSource)
+{
+    static const uint16_t kRow0[4] = {0x0102, 0x0304, 0x0506, 0x0708};
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open(swappedWriteMode(), cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setPostdecodeFields(t, 4, 1, 16));
+        /* An odd byte count is rejected before the source buffer is
+         * byte-swapped in place. */
+        uint16_t strip[4];
+        memcpy(strip, kRow0, 8);
+        EXPECT_EQ(TIFFWriteEncodedStrip(t, 0, strip, 7), (tmsize_t)-1)
+            << "an odd size on a byte-swapped 16-bit file was accepted";
+        EXPECT_EQ(memcmp(strip, kRow0, 8), 0)
+            << "the rejected write altered the source buffer";
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip, 8), 8)
+            << "the write failed after a rejection";
+    }
+    TiffPtr tif = adopt(mem.open("rm", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    uint16_t buffer[4];
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buffer, 8), 8);
+    EXPECT_EQ(memcmp(buffer, kRow0, 8), 0)
+        << "the 16-bit write did not round-trip";
+}
+
+/* ported from test/test_clear_unwritten_buffer.c
+ *
+ * The decoders clear the part of the caller buffer they did not write
+ * when the strip is truncated.  The compressed first strip is cut at
+ * every length and read into buffers pre-filled with 0xAA and 0x55: a
+ * byte the decoder did not write keeps its fill, so the two results
+ * differ in exactly those bytes.  The result is also compared with the
+ * decoding of the intact strip: after the first row that differs,
+ * nothing but zeros may follow. */
+
+namespace
+{
+
+struct ClearCase
+{
+    const char *name;
+    uint16_t compression;
+    uint16_t photometric;
+    uint16_t bps;
+    uint16_t spp;
+    uint32_t width;
+    uint32_t length;
+    uint32_t rowsperstrip;
+    uint32_t group3options; /* 0 when not used */
+    uint32_t faxmode;       /* 0 when not used */
+    int datafmt;            /* SGILOGDATAFMT_*, or -1 when not used */
+    size_t bytesPerRow;     /* size of a row in the caller's buffer */
+    const char *src; /* image to take the compressed strip from, or null */
+};
+
+const ClearCase kClearCases[] = {
+    /* Two strips: a single uncompressed strip with a short byte count is
+     * corrected when the directory is read. */
+    {"none", COMPRESSION_NONE, PHOTOMETRIC_MINISBLACK, 8, 1, 64, 16, 8, 0, 0,
+     -1, 64, nullptr},
+    {"fax4", COMPRESSION_CCITTFAX4, PHOTOMETRIC_MINISWHITE, 1, 1, 64, 32, 32, 0,
+     0, -1, 8, nullptr},
+    {"fax3-1d", COMPRESSION_CCITTFAX3, PHOTOMETRIC_MINISWHITE, 1, 1, 64, 32, 32,
+     0, 0, -1, 8, nullptr},
+    {"fax3-1d-noeol", COMPRESSION_CCITTFAX3, PHOTOMETRIC_MINISWHITE, 1, 1, 64,
+     32, 32, 0, FAXMODE_NOEOL, -1, 8, nullptr},
+    {"fax3-2d", COMPRESSION_CCITTFAX3, PHOTOMETRIC_MINISWHITE, 1, 1, 64, 32, 32,
+     GROUP3OPT_2DENCODING, 0, -1, 8, nullptr},
+    {"fax3-2d-noeol", COMPRESSION_CCITTFAX3, PHOTOMETRIC_MINISWHITE, 1, 1, 64,
+     32, 32, GROUP3OPT_2DENCODING, FAXMODE_NOEOL, -1, 8, nullptr},
+    {"fax-rle", COMPRESSION_CCITTRLE, PHOTOMETRIC_MINISWHITE, 1, 1, 64, 32, 32,
+     0, 0, -1, 8, nullptr},
+    {"logl16", COMPRESSION_SGILOG, PHOTOMETRIC_LOGL, 16, 1, 32, 16, 16, 0, 0,
+     SGILOGDATAFMT_16BIT, 64, nullptr},
+    {"logluv24", COMPRESSION_SGILOG24, PHOTOMETRIC_LOGLUV, 16, 3, 32, 16, 16, 0,
+     0, SGILOGDATAFMT_RAW, 128, nullptr},
+    {"logluv32", COMPRESSION_SGILOG, PHOTOMETRIC_LOGLUV, 16, 3, 32, 16, 16, 0,
+     0, SGILOGDATAFMT_RAW, 128, nullptr},
+    /* The first strip of this file is LZW in the old bit order, decoded
+     * by LZWDecodeCompat(). */
+    {"lzw-compat", COMPRESSION_LZW, PHOTOMETRIC_RGB, 8, 3, 512, 5, 5, 0, 0, -1,
+     512 * 3, "quad-lzw-compat.tiff"},
+};
+
+/* The exact tag-set order matters: the codec-specific pseudo-tags have
+ * to follow the compression. */
+void setClearTags(TIFF *tif, const ClearCase &c)
+{
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, c.width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, c.length);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, c.bps);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, c.spp);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, c.rowsperstrip);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, c.compression);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, c.photometric);
+    if (c.group3options)
+    {
+        TIFFSetField(tif, TIFFTAG_GROUP3OPTIONS, c.group3options);
+    }
+    if (c.faxmode)
+    {
+        TIFFSetField(tif, TIFFTAG_FAXMODE, c.faxmode);
+    }
+    if (c.datafmt >= 0)
+    {
+        TIFFSetField(tif, TIFFTAG_SGILOGDATAFMT, c.datafmt);
+    }
+}
+
+/* The compressed first strip of the case's source. */
+void getRawStrip(const ClearCase &c, ErrorCapture &cap,
+                 std::vector<uint8_t> *raw)
+{
+    MemoryTiff generated;
+    /* The retired program read its files through TIFFOpen(), whose default
+     * is memory mapping; the uncompressed read path differs between the
+     * mapped and unmapped cases. */
+    generated.enableMap(true);
+    if (c.src == nullptr)
+    {
+        /* Pseudo-random content: it does not compress well, so the
+         * compressed strip is long enough to be cut at several places. */
+        const size_t n = c.bytesPerRow * c.rowsperstrip;
+        std::vector<uint8_t> data(n);
+        uint32_t state = 12345;
+        for (size_t i = 0; i < n; i++)
+        {
+            state = state * 1664525u + 1013904223u;
+            data[i] = (uint8_t)(state >> 24);
+            /* Runs of black and white bytes for the bilevel codecs. */
+            if (c.bps == 1 && (state & 0x300) != 0)
+            {
+                data[i] = (state & 0x400) ? 0xFF : 0x00;
+            }
+        }
+        TiffPtr tif = adopt(generated.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        setClearTags(tif.get(), c);
+        ASSERT_GE(TIFFWriteEncodedStrip(tif.get(), 0, data.data(), (tmsize_t)n),
+                  0)
+            << "cannot encode the test strip";
+    }
+
+    TiffPtr tif = c.src != nullptr
+                      ? adopt(TIFFOpenExt(tifftest::imagePath(c.src).c_str(),
+                                          "r", cap.options()))
+                      : adopt(generated.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    const tmsize_t size = (tmsize_t)TIFFGetStrileByteCount(tif.get(), 0);
+    raw->resize((size_t)size);
+    ASSERT_EQ(TIFFReadRawStrip(tif.get(), 0, raw->data(), size), size)
+        << "cannot read the compressed strip";
+}
+
+/* Writes the first `keep` bytes of the compressed strip. */
+void writeTruncated(MemoryTiff &mem, ErrorCapture &cap, const ClearCase &c,
+                    const uint8_t *raw, tmsize_t keep)
+{
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    setClearTags(tif.get(), c);
+    ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, (void *)raw, keep), keep);
+}
+
+/* Reads the strip into a buffer filled with poison first. */
+void readPoisonedStrip(MemoryTiff &mem, ErrorCapture &cap, const ClearCase &c,
+                       uint8_t poison, tmsize_t request,
+                       std::vector<uint8_t> *buf, tmsize_t *ret)
+{
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    if (c.faxmode)
+    {
+        TIFFSetField(tif.get(), TIFFTAG_FAXMODE, c.faxmode);
+    }
+    if (c.datafmt >= 0)
+    {
+        TIFFSetField(tif.get(), TIFFTAG_SGILOGDATAFMT, c.datafmt);
+    }
+    const tmsize_t size = request ? request : TIFFStripSize(tif.get());
+    buf->assign((size_t)size, poison);
+    *ret = TIFFReadEncodedStrip(tif.get(), 0, buf->data(), size);
+}
+
+void runClearCase(const ClearCase &c)
+{
+    ErrorCapture cap;
+    std::vector<uint8_t> raw;
+    ASSERT_NO_FATAL_FAILURE(getRawStrip(c, cap, &raw));
+    const tmsize_t rawsize = (tmsize_t)raw.size();
+
+    /* The decoding of the intact strip. */
+    MemoryTiff trunc;
+    trunc.enableMap(true);
+    std::vector<uint8_t> full;
+    tmsize_t fullret = 0;
+    ASSERT_NO_FATAL_FAILURE(writeTruncated(trunc, cap, c, raw.data(), rawsize));
+    ASSERT_NO_FATAL_FAILURE(
+        readPoisonedStrip(trunc, cap, c, 0xAA, 0, &full, &fullret));
+    const tmsize_t fullsize = (tmsize_t)full.size();
+    ASSERT_EQ(fullret, fullsize) << "cannot decode the intact strip";
+
+    /* Every length, so the decoder gives up at every position of the
+     * compressed data. */
+    for (tmsize_t keep = 2; keep < rawsize; keep++)
+    {
+        std::vector<uint8_t> a;
+        std::vector<uint8_t> b;
+        tmsize_t retA = 0;
+        tmsize_t retB = 0;
+        ASSERT_NO_FATAL_FAILURE(
+            writeTruncated(trunc, cap, c, raw.data(), keep));
+        ASSERT_NO_FATAL_FAILURE(
+            readPoisonedStrip(trunc, cap, c, 0xAA, 0, &a, &retA));
+        ASSERT_NO_FATAL_FAILURE(
+            readPoisonedStrip(trunc, cap, c, 0x55, 0, &b, &retB));
+        ASSERT_EQ((tmsize_t)a.size(), fullsize);
+        ASSERT_EQ((tmsize_t)b.size(), fullsize);
+
+        tmsize_t notWritten = 0;
+        for (tmsize_t i = 0; i < fullsize; i++)
+        {
+            notWritten += a[(size_t)i] != b[(size_t)i];
+        }
+        ASSERT_EQ(retA, retB) << "cut to " << keep << " of " << rawsize;
+        ASSERT_EQ(notWritten, 0)
+            << "cut to " << keep << " of " << rawsize << " bytes: read " << retA
+            << ", " << notWritten << " of " << fullsize
+            << " buffer bytes were not written";
+
+        /* The first row differing from the intact decoding is the last
+         * one that can hold decoded data; after it, everything must be
+         * zero.  The G3 decoders carry on after a bad code, and the rows
+         * they then write are not part of the image. */
+        if (c.compression != COMPRESSION_CCITTFAX3)
+        {
+            tmsize_t first = 0;
+            while (first < fullsize && a[(size_t)first] == full[(size_t)first])
+            {
+                first++;
+            }
+            tmsize_t notZero = 0;
+            for (tmsize_t i = first + (tmsize_t)c.bytesPerRow; i < fullsize;
+                 i++)
+            {
+                notZero += a[(size_t)i] != 0;
+            }
+            ASSERT_EQ(notZero, 0)
+                << "cut to " << keep << " of " << rawsize
+                << " bytes: " << notZero
+                << " bytes after the decoded rows are not zero";
+        }
+    }
+
+    /* The CCITT and SGILog decoders refuse a request that is not a whole
+     * number of rows; nothing of the buffer is written then. */
+    if (c.bps == 1 || c.datafmt >= 0)
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            writeTruncated(trunc, cap, c, raw.data(), rawsize));
+        std::vector<uint8_t> a;
+        tmsize_t retA = 0;
+        const tmsize_t request = fullsize - 1;
+        ASSERT_NO_FATAL_FAILURE(
+            readPoisonedStrip(trunc, cap, c, 0xAA, request, &a, &retA));
+        ASSERT_EQ((tmsize_t)a.size(), request);
+        tmsize_t bad = 0;
+        for (tmsize_t i = 0; i < request; i++)
+        {
+            bad += a[(size_t)i] != 0;
+        }
+        ASSERT_EQ(bad, 0)
+            << "request of " << request
+            << " bytes (not a whole number of rows): read returned " << retA
+            << ", " << bad << " buffer bytes are not zero";
+    }
+}
+
+} // namespace
+
+/* One parameter instance per table entry, so a codec missing from the
+ * build reports its cases SKIPPED instead of silently passing. */
+class ClearUnwrittenBuffer : public ::testing::TestWithParam<ClearCase>
+{
+};
+
+TEST_P(ClearUnwrittenBuffer, TruncatedStripsClearTheUnwrittenTail)
+{
+    const ClearCase &c = GetParam();
+    if (!TIFFIsCODECConfigured(c.compression))
+    {
+        GTEST_SKIP() << c.name << ": codec not configured";
+    }
+    ASSERT_NO_FATAL_FAILURE(runClearCase(c));
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, ClearUnwrittenBuffer,
+                         ::testing::ValuesIn(kClearCases),
+                         [](const ::testing::TestParamInfo<ClearCase> &info)
+                         {
+                             std::string name = info.param.name;
+                             for (char &ch : name)
+                             {
+                                 if (ch == '-')
+                                 {
+                                     ch = '_';
+                                 }
+                             }
+                             return name;
+                         });
 
 } // namespace

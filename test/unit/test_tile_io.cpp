@@ -1289,4 +1289,63 @@ TEST(TileIOWrongLayout, StripWritesOnTiledImageFail)
     EXPECT_EQ(mt.data(), reference.data());
 }
 
+/* ===================================================================== */
+/* ported from test/test_tile_index_overflow.c                           */
+/*                                                                       */
+/* TIFFWriteTile() and TIFFReadTile() must fail, rather than use tile 0, */
+/* when the tile index computation overflows: with 17 tiles per row, an  */
+/* ImageLength of 0xFFFFFF00 gives 17 * 0x0FFFFFF0 tiles, which          */
+/* overflows uint32_t, while y = 0xFFFFFE00 still passes                 */
+/* TIFFCheckTile().                                                      */
+/* ===================================================================== */
+
+TEST(TileIndexOverflow, OverflowingIndexFailsInsteadOfUsingTileZero)
+{
+    constexpr int kTileSize = 16;
+    constexpr int kTilesPerRow = 17;
+    constexpr uint32_t kLargeLength = 0xFFFFFF00U;
+    constexpr uint32_t kFarY = 0xFFFFFE00U;
+    unsigned char tile0[kTileSize * kTileSize];
+    unsigned char other[kTileSize * kTileSize];
+    unsigned char check[kTileSize * kTileSize];
+    memset(tile0, 0xAA, sizeof(tile0));
+    memset(other, 0xBB, sizeof(other));
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kTilesPerRow * kTileSize);
+        TIFFSetField(t, TIFFTAG_IMAGELENGTH, kTileSize);
+        TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8);
+        TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+        TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(t, TIFFTAG_TILEWIDTH, kTileSize);
+        TIFFSetField(t, TIFFTAG_TILELENGTH, kTileSize);
+        ASSERT_EQ(TIFFWriteTile(t, tile0, 0, 0, 0, 0), (tmsize_t)sizeof(tile0));
+
+        /* ImageLength can still be changed while writing. */
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kLargeLength), 1);
+        const tmsize_t ret = TIFFWriteTile(t, other, 0, kFarY, 0, 0);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kTileSize), 1);
+        EXPECT_EQ(ret, (tmsize_t)-1)
+            << "the overflowing TIFFWriteTile() did not fail";
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFReadTile(t, check, 0, 0, 0, 0), (tmsize_t)sizeof(check));
+    EXPECT_EQ(memcmp(check, tile0, sizeof(check)), 0)
+        << "tile 0 was overwritten";
+
+    /* The same overflow on the reading side. */
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kLargeLength), 1);
+    EXPECT_EQ(TIFFReadTile(t, check, 0, kFarY, 0, 0), (tmsize_t)-1)
+        << "the overflowing TIFFReadTile() did not fail";
+}
+
 } // namespace

@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include "tiff_image_compare.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
 
@@ -342,4 +343,102 @@ TEST(GlobalDiagnostics, RestoresTheHandlersItReplaced)
     /* Destruction put the sentinel handlers back. */
     EXPECT_EQ(TIFFSetErrorHandler(prevError), sentinelHandler);
     EXPECT_EQ(TIFFSetWarningHandler(prevWarning), sentinelHandler);
+}
+
+/* ---- tiff_image_compare.h: decoding and comparing whole images ---- */
+
+TEST(ImageCompare, DecodeRgbaReadsDistributedImage)
+{
+    std::string error;
+    std::optional<tifftest::DecodedImage> image =
+        tifftest::decodeRGBA(tifftest::imagePath("rgb-3c-8b.tiff"), 0, &error);
+    ASSERT_TRUE(image.has_value()) << error;
+    EXPECT_TRUE(error.empty());
+    EXPECT_GT(image->width, 0u);
+    EXPECT_GT(image->height, 0u);
+    EXPECT_EQ(image->pixels.size(),
+              static_cast<size_t>(image->width) * image->height);
+}
+
+TEST(ImageCompare, DecodeRgbaFailsOnMissingFile)
+{
+    std::string error;
+    std::optional<tifftest::DecodedImage> image =
+        tifftest::decodeRGBA("image_compare_no_such_file.tiff", 0, &error);
+    EXPECT_FALSE(image.has_value());
+    EXPECT_FALSE(error.empty());
+}
+
+TEST(ImageCompare, IdenticalImagesCompareEqual)
+{
+    tifftest::DecodedImage a{2, 2, {1u, 2u, 3u, 4u}};
+    tifftest::DecodedImage b{2, 2, {1u, 2u, 3u, 4u}};
+    EXPECT_TRUE(tifftest::imagesIdentical(a, b));
+}
+
+TEST(ImageCompare, DifferingPixelFailsWithCoordinates)
+{
+    tifftest::DecodedImage a{2, 2, {1u, 2u, 3u, 4u}};
+    tifftest::DecodedImage b{2, 2, {1u, 2u, 99u, 4u}};
+    testing::AssertionResult result = tifftest::imagesIdentical(a, b);
+    EXPECT_FALSE(result);
+    /* The failure names the first differing pixel's coordinates: (0, 1)
+     * in row-major order. */
+    EXPECT_NE(std::string(result.message()).find("(0, 1)"), std::string::npos)
+        << result.message();
+}
+
+TEST(ImageCompare, CloseToleranceBounds)
+{
+    /* Channel difference of exactly 5 in the red channel. */
+    tifftest::DecodedImage a{1, 1, {0x01020304u}};
+    tifftest::DecodedImage b{1, 1, {0x01020309u}};
+    EXPECT_TRUE(tifftest::imagesClose(a, b, 5));
+    EXPECT_FALSE(tifftest::imagesClose(a, b, 4));
+}
+
+TEST(ImageCompare, CloseRejectsDifferingGeometry)
+{
+    tifftest::DecodedImage a{2, 1, {1u, 2u}};
+    tifftest::DecodedImage b{1, 2, {1u, 2u}};
+    EXPECT_FALSE(tifftest::imagesClose(a, b, 255));
+    EXPECT_FALSE(tifftest::imagesIdentical(a, b));
+}
+
+TEST(ImageCompare, StructurallySoundAcceptsDistributedImage)
+{
+    EXPECT_TRUE(
+        tifftest::structurallySound(tifftest::imagePath("rgb-3c-8b.tiff")));
+}
+
+TEST(ImageCompare, StructurallySoundRejectsMissingFile)
+{
+    EXPECT_FALSE(
+        tifftest::structurallySound("image_compare_no_such_file.tiff"));
+}
+
+TEST(ImageCompare, DirectoryCountOnMultiPageFile)
+{
+    const char *path = "support_image_compare_two_pages.tiff";
+    TIFF *tif = TIFFOpen(path, "w");
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> pixels = makePixels();
+    for (int page = 0; page < 2; page++)
+    {
+        writeImage(tif, pixels);
+        ASSERT_EQ(TIFFWriteDirectory(tif), 1);
+    }
+    TIFFClose(tif);
+
+    EXPECT_EQ(tifftest::directoryCount(path), 2u);
+    EXPECT_TRUE(tifftest::structurallySound(path));
+
+    std::string error;
+    std::optional<tifftest::DecodedImage> page1 =
+        tifftest::decodeRGBA(path, 1, &error);
+    ASSERT_TRUE(page1.has_value()) << error;
+    EXPECT_EQ(page1->width, kWidth);
+    EXPECT_EQ(page1->height, kLength);
+
+    std::remove(path);
 }

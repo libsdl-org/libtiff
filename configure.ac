@@ -1038,7 +1038,7 @@ dnl ---------------------------------------------------------------------------
 
 AC_ARG_ENABLE([unit-tests],
 	      AS_HELP_STRING([--enable-unit-tests@<:@=yes|no|auto@:>@],
-			     [build the Google Test unit tests (requires C++, static libraries and gtest; default: auto)]),
+			     [build the Google Test unit tests (requires C++ and gtest; default: auto)]),
 	      [enable_unit_tests=$enableval], [enable_unit_tests=auto])
 
 case "$enable_unit_tests" in
@@ -1051,8 +1051,6 @@ if test "x$enable_unit_tests" != "xno" ; then
   unit_tests_missing=
   if test "x$HAVE_CXX" != "xyes" ; then
     unit_tests_missing="C++ support (--enable-cxx)"
-  elif test "x$enable_static" != "xyes" ; then
-    unit_tests_missing="static libraries (--enable-static)"
   else
     PKG_PROG_PKG_CONFIG
     PKG_CHECK_MODULES([GTEST], [gtest_main gtest],

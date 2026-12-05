@@ -922,4 +922,953 @@ TEST_F(GetSetField, SetAfterWritingStarted)
     EXPECT_TRUE(cap_.warnings().empty());
 }
 
+/* ===================================================================== */
+/* Ported plain-C tag round-trip programs (gtest consolidation batch 5). */
+/* ===================================================================== */
+
+/*
+ * Suite-local reimplementations of the check_tag.c helpers, sentinel
+ * values preserved.
+ */
+::testing::AssertionResult checkShortField(TIFF *tif, uint32_t tag,
+                                           uint16_t expected)
+{
+    uint16_t tmp = 123;
+    if (!TIFFGetField(tif, tag, &tmp))
+    {
+        return ::testing::AssertionFailure() << "problem fetching tag " << tag;
+    }
+    if (tmp != expected)
+    {
+        return ::testing::AssertionFailure()
+               << "wrong SHORT value " << tmp << " fetched for tag " << tag
+               << ", expected " << expected;
+    }
+    return ::testing::AssertionSuccess();
+}
+
+::testing::AssertionResult checkShortPairedField(TIFF *tif, uint32_t tag,
+                                                 const uint16_t expected[2])
+{
+    uint16_t tmp[2] = {123, 456};
+    if (!TIFFGetField(tif, tag, tmp, tmp + 1))
+    {
+        return ::testing::AssertionFailure() << "problem fetching tag " << tag;
+    }
+    if (tmp[0] != expected[0] || tmp[1] != expected[1])
+    {
+        return ::testing::AssertionFailure()
+               << "wrong SHORT pair {" << tmp[0] << ", " << tmp[1]
+               << "} fetched for tag " << tag << ", expected {" << expected[0]
+               << ", " << expected[1] << "}";
+    }
+    return ::testing::AssertionSuccess();
+}
+
+::testing::AssertionResult checkLongField(TIFF *tif, uint32_t tag,
+                                          uint32_t expected)
+{
+    uint32_t tmp = 123;
+    if (!TIFFGetField(tif, tag, &tmp))
+    {
+        return ::testing::AssertionFailure() << "problem fetching tag " << tag;
+    }
+    if (tmp != expected)
+    {
+        return ::testing::AssertionFailure()
+               << "wrong LONG value " << tmp << " fetched for tag " << tag
+               << ", expected " << expected;
+    }
+    return ::testing::AssertionSuccess();
+}
+
+/* ported from test/ascii_tag.c */
+TEST(TagRoundTrip, AsciiTagsRoundTrip)
+{
+    static const struct
+    {
+        uint32_t tag;
+        const char *value;
+    } asciiTags[] = {{TIFFTAG_DOCUMENTNAME, "Test TIFF image"},
+                     {TIFFTAG_IMAGEDESCRIPTION, "Temporary test image"},
+                     {TIFFTAG_MAKE, "This is not scanned image"},
+                     {TIFFTAG_MODEL, "No scanner"},
+                     {TIFFTAG_PAGENAME, "Test page"},
+                     {TIFFTAG_SOFTWARE, "Libtiff library"},
+                     {TIFFTAG_DATETIME, "2004:09:10 16:09:00"},
+                     {TIFFTAG_ARTIST, "Andrey V. Kiselev"},
+                     {TIFFTAG_HOSTCOMPUTER, "Debian GNU/Linux (Sarge)"},
+                     {TIFFTAG_TARGETPRINTER, "No printer"},
+                     {TIFFTAG_COPYRIGHT, "Copyright (c) 2004, Andrey Kiselev"},
+                     {TIFFTAG_FAXSUBADDRESS, "Fax subaddress"},
+                     /* DNG tags */
+                     {TIFFTAG_UNIQUECAMERAMODEL, "No camera"},
+                     {TIFFTAG_CAMERASERIALNUMBER, "1234567890"}};
+    /* Three ink names separated by embedded NULs, 15 bytes in all. */
+    static const char inkNames[] = "Red\0Green\0Blue";
+    constexpr int kInkNamesSize = 15;
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        unsigned char buf[] = {0, 127, 255};
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, 1), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, 1), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL,
+                               static_cast<int>(sizeof(buf))),
+                  1);
+        ASSERT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+            1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB),
+                  1);
+        for (const auto &t : asciiTags)
+        {
+            ASSERT_EQ(TIFFSetField(tif.get(), t.tag, t.value), 1)
+                << "tag " << t.tag;
+        }
+        /* InkNames has a special form, so it is handled separately. */
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_NUMBEROFINKS, 3), 1);
+        ASSERT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_INKNAMES, kInkNamesSize, inkNames),
+            1);
+        ASSERT_NE(TIFFWriteScanline(tif.get(), buf, 0, 0), -1);
+    }
+    {
+        TiffPtr tif = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        for (const auto &t : asciiTags)
+        {
+            char *value = nullptr;
+            ASSERT_EQ(TIFFGetField(tif.get(), t.tag, &value), 1)
+                << "tag " << t.tag;
+            EXPECT_STREQ(value, t.value) << "tag " << t.tag;
+        }
+        char *value = nullptr;
+        ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_INKNAMES, &value), 1);
+        EXPECT_EQ(std::memcmp(value, inkNames, kInkNamesSize), 0);
+    }
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+/* ported from test/long_tag.c */
+TEST(TagRoundTrip, LongTagsRoundTrip)
+{
+    constexpr uint32_t kWidth = 1;
+    constexpr uint32_t kLength = 1;
+    constexpr uint32_t kRowsPerStrip = 1;
+    constexpr uint32_t kSubfileType =
+        FILETYPE_REDUCEDIMAGE | FILETYPE_PAGE | FILETYPE_MASK;
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        unsigned char buf[3] = {0, 127, 255};
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, kWidth), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, kLength), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, kRowsPerStrip),
+                  1);
+        ASSERT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+            1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB),
+                  1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBFILETYPE, kSubfileType),
+                  1);
+        ASSERT_NE(TIFFWriteScanline(tif.get(), buf, 0, 0), -1);
+    }
+    {
+        TiffPtr tif = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_TRUE(checkLongField(tif.get(), TIFFTAG_IMAGEWIDTH, kWidth));
+        EXPECT_TRUE(checkLongField(tif.get(), TIFFTAG_IMAGELENGTH, kLength));
+        EXPECT_TRUE(
+            checkLongField(tif.get(), TIFFTAG_ROWSPERSTRIP, kRowsPerStrip));
+        EXPECT_TRUE(
+            checkLongField(tif.get(), TIFFTAG_SUBFILETYPE, kSubfileType));
+    }
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+/* ported from test/short_tag.c */
+struct ShortSingleTag
+{
+    uint32_t tag;
+    uint16_t value;
+};
+struct ShortPairedTag
+{
+    uint32_t tag;
+    uint16_t values[2];
+};
+
+constexpr uint16_t kShortSpp = 3;
+const ShortSingleTag kShortSingleTags[] = {
+    {TIFFTAG_COMPRESSION, COMPRESSION_NONE},
+    {TIFFTAG_FILLORDER, FILLORDER_MSB2LSB},
+    {TIFFTAG_ORIENTATION, ORIENTATION_BOTRIGHT},
+    {TIFFTAG_RESOLUTIONUNIT, RESUNIT_INCH},
+    {TIFFTAG_MINSAMPLEVALUE, 23},
+    {TIFFTAG_MAXSAMPLEVALUE, 241},
+    {TIFFTAG_INKSET, INKSET_MULTIINK},
+    {TIFFTAG_NUMBEROFINKS, kShortSpp},
+    {TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT}};
+const ShortPairedTag kShortPairedTags[] = {{TIFFTAG_PAGENUMBER, {1, 1}},
+                                           {TIFFTAG_HALFTONEHINTS, {0, 255}},
+                                           {TIFFTAG_DOTRANGE, {8, 16}},
+                                           {TIFFTAG_YCBCRSUBSAMPLING, {2, 1}}};
+
+/* The exact write sequence of short_tag.c: basic tags, every single and
+ * paired SHORT tag, one scanline. */
+void writeShortTagImage(MemoryTiff &mem, ErrorCapture &cap)
+{
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    unsigned char buf[kShortSpp] = {0, 127, 255};
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, kShortSpp), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 1), 1);
+    ASSERT_EQ(
+        TIFFSetField(tif.get(), TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    for (const auto &t : kShortSingleTags)
+    {
+        ASSERT_EQ(TIFFSetField(tif.get(), t.tag, t.value), 1)
+            << "tag " << t.tag;
+    }
+    for (const auto &t : kShortPairedTags)
+    {
+        ASSERT_EQ(TIFFSetField(tif.get(), t.tag, t.values[0], t.values[1]), 1)
+            << "tag " << t.tag;
+    }
+    ASSERT_NE(TIFFWriteScanline(tif.get(), buf, 0, 0), -1);
+}
+
+TEST(TagRoundTrip, ShortTagsRoundTrip)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ASSERT_NO_FATAL_FAILURE(writeShortTagImage(mem, cap));
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_TRUE(checkLongField(tif.get(), TIFFTAG_IMAGEWIDTH, 1));
+    EXPECT_TRUE(checkLongField(tif.get(), TIFFTAG_IMAGELENGTH, 1));
+    EXPECT_TRUE(checkShortField(tif.get(), TIFFTAG_BITSPERSAMPLE, 8));
+    EXPECT_TRUE(
+        checkShortField(tif.get(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB));
+    EXPECT_TRUE(checkShortField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, kShortSpp));
+    EXPECT_TRUE(checkLongField(tif.get(), TIFFTAG_ROWSPERSTRIP, 1));
+    EXPECT_TRUE(
+        checkShortField(tif.get(), TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG));
+    for (const auto &t : kShortSingleTags)
+    {
+        EXPECT_TRUE(checkShortField(tif.get(), t.tag, t.value))
+            << "tag " << t.tag;
+    }
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+TEST(TagRoundTrip, PairedShortTagsRoundTrip)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    ASSERT_NO_FATAL_FAILURE(writeShortTagImage(mem, cap));
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    for (const auto &t : kShortPairedTags)
+    {
+        EXPECT_TRUE(checkShortPairedField(tif.get(), t.tag, t.values))
+            << "tag " << t.tag;
+    }
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+/*
+ * ported from test/test_transferfunction_write_read.c
+ *
+ * Depending on SamplesPerPixel (and ExtraSamples), exactly one or exactly
+ * three transfer functions are written to the file and expected when
+ * reading.  If all three are equal only one is written, and reading
+ * returns it through all three pointers.  If only one array is returned
+ * (SamplesPerPixel=1) the other two are set to NULL.
+ */
+class TransferFunctionWriteRead : public ::testing::Test
+{
+  protected:
+    static constexpr uint16_t kWidth = 4;
+    static constexpr uint16_t kLength = 6;
+    static constexpr uint16_t kBps = 8;
+    static constexpr uint32_t kSamples = 1u << kBps;
+
+    void SetUp() override
+    {
+        data_.resize(3 * kSamples);
+        for (uint32_t i = 0; i < 3 * kSamples; i++)
+        {
+            data_[i] = static_cast<uint16_t>(i + 1);
+        }
+        ptf0_ = &data_[0];
+        ptf1_ = &data_[kSamples];
+        ptf2_ = &data_[2 * kSamples];
+    }
+
+    /*
+     * The exact write sequence of write_basic_IFD_data(): basic tags, the
+     * TransferFunction before (1) or after (2) ExtraSamples or not at all
+     * (0), and kLength scanlines.  Returns the still-open handle.
+     */
+    TiffPtr writeBasicIfd(uint16_t spp, int wrtTransferFunction,
+                          int nExtraSamples)
+    {
+        TiffPtr tif = adopt(mem_.open("w", cap_.options()));
+        EXPECT_NE(tif, nullptr);
+        if (!tif)
+        {
+            return tif;
+        }
+        uint16_t extraSamples[4] = {
+            EXTRASAMPLE_UNSPECIFIED, EXTRASAMPLE_UNSPECIFIED,
+            EXTRASAMPLE_UNSPECIFIED, EXTRASAMPLE_UNSPECIFIED};
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, kWidth), 1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, kLength), 1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, kBps), 1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, spp), 1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 100), 1);
+        EXPECT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+            1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB),
+                  1);
+        if (wrtTransferFunction == 1)
+        {
+            EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, ptf0_,
+                                   ptf1_, ptf2_),
+                      1);
+        }
+        if (nExtraSamples > 0 && nExtraSamples < 4)
+        {
+            TIFFSetField(tif.get(), TIFFTAG_EXTRASAMPLES, nExtraSamples,
+                         extraSamples);
+        }
+        if (wrtTransferFunction == 2)
+        {
+            EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, ptf0_,
+                                   ptf1_, ptf2_),
+                      1);
+        }
+        const size_t bufLen = (size_t)kWidth * spp * (kBps + 7) / 8;
+        std::vector<uint8_t> bufLine(bufLen, 0);
+        const unsigned char buf[3] = {0, 127, 255};
+        if (bufLen > sizeof(buf))
+        {
+            std::memcpy(bufLine.data(), buf, sizeof(buf));
+        }
+        for (int i = 0; i < kLength; i++)
+        {
+            EXPECT_NE(
+                TIFFWriteScanline(tif.get(), bufLine.data(), (uint32_t)i, 0),
+                -1);
+            size_t idx =
+                (size_t)i * spp < bufLen ? (size_t)i * spp : bufLen - 2;
+            bufLine[idx] = (uint8_t)(i * 80);
+        }
+        return tif;
+    }
+
+    /*
+     * Reopen for reading and compare the transfer functions against the
+     * given arrays: -1 if the file cannot be opened or the tag cannot be
+     * read, else a bit set for each pointer that is non-NULL and matches.
+     */
+    int readCheck(const uint16_t *e0, const uint16_t *e1, const uint16_t *e2)
+    {
+        TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+        if (!tif)
+        {
+            return -1;
+        }
+        const uint16_t *r0 = nullptr;
+        const uint16_t *r1 = nullptr;
+        const uint16_t *r2 = nullptr;
+        if (!TIFFGetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, &r0, &r1, &r2))
+        {
+            return -1;
+        }
+        const tmsize_t n = (tmsize_t)(kSamples * sizeof(uint16_t));
+        int ret = 0;
+        if (r0 != nullptr && !_TIFFmemcmp(e0, r0, n))
+        {
+            ret += 1;
+        }
+        if (r1 != nullptr && !_TIFFmemcmp(e1, r1, n))
+        {
+            ret += 2;
+        }
+        if (r2 != nullptr && !_TIFFmemcmp(e2, r2, n))
+        {
+            ret += 4;
+        }
+        return ret;
+    }
+
+    std::vector<uint16_t> data_;
+    const uint16_t *ptf0_ = nullptr;
+    const uint16_t *ptf1_ = nullptr;
+    const uint16_t *ptf2_ = nullptr;
+    MemoryTiff mem_;
+    ErrorCapture cap_;
+};
+
+TEST_F(TransferFunctionWriteRead, RgbWritesThreeFunctions)
+{
+    writeBasicIfd(3, 2, 0);
+    EXPECT_EQ(readCheck(ptf0_, ptf1_, ptf2_), 7);
+    EXPECT_TRUE(cap_.errors().empty());
+    EXPECT_TRUE(cap_.warnings().empty());
+}
+
+TEST_F(TransferFunctionWriteRead, GrayscaleWritesOneFunction)
+{
+    writeBasicIfd(1, 2, 0);
+    EXPECT_EQ(readCheck(ptf0_, ptf1_, ptf2_), 1);
+    EXPECT_TRUE(cap_.errors().empty());
+    EXPECT_TRUE(cap_.warnings().empty());
+}
+
+TEST_F(TransferFunctionWriteRead, OneExtraSampleStillReadsThree)
+{
+    /* One ExtraSample leaves two colour samples; for v4.5.1 this gave an
+     * error when reading the transfer functions. */
+    writeBasicIfd(3, 2, 1);
+    EXPECT_EQ(readCheck(ptf0_, ptf1_, ptf2_), 7);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TEST_F(TransferFunctionWriteRead, TwoExtraSamplesReadOne)
+{
+    /* Two ExtraSamples leave one colour sample, so only one transfer
+     * function is written and read. */
+    writeBasicIfd(3, 2, 2);
+    EXPECT_EQ(readCheck(ptf0_, ptf1_, ptf2_), 1);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TEST_F(TransferFunctionWriteRead, IdenticalFunctionsStoredOnceReadThrice)
+{
+    TiffPtr tif = writeBasicIfd(3, 0, 0);
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(
+        TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, ptf0_, ptf0_, ptf0_),
+        1);
+    tif.reset();
+    EXPECT_EQ(readCheck(ptf0_, ptf0_, ptf0_), 7);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TEST_F(TransferFunctionWriteRead, SingleCurveAcceptedForOneSample)
+{
+    /* (ptf0, NULL, NULL) works for SamplesPerPixel 1 ... */
+    TiffPtr tif = writeBasicIfd(1, 0, 0);
+    ASSERT_NE(tif, nullptr);
+    TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, ptf0_, (uint16_t *)NULL,
+                 (uint16_t *)NULL);
+    tif.reset();
+    EXPECT_EQ(readCheck(ptf0_, ptf1_, ptf2_), 1);
+}
+
+TEST_F(TransferFunctionWriteRead, SingleCurveRejectedForThreeSamples)
+{
+    /* ... but not for SamplesPerPixel 3 (v4.5.1 wrote it to the file). */
+    TiffPtr tif = writeBasicIfd(3, 0, 0);
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, ptf0_,
+                           (uint16_t *)NULL, (uint16_t *)NULL),
+              0);
+    tif.reset();
+    EXPECT_EQ(readCheck(ptf0_, ptf1_, ptf2_), -1);
+    EXPECT_TRUE(cap_.errorsContain("TransferFunction requires 3 curves"));
+}
+
+TEST_F(TransferFunctionWriteRead, MissingMiddleCurveRejected)
+{
+    /* (ptf0, NULL, ptf2): for v4.5.1 an overflow error when the second
+     * curve was copied in TIFFWriteDirectoryTagTransferfunction(). */
+    TiffPtr tif = writeBasicIfd(3, 0, 0);
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, ptf0_,
+                           (uint16_t *)NULL, ptf2_),
+              0);
+    tif.reset();
+    EXPECT_EQ(readCheck(ptf0_, ptf1_, ptf2_), -1);
+    EXPECT_TRUE(cap_.errorsContain("TransferFunction requires 3 curves"));
+}
+
+TEST_F(TransferFunctionWriteRead, TwoCurvesRejected)
+{
+    /* (ptf0, ptf1, NULL): v4.5.1 wrote both but could not read them back,
+     * because two were stored where three are required. */
+    TiffPtr tif = writeBasicIfd(3, 0, 0);
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, ptf0_, ptf1_,
+                           (uint16_t *)NULL),
+              0);
+    tif.reset();
+    EXPECT_EQ(readCheck(ptf0_, ptf1_, ptf2_), -1);
+    EXPECT_TRUE(cap_.errorsContain("TransferFunction requires 3 curves"));
+}
+
+/*
+ * ported from test/test_setbytearray_uaf.c
+ *
+ * Regression tests for a use-after-free in setByteArray() and custom tag
+ * value replacement: the old code freed the existing allocation before
+ * copying the replacement value, so a get-then-set cycle (where the source
+ * pointer aliases the freed buffer) read freed memory.  The 20-iteration
+ * get/set loops are the trigger under ASan.
+ */
+TEST_F(GetSetField, SetByteArrayExtraSamplesAlias)
+{
+    TIFFSetField(tif(), TIFFTAG_IMAGEWIDTH, 1);
+    TIFFSetField(tif(), TIFFTAG_IMAGELENGTH, 1);
+    TIFFSetField(tif(), TIFFTAG_SAMPLESPERPIXEL, 2);
+    TIFFSetField(tif(), TIFFTAG_BITSPERSAMPLE, 8);
+    uint16_t ea = EXTRASAMPLE_UNASSALPHA;
+    ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_EXTRASAMPLES, 1, &ea), 1);
+    for (int i = 0; i < 20; i++)
+    {
+        uint16_t count = 0;
+        const uint16_t *p = nullptr;
+        ASSERT_EQ(TIFFGetField(tif(), TIFFTAG_EXTRASAMPLES, &count, &p), 1)
+            << "iteration " << i;
+        ASSERT_EQ(count, 1u) << "iteration " << i;
+        ASSERT_EQ(p[0], EXTRASAMPLE_UNASSALPHA) << "iteration " << i;
+        ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_EXTRASAMPLES, count, p), 1)
+            << "iteration " << i;
+    }
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TEST_F(GetSetField, SetByteArrayAsciiAlias)
+{
+    TIFFSetField(tif(), TIFFTAG_IMAGEWIDTH, 1);
+    TIFFSetField(tif(), TIFFTAG_IMAGELENGTH, 1);
+    TIFFSetField(tif(), TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(tif(), TIFFTAG_BITSPERSAMPLE, 8);
+    ASSERT_EQ(
+        TIFFSetField(tif(), TIFFTAG_IMAGEDESCRIPTION, "alias-test-string"), 1);
+    for (int i = 0; i < 20; i++)
+    {
+        char *p = nullptr;
+        ASSERT_EQ(TIFFGetField(tif(), TIFFTAG_IMAGEDESCRIPTION, &p), 1)
+            << "iteration " << i;
+        ASSERT_STREQ(p, "alias-test-string") << "iteration " << i;
+        ASSERT_EQ(TIFFSetField(tif(), TIFFTAG_IMAGEDESCRIPTION, p), 1)
+            << "iteration " << i;
+    }
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+/* A custom variable-count SHORT array tag in the reusable range. */
+const TIFFFieldInfo kCustomShortArrayField[] = {
+    {65000, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_SHORT, FIELD_CUSTOM, 1, 1,
+     const_cast<char *>("TestShortArray")},
+};
+
+TEST_F(GetSetField, SetByteArrayCustomArrayAlias)
+{
+    TIFFSetField(tif(), TIFFTAG_IMAGEWIDTH, 1);
+    TIFFSetField(tif(), TIFFTAG_IMAGELENGTH, 1);
+    TIFFSetField(tif(), TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(tif(), TIFFTAG_BITSPERSAMPLE, 8);
+    ASSERT_EQ(TIFFMergeFieldInfo(tif(), kCustomShortArrayField, 1), 0);
+    const uint16_t src[] = {7, 11, 13, 17};
+    ASSERT_EQ(TIFFSetField(tif(), 65000, (uint32_t)4, src), 1);
+    for (int i = 0; i < 20; i++)
+    {
+        uint32_t n = 0;
+        const uint16_t *p = nullptr;
+        ASSERT_EQ(TIFFGetField(tif(), 65000, &n, &p), 1) << "iteration " << i;
+        ASSERT_EQ(n, 4u) << "iteration " << i;
+        ASSERT_EQ(std::memcmp(p, src, sizeof(src)), 0) << "iteration " << i;
+        ASSERT_EQ(TIFFSetField(tif(), 65000, n, p), 1) << "iteration " << i;
+    }
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TEST_F(GetSetField, SetByteArrayCustomArraySelfSlice)
+{
+    TIFFSetField(tif(), TIFFTAG_IMAGEWIDTH, 1);
+    TIFFSetField(tif(), TIFFTAG_IMAGELENGTH, 1);
+    TIFFSetField(tif(), TIFFTAG_SAMPLESPERPIXEL, 1);
+    TIFFSetField(tif(), TIFFTAG_BITSPERSAMPLE, 8);
+    ASSERT_EQ(TIFFMergeFieldInfo(tif(), kCustomShortArrayField, 1), 0);
+    const uint16_t src[] = {7, 11, 13, 17};
+    ASSERT_EQ(TIFFSetField(tif(), 65000, (uint32_t)4, src), 1);
+    uint32_t n = 0;
+    const uint16_t *p = nullptr;
+    ASSERT_EQ(TIFFGetField(tif(), 65000, &n, &p), 1);
+    /* Set from a slice of the existing buffer (p+1, count 2): source and
+     * destination overlap. */
+    ASSERT_EQ(TIFFSetField(tif(), 65000, (uint32_t)2, p + 1), 1);
+    ASSERT_EQ(TIFFGetField(tif(), 65000, &n, &p), 1);
+    EXPECT_EQ(n, 2u);
+    EXPECT_EQ(p[0], 11u);
+    EXPECT_EQ(p[1], 13u);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+/*
+ * ported from test/test_colormap_bitspersample.c
+ *
+ * TIFFTAG_COLORMAP and TIFFTAG_TRANSFERFUNCTION are allocated with
+ * 2**BitsPerSample entries when the tag is set, and the length they were
+ * allocated for is stored with them.  These tests check that the stored
+ * length cannot go stale when BitsPerSample changes afterwards.
+ */
+class ColorMapBitsPerSample : public ::testing::Test
+{
+  protected:
+    static constexpr uint16_t kSmallBps = 1;
+    static constexpr int kSmallCount = 1 << kSmallBps;
+    static constexpr uint16_t kFinalBps = 8;
+    static constexpr int kFinalCount = 1 << kFinalBps;
+    static constexpr uint16_t kNarrowBps = 4;
+    static constexpr int kNarrowCount = 1 << kNarrowBps;
+    static constexpr uint16_t kWidth = 4;
+    static constexpr uint16_t kLength = 4;
+
+    void SetUp() override
+    {
+        for (int l = 0; l < kSmallCount; l++)
+        {
+            smallMap_[l] = (uint16_t)(l * 0xffff / (kSmallCount - 1));
+        }
+        for (int i = 0; i < 3; i++)
+        {
+            for (int l = 0; l < kFinalCount; l++)
+            {
+                finalMap_[i][l] = (uint16_t)((l + i) * 257);
+            }
+        }
+        for (int l = 0; l < kFinalCount; l++)
+        {
+            curve_[l] = (uint16_t)(l * 257);
+        }
+    }
+
+    TiffPtr openWrite(uint16_t bps, uint16_t photometric)
+    {
+        TiffPtr tif = adopt(mem_.open("w", cap_.options()));
+        EXPECT_NE(tif, nullptr);
+        if (!tif)
+        {
+            return tif;
+        }
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, kWidth), 1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, kLength), 1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, bps), 1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC, photometric), 1);
+        EXPECT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+            1);
+        EXPECT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, kLength), 1);
+        return tif;
+    }
+
+    void writeZeroScanlines(TIFF *tif)
+    {
+        unsigned char buf[4] = {0, 0, 0, 0};
+        for (uint32_t row = 0; row < kLength; row++)
+        {
+            ASSERT_GE(TIFFWriteScanline(tif, buf, row, 0), 0) << "row " << row;
+        }
+    }
+
+    /* Decode a 16- or 32-bit value stored in the byte order of the file. */
+    static uint16_t get16(bool bigEndian, const uint8_t *p)
+    {
+        return bigEndian ? (uint16_t)((p[0] << 8) | p[1])
+                         : (uint16_t)((p[1] << 8) | p[0]);
+    }
+    static uint32_t get32(bool bigEndian, const uint8_t *p)
+    {
+        return bigEndian ? ((uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 |
+                            (uint32_t)p[2] << 8 | (uint32_t)p[3])
+                         : ((uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 |
+                            (uint32_t)p[1] << 8 | (uint32_t)p[0]);
+    }
+
+    /*
+     * Find `tag` in the first IFD of the classic TIFF in `data` and return
+     * the count recorded in its entry, or fail.  The file is parsed by
+     * hand so that the check sees what was written, not what libtiff makes
+     * of it when reading.
+     */
+    static ::testing::AssertionResult
+    firstIfdTagCount(const std::vector<uint8_t> &data, uint16_t tag,
+                     uint32_t *countp)
+    {
+        if (data.size() < 8)
+        {
+            return ::testing::AssertionFailure() << "short header";
+        }
+        bool bigEndian;
+        if (data[0] == 'I' && data[1] == 'I')
+        {
+            bigEndian = false;
+        }
+        else if (data[0] == 'M' && data[1] == 'M')
+        {
+            bigEndian = true;
+        }
+        else
+        {
+            return ::testing::AssertionFailure() << "bad byte-order mark";
+        }
+        if (get16(bigEndian, &data[2]) != 42)
+        {
+            return ::testing::AssertionFailure() << "not a classic TIFF";
+        }
+        const uint32_t offset = get32(bigEndian, &data[4]);
+        if (offset + 2 > data.size())
+        {
+            return ::testing::AssertionFailure() << "IFD offset out of range";
+        }
+        const uint16_t nentries = get16(bigEndian, &data[offset]);
+        for (uint16_t n = 0; n < nentries; n++)
+        {
+            const size_t entry = offset + 2 + (size_t)n * 12;
+            if (entry + 12 > data.size())
+            {
+                return ::testing::AssertionFailure() << "truncated IFD";
+            }
+            if (get16(bigEndian, &data[entry]) == tag)
+            {
+                *countp = get32(bigEndian, &data[entry + 4]);
+                return ::testing::AssertionSuccess();
+            }
+        }
+        return ::testing::AssertionFailure() << "tag " << tag << " not found";
+    }
+
+    uint16_t smallMap_[kSmallCount];
+    uint16_t finalMap_[3][kFinalCount];
+    uint16_t curve_[kFinalCount];
+    MemoryTiff mem_;
+    ErrorCapture cap_;
+};
+
+TEST_F(ColorMapBitsPerSample, ColorMapCancelledWhenBitsPerSampleGrows)
+{
+    /* A ColorMap allocated for BitsPerSample=1 must not survive into a
+     * directory that says BitsPerSample=8: it is two entries long, and
+     * every reader of the tag would take it to be 256. */
+    TiffPtr tif = openWrite(kSmallBps, PHOTOMETRIC_PALETTE);
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COLORMAP, smallMap_, smallMap_,
+                           smallMap_),
+              1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, kFinalBps), 1);
+    const uint16_t *r = nullptr;
+    const uint16_t *g = nullptr;
+    const uint16_t *b = nullptr;
+    EXPECT_EQ(TIFFGetField(tif.get(), TIFFTAG_COLORMAP, &r, &g, &b), 0)
+        << "a " << kSmallCount
+        << "-entry ColorMap survived a BitsPerSample change";
+    /* The cancellation is announced with a warning. */
+    EXPECT_EQ(cap_.warnings().size(), 1u);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TEST_F(ColorMapBitsPerSample, TransferFunctionCancelledWhenBitsPerSampleGrows)
+{
+    TiffPtr tif = openWrite(kSmallBps, PHOTOMETRIC_MINISBLACK);
+    ASSERT_NE(tif, nullptr);
+    /* SamplesPerPixel is 1, so a single curve is consumed. */
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, curve_), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, kFinalBps), 1);
+    /* TIFFGetField() consumes three pointers for TIFFTAG_TRANSFERFUNCTION
+     * whatever SamplesPerPixel is, so three have to be supplied. */
+    const uint16_t *tf0 = nullptr;
+    const uint16_t *tf1 = nullptr;
+    const uint16_t *tf2 = nullptr;
+    EXPECT_EQ(
+        TIFFGetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, &tf0, &tf1, &tf2), 0)
+        << "a " << kSmallCount
+        << "-entry TransferFunction survived a BitsPerSample change";
+    EXPECT_EQ(cap_.warnings().size(), 1u);
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TEST_F(ColorMapBitsPerSample, IncompleteColorMapIsRefused)
+{
+    /* A ColorMap is three planes.  A missing one has to be refused when
+     * the tag is set, not dereferenced when the directory is written. */
+    TiffPtr tif = openWrite(kFinalBps, PHOTOMETRIC_PALETTE);
+    ASSERT_NE(tif, nullptr);
+    const int ret = TIFFSetField(tif.get(), TIFFTAG_COLORMAP, finalMap_[0],
+                                 finalMap_[1], (uint16_t *)NULL);
+    if (ret)
+    {
+        /* Keep TIFFClose() from writing the directory, which is where the
+         * missing plane would be dereferenced. */
+        TIFFUnsetField(tif.get(), TIFFTAG_COLORMAP);
+    }
+    EXPECT_EQ(ret, 0) << "ColorMap with a missing plane was accepted";
+    EXPECT_EQ(cap_.errors().size(), 1u);
+}
+
+TEST_F(ColorMapBitsPerSample, ColorMapSurvivesNarrowing)
+{
+    /* A 256-entry ColorMap is more than BitsPerSample=4 needs; cancelling
+     * it would write a Palette image with no ColorMap, so the planes stay
+     * and only the recorded length follows. */
+    TiffPtr tif = openWrite(kFinalBps, PHOTOMETRIC_PALETTE);
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COLORMAP, finalMap_[0],
+                           finalMap_[1], finalMap_[2]),
+              1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, kNarrowBps), 1);
+    const uint16_t *r = nullptr;
+    const uint16_t *g = nullptr;
+    const uint16_t *b = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_COLORMAP, &r, &g, &b), 1)
+        << "the ColorMap did not survive narrowing BitsPerSample";
+    EXPECT_EQ(r[1], finalMap_[0][1]);
+    EXPECT_EQ(g[1], finalMap_[1][1]);
+    EXPECT_EQ(b[1], finalMap_[2][1]);
+    EXPECT_TRUE(cap_.warnings().empty());
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TEST_F(ColorMapBitsPerSample, ColorMapRestoredByWidening)
+{
+    /* Narrowing only shortens the recorded length; the 256 entries are
+     * still there, so widening back to 8 must restore the whole original
+     * map rather than cancel it. */
+    TiffPtr tif = openWrite(kFinalBps, PHOTOMETRIC_PALETTE);
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COLORMAP, finalMap_[0],
+                           finalMap_[1], finalMap_[2]),
+              1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, kNarrowBps), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, kFinalBps), 1);
+    const uint16_t *cm[3] = {nullptr, nullptr, nullptr};
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_COLORMAP, &cm[0], &cm[1], &cm[2]),
+              1)
+        << "the ColorMap did not survive narrowing and widening back";
+    for (int i = 0; i < 3; i++)
+    {
+        for (int l = 0; l < kFinalCount; l++)
+        {
+            ASSERT_EQ(cm[i][l], finalMap_[i][l])
+                << "plane " << i << " entry " << l;
+        }
+    }
+    EXPECT_TRUE(cap_.warnings().empty());
+    EXPECT_TRUE(cap_.errors().empty());
+}
+
+TEST_F(ColorMapBitsPerSample, NarrowedColorMapOnDisk)
+{
+    /* A ColorMap narrowed from BitsPerSample=8 to 4 has to be written with
+     * the 3*16 entries that BitsPerSample=4 calls for, so that reading the
+     * file back sees a ColorMap consistent with the directory. */
+    {
+        TiffPtr tif = openWrite(kFinalBps, PHOTOMETRIC_PALETTE);
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COLORMAP, finalMap_[0],
+                               finalMap_[1], finalMap_[2]),
+                  1);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, kNarrowBps),
+                  1);
+        ASSERT_NO_FATAL_FAILURE(writeZeroScanlines(tif.get()));
+    }
+    EXPECT_TRUE(cap_.warnings().empty());
+    {
+        /* Opening reads the first directory, so any complaint about the
+         * ColorMap would be captured here. */
+        ErrorCapture reopenCap;
+        TiffPtr tif = adopt(mem_.open("r", reopenCap.options()));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_TRUE(reopenCap.warnings().empty())
+            << "warnings reading back a narrowed ColorMap";
+        EXPECT_TRUE(reopenCap.errors().empty());
+    }
+    uint32_t count = 0;
+    ASSERT_TRUE(firstIfdTagCount(mem_.data(), TIFFTAG_COLORMAP, &count));
+    EXPECT_EQ(count, (uint32_t)(3 * kNarrowCount));
+}
+
+TEST_F(ColorMapBitsPerSample, IncompleteTransferFunctionIsRefused)
+{
+    /* A TransferFunction with a missing curve has to be refused before
+     * anything is installed, so that the curves the caller set earlier are
+     * still there afterwards. */
+    TiffPtr tif = openWrite(kFinalBps, PHOTOMETRIC_RGB);
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, curve_, curve_,
+                           curve_),
+              1);
+    const int ret = TIFFSetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, curve_,
+                                 curve_, (uint16_t *)NULL);
+    if (ret)
+    {
+        TIFFUnsetField(tif.get(), TIFFTAG_TRANSFERFUNCTION);
+    }
+    EXPECT_EQ(ret, 0) << "TransferFunction with a missing curve was accepted";
+    EXPECT_EQ(cap_.errors().size(), 1u);
+    const uint16_t *r = nullptr;
+    const uint16_t *g = nullptr;
+    const uint16_t *b = nullptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_TRANSFERFUNCTION, &r, &g, &b), 1)
+        << "a refused TransferFunction cancelled the installed curves";
+    EXPECT_NE(r, nullptr);
+    EXPECT_NE(g, nullptr);
+    EXPECT_NE(b, nullptr);
+}
+
+TEST_F(ColorMapBitsPerSample, ColorMapRoundTrip)
+{
+    /* The ordinary case still has to work end to end. */
+    {
+        TiffPtr tif = openWrite(kFinalBps, PHOTOMETRIC_PALETTE);
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COLORMAP, finalMap_[0],
+                               finalMap_[1], finalMap_[2]),
+                  1);
+        ASSERT_NO_FATAL_FAILURE(writeZeroScanlines(tif.get()));
+    }
+    TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    const uint16_t *cm[3] = {nullptr, nullptr, nullptr};
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_COLORMAP, &cm[0], &cm[1], &cm[2]),
+              1);
+    for (int i = 0; i < 3; i++)
+    {
+        for (int l = 0; l < kFinalCount; l++)
+        {
+            ASSERT_EQ(cm[i][l], finalMap_[i][l])
+                << "plane " << i << " entry " << l;
+        }
+    }
+    EXPECT_TRUE(cap_.errors().empty());
+    EXPECT_TRUE(cap_.warnings().empty());
+}
+
 } // namespace

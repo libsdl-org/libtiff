@@ -10,6 +10,9 @@ build/gitlab-ci-mingw text eol=lf
 # PowerShell scripts can have CRLF
 *.ps1 text eol=crlf
 
+# PostScript golden references compare against LF-normalised tool output
+test/refs/*.ps text eol=lf
+
 # Batch files must have CRLF
 *.bat text eol=crlf
 *.cmd text eol=crlf

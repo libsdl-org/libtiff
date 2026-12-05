@@ -35,16 +35,23 @@ endif()
 # links GTest::gtest through GTest::gtest_main, which resolves the support
 # code's references at final link, and listing the library twice draws a
 # duplicate-library warning from the Apple linker).
-add_library(tiff_test_support STATIC tiff_test_support.cpp raw_tiff.cpp)
+add_library(tiff_test_support STATIC tiff_test_support.cpp raw_tiff.cpp
+            tiff_image_compare.cpp)
+# Distributed test data, used by the image helpers (tiff_image_compare.cpp)
+# only, so the definitions stay private to the support library.
+target_compile_definitions(tiff_test_support PRIVATE
+    TIFFTEST_IMAGES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../images"
+    TIFFTEST_REFS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../refs")
 target_include_directories(tiff_test_support PUBLIC
                            ${CMAKE_CURRENT_SOURCE_DIR}
                            $<TARGET_PROPERTY:tiff,INTERFACE_INCLUDE_DIRECTORIES>
                            $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
-# Also take the Google Test compile definitions: a shared Google Test (as
-# from vcpkg on Windows) defines GTEST_LINKED_AS_SHARED_LIBRARY=1, without
-# which this archive defines Google Test's inline members itself and they
-# collide with gtest_main.dll at link time (LNK2005).
-target_compile_definitions(tiff_test_support PUBLIC
+# Carry GTest's usage definitions too: when gtest is a shared library (the
+# vcpkg default on Windows), code using it must see
+# GTEST_LINKED_AS_SHARED_LIBRARY so that its symbols are dllimport;
+# without it the support objects define them locally and the final link
+# fails with duplicate symbols (LNK2005).
+target_compile_definitions(tiff_test_support PRIVATE
                            $<TARGET_PROPERTY:GTest::gtest,INTERFACE_COMPILE_DEFINITIONS>)
 target_compile_features(tiff_test_support PUBLIC cxx_std_20)
 target_compile_options(tiff_test_support PRIVATE ${tiff_unit_warnings})
@@ -52,6 +59,19 @@ set_target_properties(tiff_test_support PROPERTIES
                       CXX_STANDARD 20
                       CXX_STANDARD_REQUIRED ON
                       UNITY_BUILD OFF)
+
+# The black-box test executables, and the tools the tool suites spawn as
+# child processes, load the just-built tiff DLL on Windows and Cygwin;
+# prepend its directory to the PATH of each such test (the retired
+# TiffTest.cmake wrapper used to do this for the old harness).  The
+# white-box tests link the static tiff_unit archive and need no help.
+if(WIN32)
+  string(REPLACE ";" "\\;" tiff_test_path_rest "$ENV{PATH}")
+  set(tiff_test_path_env
+      "PATH=$<TARGET_FILE_DIR:tiff>\\;${tiff_test_path_rest}")
+elseif(CYGWIN)
+  set(tiff_test_path_env "PATH=$<TARGET_FILE_DIR:tiff>:$ENV{PATH}")
+endif()
 
 # tiff_unit_test(<name>) builds unit_<name> from test_<name>.cpp and
 # registers it with CTest under the "unit" label.
@@ -88,13 +108,9 @@ function(tiff_public_test name)
                         UNITY_BUILD OFF)
   add_test(NAME unit_${name} COMMAND unit_${name})
   set_tests_properties(unit_${name} PROPERTIES LABELS unit)
-  # A shared libtiff on Windows is a DLL that must be found on PATH.
-  # (ENVIRONMENT_MODIFICATION would avoid copying PATH at configure time,
-  # but needs CMake 3.22.)
-  if(WIN32)
-    string(REPLACE ";" "\\;" _tiff_path "$ENV{PATH}")
-    set_tests_properties(unit_${name} PROPERTIES ENVIRONMENT
-                         "PATH=$<TARGET_FILE_DIR:tiff>\\;${_tiff_path}")
+  if(tiff_test_path_env)
+    set_property(TEST unit_${name} APPEND PROPERTY ENVIRONMENT
+                 "${tiff_test_path_env}")
   endif()
 endfunction()
 
@@ -105,6 +121,7 @@ tiff_unit_test(hash_set)
 tiff_unit_test(aux)
 tiff_unit_test(dirread_internals)
 tiff_unit_test(dirread)
+tiff_unit_test(field_roundtrip)
 
 tiff_public_test(public_sanity)
 tiff_public_test(raw_tiff)
@@ -147,7 +164,14 @@ tiff_public_test(codec)
 tiff_public_test(codec_dumpmode)
 tiff_public_test(codec_fax)
 tiff_public_test(codec_jpeg)
+# 12-bit JPEG: libjpeg-turbo >= 3.0 dual mode, or a separate libjpeg12
+if(HAVE_JPEGTURBO_DUAL_MODE_8_12 OR JPEG_DUAL_MODE_8_12)
+  target_compile_definitions(unit_codec_jpeg PRIVATE TIFFTEST_HAVE_JPEG12)
+endif()
 tiff_public_test(codec_lerc)
+if(JBIG_SUPPORT)
+  tiff_unit_test(codec_jbig)
+endif()
 tiff_public_test(codec_luv)
 tiff_public_test(codec_lzma)
 tiff_public_test(codec_lzw)
@@ -171,7 +195,12 @@ if(tiff-tools)
   tiff_public_test(tool_tiffcp)
   target_compile_definitions(unit_tool_tiffcp PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcp>")
-  add_dependencies(unit_tool_tiffcp tiffcp)
+  # The suite also drives tiffsplit (split/join pipeline) and thumbnail.
+  add_dependencies(unit_tool_tiffcp tiffcp tiffsplit thumbnail)
+  tiff_public_test(tool_tiffdump)
+  target_compile_definitions(unit_tool_tiffdump PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffdump>")
+  add_dependencies(unit_tool_tiffdump tiffdump)
   tiff_public_test(tool_tiffinfo)
   target_compile_definitions(unit_tool_tiffinfo PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffinfo>")
@@ -180,6 +209,40 @@ if(tiff-tools)
   target_compile_definitions(unit_tool_tiffsplit PRIVATE
                              TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffsplit>")
   add_dependencies(unit_tool_tiffsplit tiffsplit)
+  tiff_public_test(tool_tiff2rgba)
+  target_compile_definitions(unit_tool_tiff2rgba PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2rgba>")
+  add_dependencies(unit_tool_tiff2rgba tiff2rgba)
+  tiff_public_test(tool_tiff2bw)
+  target_compile_definitions(unit_tool_tiff2bw PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2bw>")
+  add_dependencies(unit_tool_tiff2bw tiff2bw)
+  # The tiffcrop suite also drives tiffcp (tiled-bilevel pipeline).
+  tiff_public_test(tool_tiffcrop)
+  target_compile_definitions(unit_tool_tiffcrop PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffcrop>")
+  add_dependencies(unit_tool_tiffcrop tiffcrop tiffcp)
+  tiff_public_test(tool_tiff2ps)
+  target_compile_definitions(unit_tool_tiff2ps PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2ps>")
+  add_dependencies(unit_tool_tiff2ps tiff2ps)
+  # The tiff2pdf suite also drives tiffcp (JPEG passthrough inputs).
+  tiff_public_test(tool_tiff2pdf)
+  target_compile_definitions(unit_tool_tiff2pdf PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiff2pdf>")
+  add_dependencies(unit_tool_tiff2pdf tiff2pdf tiffcp)
+  tiff_public_test(tool_ppm2tiff)
+  target_compile_definitions(unit_tool_ppm2tiff PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:ppm2tiff>")
+  add_dependencies(unit_tool_ppm2tiff ppm2tiff)
+  tiff_public_test(tool_fax2tiff)
+  target_compile_definitions(unit_tool_fax2tiff PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:fax2tiff>")
+  add_dependencies(unit_tool_fax2tiff fax2tiff)
+  tiff_public_test(tool_tiffmedian)
+  target_compile_definitions(unit_tool_tiffmedian PRIVATE
+                             TIFFTEST_TOOLS_DIR="$<TARGET_FILE_DIR:tiffmedian>")
+  add_dependencies(unit_tool_tiffmedian tiffmedian)
 endif()
 
 # Check that every symbol in the linker map has a pin in test_api_signatures.cpp.

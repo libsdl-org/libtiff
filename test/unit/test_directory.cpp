@@ -1580,4 +1580,1685 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<const char *> &i)
     { return std::string(i.param[1] == 'b' ? "BigEndian" : "LittleEndian"); });
 
+/* ===================================================================== */
+/* Ported plain-C directory programs (gtest consolidation batch 5).      */
+/* ===================================================================== */
+
+/* The four open modes of test_directory.c and test_IFD_enlargement.c. */
+struct OpenMode
+{
+    const char *name;
+    const char *mode;
+};
+
+const OpenMode kOpenModes[] = {
+    {"ClassicLE", "wl"},
+    {"ClassicBE", "wb"},
+    {"BigTiffLE", "w8l"},
+    {"BigTiffBE", "w8b"},
+};
+
+void PrintTo(const OpenMode &m, std::ostream *os) { *os << m.name; }
+
+constexpr int kNumDirs = 10;
+constexpr uint16_t kPageSpp = 3;
+
+/*
+ * ported from test/test_directory.c
+ *
+ * Writes the basic tags for a 1x1 RGB image to the current directory, a
+ * PageName of "<i> th. IFD" identifying it, and one scanline.  With
+ * corrupted set, ImageWidth is left out, making the IFD invalid.
+ */
+void writePage(TIFF *tif, int i, bool corrupted = false)
+{
+    unsigned char buf[kPageSpp] = {0, 127, 255};
+    char pageName[128];
+    ASSERT_NE(tif, nullptr);
+    if (!corrupted)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 1), 1);
+    }
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, kPageSpp), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    snprintf(pageName, sizeof(pageName), "%d th. IFD", i);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PAGENAME, pageName), 1);
+    const int ret = TIFFWriteScanline(tif, buf, 0, 0);
+    if (!corrupted)
+    {
+        ASSERT_NE(ret, -1) << "can't write image data";
+    }
+}
+
+/* Whether the IFD identification number in the PageName tag matches. */
+::testing::AssertionResult isRequestedDirectory(TIFF *tif, int requested)
+{
+    char *ptr = nullptr;
+    if (!TIFFGetField(tif, TIFFTAG_PAGENAME, &ptr))
+    {
+        return ::testing::AssertionFailure() << "can't get the PageName tag";
+    }
+    const char *aux = ptr != nullptr ? strchr(ptr, ' ') : nullptr;
+    if (ptr == nullptr || aux == nullptr || strncmp(aux, " th.", 4) != 0)
+    {
+        return ::testing::AssertionFailure()
+               << "can't parse the IFD number from PageName \""
+               << (ptr != nullptr ? ptr : "(null)") << "\"";
+    }
+    const int nthIfd = atoi(ptr);
+    if (nthIfd == requested)
+    {
+        return ::testing::AssertionSuccess();
+    }
+    return ::testing::AssertionFailure() << "expected directory " << requested
+                                         << " but loaded \"" << ptr << "\"";
+}
+
+/* The directory-walk variants of get_dir_offsets(). */
+enum class DirWalk
+{
+    ReadDirectory,
+    SetDirectory,
+    SetDirectoryReverse,
+};
+
+class DirectoryModes : public ::testing::TestWithParam<OpenMode>
+{
+  protected:
+    /* The matching append mode ('w' replaced by 'a'). */
+    std::string appendMode() const
+    {
+        std::string m = GetParam().mode;
+        m[0] = 'a';
+        return m;
+    }
+
+    /* Fills a new IFD and appends it by opening and closing the file. */
+    void writeDirectoryToClosedFile(MemoryTiff &mem, int i)
+    {
+        TiffPtr tif = adopt(mem.open(appendMode().c_str(), cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), i));
+        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    }
+
+    /* Opens the file and counts its directories, checking curdir. */
+    void countDirectories(MemoryTiff &mem, int *count)
+    {
+        *count = 0;
+        TiffPtr tif = adopt(mem.open("r", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        do
+        {
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)*count);
+            (*count)++;
+        } while (TIFFReadDirectory(tif.get()));
+    }
+
+    /* Gets the directory offsets, walking the chain three different ways
+     * (this tests the faster-TIFFSetDirectory optimization). */
+    void getDirOffsets(MemoryTiff &mem, uint64_t offsets[kNumDirs],
+                       DirWalk walk)
+    {
+        TiffPtr tif = adopt(mem.open("r", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        for (int i = 0; i < kNumDirs; i++)
+        {
+            const tdir_t dirn = walk == DirWalk::SetDirectoryReverse
+                                    ? (tdir_t)(kNumDirs - i - 1)
+                                    : (tdir_t)i;
+            if (walk != DirWalk::ReadDirectory)
+            {
+                ASSERT_TRUE(TIFFSetDirectory(tif.get(), dirn) ||
+                            dirn >= kNumDirs - 1)
+                    << "can't set directory " << dirn;
+            }
+            offsets[dirn] = TIFFCurrentDirOffset(tif.get());
+            ASSERT_TRUE(isRequestedDirectory(tif.get(), (int)dirn));
+            if (walk == DirWalk::ReadDirectory)
+            {
+                ASSERT_TRUE(TIFFReadDirectory(tif.get()) || i >= kNumDirs - 1)
+                    << "can't read directory " << i;
+            }
+        }
+    }
+
+    MemoryTiff mem_;
+    ErrorCapture cap_;
+};
+
+/* ported from test/test_directory.c (test_curdircount_setting) */
+TEST_P(DirectoryModes, CurDirCountSetting)
+{
+    tdir_t expected = (tdir_t)-1;
+    {
+        TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        for (int i = 0; i < 2; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), i));
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            expected++;
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expected);
+        }
+    }
+
+    /* Trap in TIFFLinkDirectory() where tif_lastdiroff is set but
+     * tif_curdircount is not (merge request !634). */
+    tdir_t numdir;
+    {
+        TiffPtr tif = adopt(mem_.open("r+", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+        TIFFRewriteDirectory(tif.get());
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+        TIFFCreateDirectory(tif.get());
+        TIFFWriteDirectory(tif.get());
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 2u);
+        numdir = TIFFNumberOfDirectories(tif.get());
+    }
+
+    /* iswrittentofile=0 for TIFFSetSubDirectory(0): the re-read IFD is
+     * re-written as a new IFD and tif_curdir and tif_curdircount are
+     * updated (an IFD loop was wrongly assumed before the fix). */
+    TiffPtr tif = adopt(mem_.open("r+", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFFSetSubDirectory(tif.get(), 0);
+    TIFFWriteDirectory(tif.get());
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), numdir);
+
+    /* Unlink all directories. */
+    numdir = TIFFNumberOfDirectories(tif.get());
+    for (int i = (int)numdir; 0 < i; i--)
+    {
+        TIFFUnlinkDirectory(tif.get(), (tdir_t)i);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)-1);
+    }
+}
+
+/* ported from test/test_directory.c (test_lastdir_offset) */
+TEST_P(DirectoryModes, LastDirOffset)
+{
+    /* First file: all directories written on one open handle, taking the
+     * lastdir optimization. */
+    {
+        TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        for (int i = 0; i < kNumDirs; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), i));
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+        }
+    }
+
+    /* Second file: closed after each directory, avoiding it. */
+    MemoryTiff memNonOpt;
+    {
+        TiffPtr tif = adopt(memNonOpt.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+    }
+    for (int i = 0; i < kNumDirs; i++)
+    {
+        ASSERT_NO_FATAL_FAILURE(writeDirectoryToClosedFile(memNonOpt, i));
+    }
+
+    int count = 0;
+    ASSERT_NO_FATAL_FAILURE(countDirectories(mem_, &count));
+    EXPECT_EQ(count, kNumDirs);
+    ASSERT_NO_FATAL_FAILURE(countDirectories(memNonOpt, &count));
+    EXPECT_EQ(count, kNumDirs);
+
+    /* Both files have the same directory offsets, whichever way the chain
+     * is walked. */
+    uint64_t base[kNumDirs];
+    uint64_t comparison[kNumDirs];
+    ASSERT_NO_FATAL_FAILURE(getDirOffsets(mem_, base, DirWalk::ReadDirectory));
+    for (MemoryTiff *mem : {&mem_, &memNonOpt})
+    {
+        for (DirWalk walk : {DirWalk::ReadDirectory, DirWalk::SetDirectory,
+                             DirWalk::SetDirectoryReverse})
+        {
+            ASSERT_NO_FATAL_FAILURE(getDirOffsets(*mem, comparison, walk));
+            for (int i = 0; i < kNumDirs; i++)
+            {
+                EXPECT_EQ(base[i], comparison[i]) << "directory " << i;
+            }
+        }
+    }
+}
+
+/* ported from test/test_directory.c (test_rewrite_lastdir_offset) */
+TEST_P(DirectoryModes, RewriteLastDirOffset)
+{
+    TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    for (int i = 0; i < kNumDirs; i++)
+    {
+        ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), i));
+        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    }
+
+    /* Rewriting a directory moves it; TIFFSetDirectory() must see the
+     * new offset (the IFD loop directory list is maintained). */
+    for (const int dirn : {4, 0})
+    {
+        TIFFSetDirectory(tif.get(), (tdir_t)dirn);
+        ASSERT_TRUE(isRequestedDirectory(tif.get(), dirn));
+        const uint64_t off1 = TIFFCurrentDirOffset(tif.get());
+        ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), dirn));
+        ASSERT_EQ(TIFFRewriteDirectory(tif.get()), 1);
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), (tdir_t)dirn), 1);
+        const uint64_t off2 = TIFFCurrentDirOffset(tif.get());
+        ASSERT_TRUE(isRequestedDirectory(tif.get(), dirn));
+        EXPECT_NE(off1, off2)
+            << "rewritten directory " << dirn
+            << " was not correctly accessed by TIFFSetDirectory()";
+    }
+    tif.reset();
+
+    int count = 0;
+    ASSERT_NO_FATAL_FAILURE(countDirectories(mem_, &count));
+    EXPECT_EQ(count, kNumDirs);
+}
+
+/* ported from test/test_directory.c (test_arbitrary_directrory_loading) */
+TEST_P(DirectoryModes, ArbitraryDirectoryLoading)
+{
+    uint64_t offsetsBase[kNumDirs];
+    tdir_t expectedCurdir = (tdir_t)-1;
+    {
+        TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFFSetDirectory(tif.get(), 0);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+        for (int i = 0; i < kNumDirs; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), i));
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            expectedCurdir++;
+            /* Fails in 4.6.0. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+            if (i >= 2 && i <= 4)
+            {
+                /* At i == 3 and 4, invalidate the directory first:
+                 * TIFFSetSubDirectory(0) fails. */
+                if (i == 3 || i == 4)
+                {
+                    ASSERT_EQ(TIFFSetSubDirectory(tif.get(), 0), 0);
+                }
+                /* Jump back to the just-written directory (at i == 4 the
+                 * invalidation happens after the jump). */
+                if (i == 3)
+                {
+                    ASSERT_EQ(TIFFSetDirectory(tif.get(), (tdir_t)i), 1);
+                }
+                else if (i == 4)
+                {
+                    ASSERT_EQ(TIFFSetDirectory(tif.get(), (tdir_t)i), 1);
+                    ASSERT_EQ(TIFFSetSubDirectory(tif.get(), 0), 0);
+                }
+                else
+                {
+                    ASSERT_EQ(TIFFSetDirectory(tif.get(), (tdir_t)i), 1);
+                }
+                ASSERT_TRUE(isRequestedDirectory(tif.get(), i));
+                /* Reset to the next directory to go on writing. */
+                TIFFCreateDirectory(tif.get());
+            }
+        }
+    }
+
+    {
+        TiffPtr tif = adopt(mem_.open("r+", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(
+            getDirOffsets(mem_, offsetsBase, DirWalk::ReadDirectory));
+
+        /* Setting past the last directory fails. */
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), kNumDirs - 1), 1);
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), kNumDirs + 1), 0)
+            << "end of IFD chain not detected";
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)(kNumDirs - 1));
+
+        /* Fast TIFFSetDirectory() using the IFD loop directory list:
+         * populate the list, then walk in reverse order, with a read past
+         * the end in between. */
+        for (int i = 0; i < kNumDirs; i++)
+        {
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), (tdir_t)i), 1);
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)i);
+        }
+        TIFFReadDirectory(tif.get());
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)(kNumDirs - 1));
+        for (int i = kNumDirs - 1; i >= 0; i--)
+        {
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), (tdir_t)i), 1);
+            ASSERT_TRUE(isRequestedDirectory(tif.get(), i));
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)i);
+        }
+
+        /* A directory number one past the end. */
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), kNumDirs), 0);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    }
+
+    TiffPtr tif = adopt(mem_.open("r+", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+
+    /* Step through directories just using TIFFSetSubDirectory(). */
+    for (int i = kNumDirs - 1; i >= 0; i--)
+    {
+        ASSERT_EQ(TIFFSetSubDirectory(tif.get(), offsetsBase[i]), 1);
+        ASSERT_TRUE(isRequestedDirectory(tif.get(), i));
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)i);
+    }
+
+    /* Unlink number 3 (TIFFUnlinkDirectory() starts at 1, so this deletes
+     * dirnum 2) and move to the unlinked IFD: tif_curdir becomes 0
+     * because the offset is no longer in the IFD loop list, which
+     * indicates a SubIFD chain. */
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 2), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 2u);
+    const uint64_t off2 = TIFFCurrentDirOffset(tif.get());
+    ASSERT_EQ(TIFFUnlinkDirectory(tif.get(), 3), 1);
+    ASSERT_EQ(TIFFSetSubDirectory(tif.get(), off2), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 2));
+    /* Back on the main chain, directory 3 is original number 4. */
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 3), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 3u);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 4));
+    /* Backwards jump. */
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 2), 1);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 3));
+
+    /* Second unlink: original dirnums 2 and 3 now missing. */
+    ASSERT_EQ(TIFFUnlinkDirectory(tif.get(), 3), 1);
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 2), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 2u);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 4));
+
+    /* The twice-unlinked directory loads like a SubIFD; reading on from it
+     * follows its still-chained successor with curdir incrementing. */
+    ASSERT_EQ(TIFFSetSubDirectory(tif.get(), offsetsBase[2]), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    ASSERT_EQ(TIFFReadDirectory(tif.get()), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 1u);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 3));
+
+    /* Load the unlinked directory like a SubIFD, then go back to the main
+     * chain with TIFFSetDirectory(), twice to the same directory. */
+    ASSERT_EQ(TIFFSetSubDirectory(tif.get(), offsetsBase[2]), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 3), 1);
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 3), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 3u);
+    /* Two original IFDs are missing, so this is original number 5. */
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 5));
+
+    /* Another sequence. */
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 2), 1);
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 3), 1);
+    ASSERT_EQ(TIFFSetSubDirectory(tif.get(), offsetsBase[2]), 1);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 2));
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 3), 1);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 5));
+
+    /* Third unlink removes the first directory; TIFFSetDirectory(0) must
+     * not load the unlinked one. */
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 3u);
+    ASSERT_EQ(TIFFUnlinkDirectory(tif.get(), 1), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)-1);
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 1));
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 2), 1);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 5));
+
+    /* TIFFUnlinkDirectory(0) is not allowed: dirnum starts at 1. */
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 2u);
+    ASSERT_EQ(TIFFUnlinkDirectory(tif.get(), 0), 0);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 2u);
+}
+
+/* ported from test/test_directory.c (test_SubIFD_directrory_handling) */
+TEST_P(DirectoryModes, SubIfdHandling)
+{
+    constexpr uint16_t kNumSubIfds = 4;
+    uint16_t numSubIfds = kNumSubIfds;
+    toff_t subIfdOffsets[kNumSubIfds] = {0};
+    int blnWriteSubIfd = 0;
+    int iIfd = 0;
+    int iSubIfd = 0;
+
+    {
+        TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        for (int i = 0; i < kNumDirs; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writePage(
+                tif.get(), blnWriteSubIfd ? 200 + iSubIfd++ : iIfd++));
+            if (blnWriteSubIfd)
+            {
+                ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBFILETYPE,
+                                       FILETYPE_REDUCEDIMAGE),
+                          1);
+            }
+            const int expected = blnWriteSubIfd ? 0 : iIfd - 1;
+            if (i == 1)
+            {
+                /* The next numSubIfds directories written become SubIFDs
+                 * of this one. */
+                blnWriteSubIfd = 1;
+                ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBIFD, numSubIfds,
+                                       subIfdOffsets),
+                          1);
+            }
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            /* Fails in 4.6.0. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)expected);
+            if (iSubIfd >= numSubIfds)
+            {
+                blnWriteSubIfd = 0;
+            }
+        }
+    }
+
+    TiffPtr tif = adopt(mem_.open("r+", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    const tdir_t numberOfMainIfds = TIFFNumberOfDirectories(tif.get());
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    ASSERT_EQ(numberOfMainIfds, (tdir_t)(kNumDirs - kNumSubIfds));
+
+    tdir_t currentDirNumber = TIFFCurrentDirectory(tif.get());
+    int blnRead = 0;
+    int expectedDirNumber = 1;
+    do
+    {
+        void *ptr;
+        if (TIFFGetField(tif.get(), TIFFTAG_SUBIFD, &numSubIfds, &ptr))
+        {
+            memcpy(subIfdOffsets, ptr, numSubIfds * sizeof(subIfdOffsets[0]));
+            /* Forwards, then in reverse order; curdir is 0 for the first
+             * SubIFD read and increments along a concatenated chain. */
+            for (int i = 0; i < numSubIfds; i++)
+            {
+                ASSERT_EQ(TIFFSetSubDirectory(tif.get(), subIfdOffsets[i]), 1);
+                ASSERT_TRUE(isRequestedDirectory(tif.get(), 200 + i));
+                ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+                int n = 0;
+                tdir_t subdirnum = 1;
+                while (TIFFReadDirectory(tif.get()))
+                {
+                    ASSERT_TRUE(isRequestedDirectory(tif.get(), 201 + i + n++));
+                    /* Fails in 4.6.0 when SubIFD chaining is enabled. */
+                    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), subdirnum);
+                    subdirnum++;
+                }
+            }
+            /* Activate the main IFD to reset the SubIFD loop list. */
+            TIFFSetDirectory(tif.get(), 0);
+            for (int i = numSubIfds - 1; i >= 0; i--)
+            {
+                ASSERT_EQ(TIFFSetSubDirectory(tif.get(), subIfdOffsets[i]), 1);
+                ASSERT_TRUE(isRequestedDirectory(tif.get(), 200 + i));
+                int n = 0;
+                tdir_t subdirnum = 1;
+                ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+                while (TIFFReadDirectory(tif.get()))
+                {
+                    ASSERT_TRUE(isRequestedDirectory(tif.get(), 201 + i + n++));
+                    /* Fails in 4.6.0 when SubIFD chaining is enabled. */
+                    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), subdirnum);
+                    subdirnum++;
+                }
+            }
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), currentDirNumber), 1);
+        }
+        blnRead = TIFFReadDirectory(tif.get());
+        currentDirNumber = TIFFCurrentDirectory(tif.get());
+        if (blnRead)
+        {
+            ASSERT_EQ(currentDirNumber, (tdir_t)expectedDirNumber);
+            ASSERT_TRUE(isRequestedDirectory(tif.get(), expectedDirNumber++));
+        }
+    } while (blnRead);
+
+    /* Arbitrary directory loading with SubIFDs. */
+    ASSERT_EQ(TIFFSetSubDirectory(tif.get(), subIfdOffsets[1]), 1);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 201));
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+
+    /* TIFFCheckpointDirectory() with SubIFDs.  SubIFDs cannot be
+     * re-written to another location (TIFFRewriteDirectory() does not
+     * support them); overwriting works. */
+    tdir_t expectedCurdir = TIFFNumberOfDirectories(tif.get());
+    TIFFCreateDirectory(tif.get());
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), (int)expectedCurdir));
+    numSubIfds = 1;
+    ASSERT_EQ(
+        TIFFSetField(tif.get(), TIFFTAG_SUBIFD, numSubIfds, subIfdOffsets), 1);
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    /* Fails in 4.6.0. */
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), 700));
+    ASSERT_EQ(
+        TIFFSetField(tif.get(), TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE), 1);
+    ASSERT_EQ(TIFFCheckpointDirectory(tif.get()), 1);
+    /* The next four checks fail in 4.6.0. */
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    expectedCurdir++;
+    ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), (int)expectedCurdir));
+    ASSERT_EQ(TIFFCheckpointDirectory(tif.get()), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+    ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+}
+
+/* ported from test/test_directory.c (test_SetSubDirectory_failure)
+ *
+ * If TIFFSetSubDirectory() fails due to a TIFFReadDirectory() error,
+ * subsequent TIFFSetDirectory() calls must recover a consistent state
+ * (issue #618, merge request !543). */
+TEST_P(DirectoryModes, SetSubDirectoryFailure)
+{
+    uint16_t numSubIfds = 1;
+    toff_t subIfdOffsets[1] = {0};
+    {
+        TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), 300));
+        ASSERT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_SUBIFD, numSubIfds, subIfdOffsets),
+            1);
+        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+        /* The SubIFD is corrupted (no ImageWidth): "scanline size is
+         * zero" errors are captured. */
+        ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), 310, true));
+        ASSERT_EQ(
+            TIFFSetField(tif.get(), TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE),
+            1);
+        ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+    }
+
+    TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 300));
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+
+    void *ptr;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_SUBIFD, &numSubIfds, &ptr), 1);
+    memcpy(subIfdOffsets, ptr, numSubIfds * sizeof(subIfdOffsets[0]));
+    if (!TIFFSetSubDirectory(tif.get(), subIfdOffsets[0]))
+    {
+        /* Setting back to the main directory would fail if absolute
+         * seeking were not forced independent of TIFFReadDirectory()
+         * success. */
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1)
+            << "failed to reset from invalid SubIFD back to the main "
+               "directory";
+        ASSERT_TRUE(isRequestedDirectory(tif.get(), 300));
+    }
+    else
+    {
+        ASSERT_TRUE(isRequestedDirectory(tif.get(), 310));
+    }
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1);
+    ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+}
+
+/* Adds an EXIF IFD with an identifying SubSecTimeOriginal to the file. */
+void writeExifDirectory(TIFF *tif, int i, uint64_t *dirOffsetExif)
+{
+    char aux[128];
+    ASSERT_EQ(TIFFCreateEXIFDirectory(tif), 0);
+    ASSERT_EQ(TIFFSetField(tif, EXIFTAG_EXIFVERSION, "0231"), 1);
+    snprintf(aux, sizeof(aux), "EXIF-%d-EXIF", i);
+    ASSERT_EQ(TIFFSetField(tif, EXIFTAG_SUBSECTIMEORIGINAL, aux), 1);
+    ASSERT_EQ(TIFFWriteCustomDirectory(tif, dirOffsetExif), 1);
+}
+
+/* ported from test/test_directory.c (test_current_dirnum_incrementing)
+ *
+ * Up to 4.6.0 there are cases where tif_curdir is set inconsistently or
+ * incorrectly, depending on the previous history. */
+class DirNumIncrementing : public ::testing::TestWithParam<OpenMode>
+{
+  protected:
+    void run(int testcase)
+    {
+        tdir_t expectedCurdir = (tdir_t)-1;
+        tdir_t lastdir;
+        TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+
+        /* Standard case for writing sequential IFDs. */
+        for (int i = 0; i < 2; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), i));
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            expectedCurdir++;
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+        }
+
+        /* Standard case for sequential reading up to the end. */
+        expectedCurdir = 0;
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), expectedCurdir), 1);
+        while (TIFFReadDirectory(tif.get()))
+        {
+            expectedCurdir++;
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+        }
+        /* The last read (next offset 0) does not increment tif_curdir. */
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+
+        /* Overwrite then rewrite IFD 0 and IFD 1: tif_curdir stays at
+         * that IFD number. */
+        expectedCurdir = 0;
+        for (unsigned int i = 9; i < 11; i++)
+        {
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), expectedCurdir), 1);
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), (int)i));
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            /* Fails in 4.6.0. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+        }
+        expectedCurdir = 1;
+        for (unsigned int i = 8; i < 13; i += 4)
+        {
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), expectedCurdir), 1);
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), (int)i));
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            /* Fails in 4.6.0. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+        }
+
+        /* Set IFD 0 and append new IFDs, with the handle state depending
+         * on the testcase: kept open, reopened for writing (truncating),
+         * or reopened for appending. */
+        if (testcase == 0)
+        {
+            expectedCurdir = TIFFNumberOfDirectories(tif.get());
+        }
+        else if (testcase == 1)
+        {
+            tif.reset();
+            tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+            ASSERT_NE(tif, nullptr);
+            expectedCurdir = 0;
+        }
+        else if (testcase == 2)
+        {
+            expectedCurdir = TIFFNumberOfDirectories(tif.get());
+            tif.reset();
+            std::string strAux = GetParam().mode;
+            strAux[0] = 'a';
+            tif = adopt(mem_.open(strAux.c_str(), cap_.options()));
+            ASSERT_NE(tif, nullptr);
+        }
+        for (unsigned int setdir = 0; setdir < 3; setdir += 2)
+        {
+            for (unsigned int i = 0; i < 2; i++)
+            {
+                if (testcase == 0)
+                {
+                    ASSERT_EQ(TIFFSetDirectory(tif.get(), setdir), 1);
+                    TIFFCreateDirectory(tif.get());
+                }
+                ASSERT_NO_FATAL_FAILURE(
+                    writePage(tif.get(), (int)expectedCurdir));
+                ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+                /* Fails in 4.6.0, except for the TIFFOpen("w") case. */
+                ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+                expectedCurdir++;
+            }
+        }
+
+        /* Several TIFFCheckpointDirectory() sequences on a fresh IFD. */
+        if (testcase == 0)
+        {
+            lastdir = TIFFNumberOfDirectories(tif.get()) - 1;
+            expectedCurdir = lastdir + 1;
+            TIFFSetDirectory(tif.get(), lastdir);
+            TIFFCreateDirectory(tif.get());
+        }
+        else if (testcase == 1)
+        {
+            tif.reset();
+            tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+            ASSERT_NE(tif, nullptr);
+            expectedCurdir = 0;
+        }
+        ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), (int)expectedCurdir));
+        for (unsigned int i = 0; i < 2; i++)
+        {
+            ASSERT_EQ(TIFFCheckpointDirectory(tif.get()), 1);
+            /* Fails in 4.6.0 only in the second loop. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+            if (i == 1)
+            {
+                TIFFSetField(tif.get(), TIFFTAG_PAGENAME, "6.th IFD rewritten");
+            }
+            ASSERT_EQ(TIFFCheckpointDirectory(tif.get()), 1);
+            /* Fails in 4.6.0. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            /* Fails in 4.6.0. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), expectedCurdir), 1);
+        }
+
+        /* TIFFRewriteDirectory() forces the IFD to another location and
+         * sets up a new, empty IFD. */
+        if (testcase == 0 || testcase == 2)
+        {
+            lastdir = TIFFNumberOfDirectories(tif.get()) - 1;
+        }
+        else
+        {
+            lastdir = expectedCurdir;
+        }
+        TIFFSetDirectory(tif.get(), lastdir);
+        TIFFCreateDirectory(tif.get());
+        expectedCurdir = lastdir + 1;
+        for (unsigned int i = 0; i < 2; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), (int)expectedCurdir));
+            ASSERT_EQ(TIFFRewriteDirectory(tif.get()), 1);
+            /* Fails in 4.6.0 only in the second loop. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), expectedCurdir), 1);
+            ASSERT_EQ(TIFFRewriteDirectory(tif.get()), 1);
+            /* Fails in 4.6.0. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+            expectedCurdir++;
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), 0u), 1);
+            TIFFCreateDirectory(tif.get());
+        }
+
+        /* Custom-directory (EXIF) testing: writing one invalidates the
+         * directory number. */
+        if (testcase == 0 || testcase == 1)
+        {
+            lastdir = TIFFNumberOfDirectories(tif.get()) - 1;
+        }
+        else
+        {
+            lastdir = expectedCurdir - 1;
+        }
+        TIFFSetDirectory(tif.get(), lastdir);
+        TIFFCreateDirectory(tif.get());
+        expectedCurdir = lastdir + 1;
+        uint64_t offsetExifBase[2];
+        for (unsigned int i = 0; i < 2; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), (int)expectedCurdir));
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            /* Fails in 4.6.0 only in the second loop. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+            ASSERT_NO_FATAL_FAILURE(
+                writeExifDirectory(tif.get(), (int)i, &offsetExifBase[i]));
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)-1);
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), expectedCurdir), 1);
+            ASSERT_EQ(
+                TIFFSetField(tif.get(), TIFFTAG_EXIFIFD, offsetExifBase[i]), 1);
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            /* Fails in 4.6.0. */
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+            expectedCurdir++;
+            ASSERT_EQ(TIFFSetDirectory(tif.get(), 0u), 1);
+            TIFFCreateDirectory(tif.get());
+        }
+        for (unsigned int i = 0; i < 2; i++)
+        {
+            ASSERT_EQ(TIFFReadEXIFDirectory(tif.get(), offsetExifBase[i]), 1);
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+        }
+
+        /* Failures of TIFFReadDirectory() and TIFFSetDirectory() on a
+         * corrupted IFD 2: curdir is still incremented because parts of
+         * the corrupt IFD are read in. */
+        uint64_t offsetBase[4];
+        tif.reset();
+        tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        expectedCurdir = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writePage(tif.get(), i, i == 2));
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            offsetBase[i] = TIFFCurrentDirOffset(tif.get());
+            ASSERT_EQ(TIFFCurrentDirectory(tif.get()), expectedCurdir);
+            expectedCurdir++;
+        }
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), 0u), 1);
+        offsetBase[0] = TIFFCurrentDirOffset(tif.get());
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), 1u), 1);
+        offsetBase[1] = TIFFCurrentDirOffset(tif.get());
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 1u);
+        ASSERT_EQ(TIFFReadDirectory(tif.get()), 0)
+            << "TIFFReadDirectory() for the corrupt IFD 2 was expected to "
+               "fail";
+        offsetBase[2] = TIFFCurrentDirOffset(tif.get());
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 2u);
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), 0u), 1);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), 2), 0)
+            << "TIFFSetDirectory(2) was expected to fail";
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 2u);
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), 0u), 1);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+        ASSERT_EQ(TIFFSetSubDirectory(tif.get(), offsetBase[2]), 0)
+            << "TIFFSetSubDirectory() on the corrupt IFD was expected to "
+               "fail";
+        /* Fails in 4.6.0. */
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 2u);
+
+        /* On a non-valid IFD offset, tif_curdir becomes "unknown". */
+        ASSERT_EQ(TIFFSetSubDirectory(tif.get(), 10), 0);
+        /* Fails in 4.6.0. */
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)-1);
+        TIFFSetSubDirectory(tif.get(), offsetBase[0]);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), 0u);
+
+        /* TIFFSetSubDirectory(0) invalidates the active IFD. */
+        TIFFSetSubDirectory(tif.get(), 0);
+        ASSERT_EQ(TIFFCurrentDirectory(tif.get()), (tdir_t)-1);
+
+        /* IFD index incrementing when fetching the directory fails.  The
+         * file is patched by writing bytes directly, so this part handles
+         * only little-endian classic TIFF. */
+        if (!(TIFFIsBigEndian(tif.get()) || TIFFIsBigTIFF(tif.get())))
+        {
+            TIFF *t = tif.get();
+            TIFFSeekProc seekProc = TIFFGetSeekProc(t);
+            TIFFReadWriteProc readProc = TIFFGetReadProc(t);
+            TIFFReadWriteProc writeProc = TIFFGetWriteProc(t);
+
+            /* Patch the next-IFD offset of IFD 2 (which is 0) with the
+             * offset of its own tail, creating an IFD 3 with no elements
+             * at the end of the file. */
+            uint64_t ss =
+                (uint64_t)seekProc(TIFFClientdata(t), offsetBase[2], 0);
+            uint16_t cnt = 0;
+            (void)readProc(TIFFClientdata(t), &cnt, 2);
+            if (TIFFIsByteSwapped(t))
+            {
+                TIFFSwabShort(&cnt);
+            }
+            ss = (uint64_t)seekProc(TIFFClientdata(t),
+                                    offsetBase[2] + (uint64_t)cnt * 12 + 2, 0);
+            uint32_t wt = (uint32_t)ss;
+            if (TIFFIsByteSwapped(t))
+            {
+                TIFFSwabLong(&wt);
+            }
+            (void)writeProc(TIFFClientdata(t), &wt, 4);
+
+            /* TIFFNumberOfDirectories() omits the invalid fourth IFD. */
+            (void)TIFFNumberOfDirectories(t);
+            TIFFSetDirectory(t, 0);
+            ASSERT_EQ(TIFFCurrentDirectory(t), 0u);
+            ASSERT_EQ(TIFFSetDirectory(t, 3), 0)
+                << "TIFFSetDirectory(3) for the dangling IFD was expected "
+                   "to fail";
+            /* Fails in 4.6.0: the invalid IFD 3 was not read in, so
+             * curdir is the non-existing directory marker. */
+            ASSERT_EQ(TIFFCurrentDirectory(t), (tdir_t)-1);
+
+            /* Point IFD 3 into the middle of the file, where it has a
+             * non-valid dircount of 0. */
+            ss = (uint64_t)seekProc(TIFFClientdata(t),
+                                    offsetBase[2] + (uint64_t)cnt * 12 + 2, 0);
+            wt = (uint32_t)(offsetBase[1] + 8);
+            if (TIFFIsByteSwapped(t))
+            {
+                TIFFSwabLong(&wt);
+            }
+            (void)writeProc(TIFFClientdata(t), &wt, 4);
+
+            (void)TIFFNumberOfDirectories(t);
+            TIFFSetDirectory(t, 0);
+            ASSERT_EQ(TIFFCurrentDirectory(t), 0u);
+            ASSERT_EQ(TIFFSetDirectory(t, 3), 0)
+                << "TIFFSetDirectory(3) for the zero-count IFD was "
+                   "expected to fail";
+            /* Fails in 4.6.0. */
+            ASSERT_EQ(TIFFCurrentDirectory(t), (tdir_t)-1);
+        }
+    }
+
+    MemoryTiff mem_;
+    ErrorCapture cap_;
+};
+
+TEST_P(DirNumIncrementing, KeepHandleOpen) { run(0); }
+
+TEST_P(DirNumIncrementing, ReopenTruncating) { run(1); }
+
+TEST_P(DirNumIncrementing, ReopenAppending) { run(2); }
+
+/* ported from test/test_directory.c (test_solitary_custom_directory)
+ *
+ * Writing and reading a custom directory only (solitary) without having
+ * touched a normal directory (issue #643: with the "h" open option the
+ * default directory was not initialized, so TIFFSetField()/TIFFGetField()
+ * within TIFFReadCustomDirectory() failed or crashed). */
+TEST_P(DirectoryModes, SolitaryCustomDirectory)
+{
+    {
+        /* A dummy file without an IFD. */
+        TiffPtr tif = adopt(mem_.open(GetParam().mode, cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFFSetField(tif.get(), TIFFTAG_DOCUMENTNAME, "DocName");
+    }
+
+    uint64_t offsetExif = 0;
+    {
+        /* "h" reads the TIFF header only and does not load the first
+         * directory. */
+        TiffPtr tif = adopt(mem_.open("r+h", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        /* This TIFFSetField() failed or crashed before the fix. */
+        TIFFSetField(tif.get(), TIFFTAG_DOCUMENTNAME, "DocName");
+        ASSERT_NO_FATAL_FAILURE(writeExifDirectory(tif.get(), 0, &offsetExif));
+    }
+
+    TiffPtr tif = adopt(mem_.open("rh", cap_.options()));
+    ASSERT_NE(tif, nullptr);
+    /* This read caused a segfault with "h" before the fix. */
+    ASSERT_EQ(TIFFReadEXIFDirectory(tif.get(), offsetExif), 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(OpenModes, DirectoryModes,
+                         ::testing::ValuesIn(kOpenModes),
+                         [](const ::testing::TestParamInfo<OpenMode> &info)
+                         { return std::string(info.param.name); });
+INSTANTIATE_TEST_SUITE_P(OpenModes, DirNumIncrementing,
+                         ::testing::ValuesIn(kOpenModes),
+                         [](const ::testing::TestParamInfo<OpenMode> &info)
+                         { return std::string(info.param.name); });
+
+/* ===================================================================== */
+/* ported from test/test_IFD_enlargement.c                               */
+/*                                                                       */
+/* TIFFWriteDirectory() must re-write an already written IFD to a        */
+/* different location when it has grown (more tags or more data), and    */
+/* overwrite it in place when it has not.                                */
+/* ===================================================================== */
+
+constexpr uint16_t kEnlargeSpp = 3;
+constexpr uint16_t kEnlargeBps = 8;
+
+/* Writes pixel data as scanlines or tiles, capturing the last line. */
+void writeImageData(TIFF *tif, uint16_t width, uint16_t length, bool tiled,
+                    unsigned int pixval, unsigned char *lastLine,
+                    size_t lastLineMax)
+{
+    size_t bufLen;
+    constexpr unsigned int bpsmod = 1u << kEnlargeBps;
+    if (tiled)
+    {
+        int tlwidth = 0;
+        int tllength = 0;
+        ASSERT_EQ(TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tlwidth), 1);
+        ASSERT_EQ(TIFFGetField(tif, TIFFTAG_TILELENGTH, &tllength), 1);
+        bufLen = (size_t)TIFFTileSize(tif);
+    }
+    else
+    {
+        bufLen = (((size_t)width * kEnlargeSpp * kEnlargeBps) + 7) / 8;
+    }
+    std::vector<unsigned char> line(bufLen);
+    line[0] = (unsigned char)((pixval * 100) % bpsmod);
+    line[1] = (unsigned char)(127 % bpsmod);
+    line[2] = (unsigned char)(255 % bpsmod);
+    for (size_t x = kEnlargeSpp; x + 2 < bufLen; x += kEnlargeSpp)
+    {
+        line[x] = (unsigned char)(10 % bpsmod);
+        line[x + 1] = (unsigned char)((x * 40) % bpsmod);
+        line[x + 2] = (unsigned char)((x * 70) % bpsmod);
+    }
+    if (tiled)
+    {
+        const uint32_t numtiles = TIFFNumberOfTiles(tif);
+        for (uint32_t i = 0; i < numtiles; i++)
+        {
+            ASSERT_NE(TIFFWriteEncodedTile(tif, i, line.data(), 0), -1);
+            if (lastLine != nullptr && i == numtiles - 1)
+            {
+                memcpy(lastLine, line.data(), std::min(bufLen, lastLineMax));
+            }
+            line[0] = (unsigned char)(((unsigned int)line[0] + 35) % bpsmod);
+        }
+    }
+    else
+    {
+        for (int i = 0; i < length; i++)
+        {
+            ASSERT_NE(TIFFWriteScanline(tif, line.data(), (uint32_t)i, 0), -1);
+            if (lastLine != nullptr && i == length - 1)
+            {
+                memcpy(lastLine, line.data(), std::min(bufLen, lastLineMax));
+            }
+            line[0] = (unsigned char)(((unsigned int)line[0] + 30) % bpsmod);
+        }
+    }
+}
+
+/* Fills the active IFD (strips or 16x16 tiles) and optionally the image
+ * data. */
+void writeEnlargementPage(TIFF *tif, uint16_t width, uint16_t length,
+                          bool tiled, int ifdPageNum, bool writeData,
+                          unsigned char *lastLine, size_t lastLineMax)
+{
+    char pageName[128];
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, kEnlargeBps), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, kEnlargeSpp), 1);
+    if (tiled)
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILEWIDTH, 16), 1);
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_TILELENGTH, 16), 1);
+    }
+    else
+    {
+        ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1), 1);
+    }
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    snprintf(pageName, sizeof(pageName), "%d th. IFD", ifdPageNum);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PAGENAME, pageName), 1);
+    if (writeData)
+    {
+        ASSERT_NO_FATAL_FAILURE(writeImageData(tif, width, length, tiled,
+                                               (unsigned)ifdPageNum, lastLine,
+                                               lastLineMax));
+    }
+}
+
+class IfdEnlargement : public ::testing::TestWithParam<OpenMode>
+{
+  protected:
+    static constexpr int kMaxIfds = 4;
+
+    void run(bool strileWriting, int numIFDs, uint16_t width, uint16_t length,
+             bool tiled)
+    {
+        ASSERT_LE(numIFDs, kMaxIfds);
+        MemoryTiff mem;
+        ErrorCapture cap;
+        uint64_t offsetBase[kMaxIfds] = {0};
+        uint64_t offsetNew[kMaxIfds] = {0};
+        unsigned char bufLine[kMaxIfds + 1][1024];
+        char xmldata[20];
+        const char xmldata0[] = "XMLb";
+        const char xmldata1[] = "XML data package";
+        const char xmldata2[] = "XML data package even longer";
+
+        TiffPtr tif = adopt(mem.open(GetParam().mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+
+        for (int i = 0; i < numIFDs; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(
+                writeEnlargementPage(t, width, length, tiled, i, !strileWriting,
+                                     &bufLine[i][0], sizeof(bufLine[i])));
+            /* xmldata is 9 bytes (17 for BigTIFF): too large for the
+             * entry itself and able to cover two strile offsets when the
+             * XmlPacket contents are reduced. */
+            if (TIFFIsBigTIFF(t))
+            {
+                strcpy(xmldata, "XML-ABCDEABCDEFGH");
+            }
+            else
+            {
+                strcpy(xmldata, "XML-ABCDE");
+            }
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_XMLPACKET,
+                                   (uint32_t)strlen(xmldata), xmldata),
+                      1);
+            if (strileWriting)
+            {
+                ASSERT_EQ(TIFFDeferStrileArrayWriting(t), 1);
+                ASSERT_EQ(TIFFWriteCheck(t, tiled, nullptr), 1);
+            }
+            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+        }
+
+        /* IFD offsets before the image data is written. */
+        for (int i = numIFDs - 1; i >= 0; i--)
+        {
+            TIFFSetDirectory(t, (tdir_t)i);
+            offsetBase[i] = TIFFCurrentDirOffset(t);
+        }
+        if (strileWriting)
+        {
+            for (int i = 0; i < numIFDs; i++)
+            {
+                /* The first TIFFForceStrileArrayWriting() prepares the
+                 * flags and memory, the second (after the data) fills the
+                 * array with the final offsets. */
+                TIFFSetDirectory(t, (tdir_t)i);
+                ASSERT_EQ(TIFFForceStrileArrayWriting(t), 1);
+                ASSERT_NO_FATAL_FAILURE(
+                    writeImageData(t, width, length, tiled, (unsigned)(5 * i),
+                                   &bufLine[i][0], sizeof(bufLine[i])));
+                ASSERT_EQ(TIFFFlushData(t), 1);
+                ASSERT_EQ(TIFFForceStrileArrayWriting(t), 1);
+            }
+        }
+        /* The IFD offsets must not have changed. */
+        for (int i = numIFDs - 1; i >= 0; i--)
+        {
+            TIFFSetDirectory(t, (tdir_t)i);
+            ASSERT_EQ(TIFFCurrentDirOffset(t), offsetBase[i])
+                << "unexpected change of offset of IFD " << i;
+        }
+
+        /* Over-writing with fewer bytes leaves some bytes of the larger
+         * previous IFD unused but keeps the offset, except where the
+         * strile arrays now land in the IFD space. */
+        TIFFSetDirectory(t, 0);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_XMLPACKET, (uint32_t)strlen(xmldata0),
+                               xmldata0),
+                  1);
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+        TIFFSetDirectory(t, 0);
+        const uint64_t off0AfterShrink = TIFFCurrentDirOffset(t);
+        if (!strileWriting)
+        {
+            EXPECT_EQ(offsetBase[0], off0AfterShrink)
+                << "directory 0 moved on a shrinking overwrite";
+        }
+        else
+        {
+            const bool manyStriles =
+                numIFDs > 1 &&
+                (tiled ? TIFFNumberOfTiles(t) > 2 : TIFFNumberOfStrips(t) > 2);
+            if (manyStriles)
+            {
+                EXPECT_NE(offsetBase[0], off0AfterShrink)
+                    << "directory 0 did not move although the strile "
+                       "array no longer fits";
+            }
+            else
+            {
+                EXPECT_EQ(offsetBase[0], off0AfterShrink)
+                    << "directory 0 moved although the strile array fits";
+            }
+        }
+
+        /* Enlarging IFD 0 re-writes it elsewhere. */
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_XMLPACKET, (uint32_t)strlen(xmldata1),
+                               xmldata1),
+                  1);
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+        ASSERT_EQ(TIFFSetDirectory(t, 0), 1);
+        offsetNew[0] = TIFFCurrentDirOffset(t);
+        EXPECT_NE(offsetBase[0], offsetNew[0])
+            << "directory 0 did not move on an enlarging rewrite";
+
+        if (numIFDs > 1)
+        {
+            /* Enlarge IFD 1 by adding a new tag. */
+            ASSERT_EQ(TIFFReadDirectory(t), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEDESCRIPTION,
+                                   "WGS 84 / UTM zone 1N|WGS 84|"),
+                      1);
+            const uint64_t before = TIFFCurrentDirOffset(t);
+            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+            TIFFSetDirectory(t, 1);
+            offsetNew[1] = TIFFCurrentDirOffset(t);
+            EXPECT_NE(before, offsetNew[1])
+                << "directory 1 did not move on an enlarging rewrite";
+        }
+
+        /* Overwriting the old, invalidated IFD 0 works, except with
+         * strile-array writing where the striles now land in the IFD
+         * space (unless the file has one IFD, or few striles that fit
+         * where the XmlPacket shrank). */
+        ASSERT_EQ(TIFFSetSubDirectory(t, offsetBase[0]), 1);
+        const uint32_t numStriles =
+            tiled ? TIFFNumberOfTiles(t) : TIFFNumberOfStrips(t);
+        const bool overwriteWorks =
+            !strileWriting || numIFDs <= 1 || (tiled && numStriles <= 1);
+        if (overwriteWorks)
+        {
+            ASSERT_EQ(TIFFWriteDirectory(t), 1)
+                << "overwriting the invalidated directory failed";
+        }
+        else
+        {
+            const int ret = TIFFWriteDirectory(t);
+            if (numStriles > 2)
+            {
+                EXPECT_EQ(ret, 0) << "was expected to fail but succeeded";
+            }
+        }
+
+        /* Re-writing (enlarging) the already invalidated IFD 0 fails. */
+        ASSERT_EQ(TIFFSetSubDirectory(t, offsetBase[0]), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_XMLPACKET, (uint32_t)strlen(xmldata1),
+                               xmldata1),
+                  1);
+        EXPECT_EQ(TIFFWriteDirectory(t), 0)
+            << "re-writing an invalidated directory was expected to fail";
+
+        /* With a valid IFD: re-read it with TIFFSetSubDirectory() and
+         * re-write it (overwritten when at EOF, i.e. numIFDs == 1). */
+        ASSERT_EQ(TIFFSetSubDirectory(t, offsetNew[0]), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_XMLPACKET, (uint32_t)strlen(xmldata2),
+                               xmldata2),
+                  1);
+        const uint64_t before = TIFFCurrentDirOffset(t);
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+        TIFFSetDirectory(t, 0);
+        offsetNew[0] = TIFFCurrentDirOffset(t);
+        if (numIFDs > 1)
+        {
+            EXPECT_NE(before, offsetNew[0])
+                << "directory 0 did not move on an enlarging rewrite";
+        }
+
+        /* Reopen and check directories and the last image line. */
+        tif.reset();
+        tif = adopt(mem.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        t = tif.get();
+        for (int i = 0; i < numIFDs; i++)
+        {
+            ASSERT_EQ(TIFFSetDirectory(t, (tdir_t)i), 1);
+            if (i < 2)
+            {
+                EXPECT_EQ(TIFFCurrentDirOffset(t), offsetNew[i])
+                    << "directory " << i << " moved unexpectedly";
+            }
+            ASSERT_TRUE(isRequestedDirectory(t, i));
+            tmsize_t bytesRead;
+            if (tiled)
+            {
+                const uint32_t numtiles = TIFFNumberOfTiles(t);
+                ASSERT_LE(TIFFTileSize64(t), sizeof(bufLine[kMaxIfds]));
+                bytesRead = TIFFReadEncodedTile(
+                    t, numtiles - 1, &bufLine[kMaxIfds][0], sizeof(bufLine[0]));
+            }
+            else
+            {
+                ASSERT_LE(TIFFScanlineSize64(t), sizeof(bufLine[kMaxIfds]));
+                bytesRead = TIFFReadScanline(t, &bufLine[kMaxIfds][0],
+                                             (uint32_t)(length - 1), 0);
+            }
+            ASSERT_GT(bytesRead, 0) << "reading IFD " << i << " last line";
+            for (tmsize_t k = 0; k < bytesRead; k++)
+            {
+                ASSERT_EQ(bufLine[kMaxIfds][k], bufLine[i][k])
+                    << "IFD " << i << " last line byte " << k;
+            }
+        }
+    }
+};
+
+TEST_P(IfdEnlargement, Striped)
+{
+    for (const bool strileWriting : {false, true})
+    {
+        SCOPED_TRACE(strileWriting ? "strile-array writing" : "plain");
+        for (const auto &[numIFDs, width, length] : {std::tuple{1, 1, 2},
+                                                     {1, 6, 12},
+                                                     {2, 1, 2},
+                                                     {2, 6, 12},
+                                                     {3, 1, 2},
+                                                     {3, 6, 12},
+                                                     {3, 40, 22},
+                                                     {1, 20, 10},
+                                                     {2, 20, 10},
+                                                     {3, 20, 10}})
+        {
+            SCOPED_TRACE("numIFDs=" + std::to_string(numIFDs) + " " +
+                         std::to_string(width) + "x" + std::to_string(length));
+            ASSERT_NO_FATAL_FAILURE(run(strileWriting, numIFDs, (uint16_t)width,
+                                        (uint16_t)length, false));
+        }
+    }
+}
+
+TEST_P(IfdEnlargement, Tiled)
+{
+    for (const bool strileWriting : {false, true})
+    {
+        SCOPED_TRACE(strileWriting ? "strile-array writing" : "plain");
+        for (const auto &[numIFDs, width, length] : {std::tuple{1, 1, 2},
+                                                     {1, 6, 12},
+                                                     {2, 1, 2},
+                                                     {2, 6, 12},
+                                                     {3, 1, 2},
+                                                     {3, 6, 12},
+                                                     {3, 40, 22},
+                                                     {1, 20, 10},
+                                                     {2, 20, 10},
+                                                     {3, 20, 10}})
+        {
+            SCOPED_TRACE("numIFDs=" + std::to_string(numIFDs) + " " +
+                         std::to_string(width) + "x" + std::to_string(length));
+            ASSERT_NO_FATAL_FAILURE(run(strileWriting, numIFDs, (uint16_t)width,
+                                        (uint16_t)length, true));
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(OpenModes, IfdEnlargement,
+                         ::testing::ValuesIn(kOpenModes),
+                         [](const ::testing::TestParamInfo<OpenMode> &info)
+                         { return std::string(info.param.name); });
+
+/* ported from test/test_IFD_enlargement.c (test_EXIF_enlargement):
+ * custom IFDs are overwritten when they have not grown and re-written to
+ * another location when they have. */
+void runExifEnlargement(const char *mode)
+{
+    constexpr uint16_t kW = 1;
+    constexpr uint16_t kL = 2;
+    MemoryTiff mem;
+    ErrorCapture cap;
+    uint64_t offsetExifBase[2];
+    uint64_t offsetExifNew[2];
+    char aux[128];
+
+    TiffPtr tif = adopt(mem.open(mode, cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            writeEnlargementPage(t, kW, kL, false, i, true, nullptr, 0));
+        /* A dummy EXIFIFD value reserves space in the IFD. */
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_EXIFIFD, (uint64_t)0), 1);
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+        ASSERT_NO_FATAL_FAILURE(writeExifDirectory(t, i, &offsetExifBase[i]));
+        ASSERT_EQ(TIFFSetDirectory(t, (tdir_t)i), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_EXIFIFD, offsetExifBase[i]), 1);
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+    }
+
+    /* Over-writing the EXIF directory with fewer bytes keeps its
+     * offset. */
+    char *pAscii0 = nullptr;
+    char *pAscii1 = nullptr;
+    ASSERT_EQ(TIFFReadEXIFDirectory(t, offsetExifBase[0]), 1);
+    ASSERT_EQ(TIFFGetField(t, EXIFTAG_EXIFVERSION, &pAscii0), 1);
+    ASSERT_EQ(TIFFGetField(t, EXIFTAG_SUBSECTIMEORIGINAL, &pAscii1), 1);
+    snprintf(aux, sizeof(aux), "EXIF-%d-XX", 0);
+    ASSERT_EQ(TIFFSetField(t, EXIFTAG_SUBSECTIMEORIGINAL, aux), 1);
+    ASSERT_EQ(TIFFWriteCustomDirectory(t, &offsetExifNew[0]), 1);
+    ASSERT_EQ(offsetExifBase[0], offsetExifNew[0])
+        << "EXIF IFD 0 moved on a shrinking overwrite";
+    ASSERT_EQ(TIFFReadEXIFDirectory(t, offsetExifNew[0]), 1);
+    ASSERT_EQ(TIFFGetField(t, EXIFTAG_SUBSECTIMEORIGINAL, &pAscii1), 1);
+    EXPECT_STREQ(pAscii1, aux);
+
+    /* EXIF IFD 1 is at EOF, so even an enlargement overwrites it. */
+    ASSERT_EQ(TIFFReadEXIFDirectory(t, offsetExifBase[1]), 1);
+    ASSERT_EQ(TIFFGetField(t, EXIFTAG_EXIFVERSION, &pAscii0), 1);
+    ASSERT_EQ(TIFFGetField(t, EXIFTAG_SUBSECTIMEORIGINAL, &pAscii1), 1);
+    ASSERT_EQ(TIFFSetField(t, EXIFTAG_FLASH, 44), 1);
+    ASSERT_EQ(TIFFWriteCustomDirectory(t, &offsetExifNew[1]), 1);
+    EXPECT_EQ(offsetExifBase[1], offsetExifNew[1])
+        << "EXIF IFD 1 at EOF moved on an enlarging rewrite";
+
+    /* Enlarging EXIF IFD 0 re-writes it; the offset in the main IFD then
+     * needs an update. */
+    ASSERT_EQ(TIFFReadEXIFDirectory(t, offsetExifBase[0]), 1);
+    ASSERT_EQ(
+        TIFFSetField(t, EXIFTAG_SPECTRALSENSITIVITY, "EXIF-0-enlargement-EXIF"),
+        1);
+    ASSERT_EQ(TIFFWriteCustomDirectory(t, &offsetExifNew[0]), 1);
+    ASSERT_NE(offsetExifBase[0], offsetExifNew[0])
+        << "EXIF IFD 0 did not move on an enlarging rewrite";
+    ASSERT_EQ(TIFFSetDirectory(t, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_EXIFIFD, offsetExifNew[0]), 1);
+    ASSERT_EQ(TIFFWriteDirectory(t), 1);
+
+    ASSERT_EQ(TIFFSetDirectory(t, 1), 1);
+    ASSERT_TRUE(isRequestedDirectory(t, 1));
+    ASSERT_EQ(TIFFSetDirectory(t, 0), 1);
+    ASSERT_TRUE(isRequestedDirectory(t, 0));
+}
+
+TEST(IfdEnlargementCustom, ExifClassic) { runExifEnlargement("w"); }
+
+TEST(IfdEnlargementCustom, ExifBigTiff) { runExifEnlargement("w8"); }
+
+/* ported from test/test_IFD_enlargement.c (test_SubIFD_enlargement):
+ * SubIFDs can be overwritten but not re-written to another location,
+ * because TIFFWriteDirectory() cannot know which main IFD held the SubIFD
+ * offset. */
+void runSubIfdEnlargement(const char *mode)
+{
+    constexpr uint16_t kW = 1;
+    constexpr uint16_t kL = 2;
+    constexpr int kDirs = 2;
+    constexpr int kSubIfds = 3;
+    uint16_t numSubIfds = kSubIfds;
+    toff_t subIfdOffsets[kSubIfds] = {0};
+    int blnWriteSubIfd = 0;
+    int iIfd = 0;
+    int iSubIfd = 0;
+    uint64_t offsetBase[kDirs];
+    MemoryTiff mem;
+    ErrorCapture cap;
+
+    {
+        TiffPtr tif = adopt(mem.open(mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        for (int i = 0; i < kDirs + kSubIfds; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(writeEnlargementPage(
+                tif.get(), kW, kL, false,
+                blnWriteSubIfd ? 200 + iSubIfd++ : iIfd++, true, nullptr, 0));
+            if (blnWriteSubIfd)
+            {
+                ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBFILETYPE,
+                                       FILETYPE_REDUCEDIMAGE),
+                          1);
+            }
+            if (i == 0)
+            {
+                blnWriteSubIfd = 1;
+                ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SUBIFD, numSubIfds,
+                                       subIfdOffsets),
+                          1);
+            }
+            ASSERT_EQ(TIFFWriteDirectory(tif.get()), 1);
+            if (iSubIfd >= numSubIfds)
+            {
+                blnWriteSubIfd = 0;
+            }
+        }
+    }
+
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFNumberOfDirectories(t), (tdir_t)kDirs);
+    TIFFSetDirectory(t, 1);
+    offsetBase[1] = TIFFCurrentDirOffset(t);
+    TIFFSetDirectory(t, 0);
+    offsetBase[0] = TIFFCurrentDirOffset(t);
+
+    void *ptr;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_SUBIFD, &numSubIfds, &ptr), 1);
+    memcpy(subIfdOffsets, ptr, numSubIfds * sizeof(subIfdOffsets[0]));
+
+    /* Overwrite a SubIFD with a smaller text. */
+    ASSERT_EQ(TIFFSetSubDirectory(t, subIfdOffsets[0]), 1);
+    ASSERT_TRUE(isRequestedDirectory(t, 200));
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PAGENAME, "99 th. X"), 1);
+    ASSERT_EQ(TIFFWriteDirectory(t), 1);
+
+    /* Enlarging a SubIFD fails. */
+    ASSERT_EQ(TIFFSetSubDirectory(t, subIfdOffsets[1]), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PAGENAME,
+                           "Long Pagename to trigger re-writing"),
+              1);
+    EXPECT_EQ(TIFFWriteDirectory(t), 0)
+        << "re-writing a SubIFD was expected to fail";
+
+    /* The main IFDs are untouched. */
+    ASSERT_EQ(TIFFSetDirectory(t, 1), 1);
+    ASSERT_TRUE(isRequestedDirectory(t, 1));
+    EXPECT_EQ(offsetBase[1], TIFFCurrentDirOffset(t));
+    ASSERT_EQ(TIFFSetDirectory(t, 0), 1);
+    ASSERT_TRUE(isRequestedDirectory(t, 0));
+    EXPECT_EQ(offsetBase[0], TIFFCurrentDirOffset(t));
+
+    /* The SubIFDs hold the overwritten and original names. */
+    for (int i = 0; i < kSubIfds; i++)
+    {
+        ASSERT_EQ(TIFFSetSubDirectory(t, subIfdOffsets[i]), 1);
+        ASSERT_TRUE(isRequestedDirectory(t, i == 0 ? 99 : 200 + i));
+    }
+}
+
+TEST(IfdEnlargementCustom, SubIfdClassic) { runSubIfdEnlargement("w"); }
+
+TEST(IfdEnlargementCustom, SubIfdBigTiff) { runSubIfdEnlargement("w8"); }
+
+/* ported from test/test_IFD_enlargement.c (test_CheckpointDirectory):
+ * a checkpointed IFD is overwritten when it has not grown and written to
+ * another location when it has. */
+void runCheckpointEnlargement(const char *mode)
+{
+    constexpr uint16_t kW = 1;
+    constexpr uint16_t kL = 2;
+    MemoryTiff mem;
+    ErrorCapture cap;
+    uint64_t offsetBase[2];
+    uint64_t offsetNew[2];
+    char aux[128];
+
+    {
+        TiffPtr tif = adopt(mem.open(mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        for (int i = 0; i < 2; i++)
+        {
+            ASSERT_NO_FATAL_FAILURE(
+                writeEnlargementPage(t, kW, kL, false, i, true, nullptr, 0));
+            ASSERT_EQ(TIFFCheckpointDirectory(t), 1);
+            offsetBase[i] = offsetNew[i] = TIFFCurrentDirOffset(t);
+            if (i == 1)
+            {
+                /* Provoke the checkpointed IFD to be re-written by
+                 * TIFFWriteDirectory(). */
+                snprintf(aux, sizeof(aux), "%d th. IMG", i);
+                ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEDESCRIPTION, aux), 1);
+            }
+            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+            /* The first IFD is overwritten (same offset); the second is
+             * re-written (different offset). */
+            ASSERT_EQ(TIFFSetDirectory(t, (tdir_t)i), 1);
+            const uint64_t off = TIFFCurrentDirOffset(t);
+            if (i == 0)
+            {
+                EXPECT_EQ(off, offsetBase[i]);
+            }
+            else
+            {
+                EXPECT_NE(off, offsetBase[i]);
+            }
+            offsetNew[i] = off;
+            TIFFCreateDirectory(t);
+        }
+    }
+
+    {
+        TiffPtr tif = adopt(mem.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        /* The first IFD is read.  Change something and checkpoint it
+         * several times. */
+        snprintf(aux, sizeof(aux), "%d th. IFD", 9);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PAGENAME, aux), 1);
+        ASSERT_EQ(TIFFCheckpointDirectory(t), 1);
+        EXPECT_EQ(TIFFCurrentDirOffset(t), offsetBase[0]);
+        /* An additional tag provokes a re-write. */
+        snprintf(aux, sizeof(aux), "%d th. IMG YYY", 9);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEDESCRIPTION, aux), 1);
+        ASSERT_EQ(TIFFCheckpointDirectory(t), 1);
+        EXPECT_NE(TIFFCurrentDirOffset(t), offsetBase[0]);
+        ASSERT_EQ(TIFFWriteDirectory(t), 1);
+    }
+
+    TiffPtr tif = adopt(mem.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 1), 1);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 1));
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1);
+    ASSERT_TRUE(isRequestedDirectory(tif.get(), 9));
+}
+
+TEST(IfdEnlargementCustom, CheckpointClassic) { runCheckpointEnlargement("w"); }
+
+TEST(IfdEnlargementCustom, CheckpointBigTiff)
+{
+    runCheckpointEnlargement("w8");
+}
+
+/* ported from test/test_IFD_enlargement.c (test_OddDataSizes):
+ * the IFD write pointer always advances to even addresses, leaving 1-byte
+ * gaps in the data space for data outside IFD entries. */
+TEST(IfdEnlargementCustom, OddDataSizes)
+{
+    constexpr uint16_t kW = 1;
+    constexpr uint16_t kL = 2;
+    MemoryTiff mem;
+    ErrorCapture cap;
+
+    TiffPtr tif = adopt(mem.open("wl", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+
+    /* A 15-byte field (14 bytes + NUL).  Set before the other tags,
+     * otherwise its data lands at EOF, where no gap is inserted. */
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEDESCRIPTION, "123456789ABCDE"), 1);
+    ASSERT_NO_FATAL_FAILURE(
+        writeEnlargementPage(t, kW, kL, false, 0, true, nullptr, 0));
+    ASSERT_EQ(TIFFWriteDirectory(t), 1);
+    /* More data so that IFD 0 does not end at EOF. */
+    ASSERT_NO_FATAL_FAILURE(
+        writeEnlargementPage(t, kW, kL, false, 1, true, nullptr, 0));
+
+    ASSERT_EQ(TIFFSetDirectory(t, 0), 1);
+    const uint64_t offsetBase = TIFFCurrentDirOffset(t);
+
+    /* A 16-byte field still fits: the 1-byte gap is used, and the IFD is
+     * overwritten in place. */
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEDESCRIPTION, "123456789ABCDEF"), 1);
+    ASSERT_EQ(TIFFWriteDirectory(t), 1);
+    ASSERT_EQ(TIFFSetDirectory(t, 0), 1);
+    EXPECT_EQ(TIFFCurrentDirOffset(t), offsetBase)
+        << "IFD was re-written although the odd-size gap could be used";
+
+    /* A 17-byte field no longer fits: the IFD is re-written. */
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEDESCRIPTION, "123456789ABCDEFX"), 1);
+    ASSERT_EQ(TIFFWriteDirectory(t), 1);
+    ASSERT_EQ(TIFFSetDirectory(t, 0), 1);
+    EXPECT_NE(TIFFCurrentDirOffset(t), offsetBase)
+        << "IFD was not re-written although it grew";
+}
+
 } // namespace

@@ -26,6 +26,7 @@
 #include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
+#include <memory>
 
 using tifftest::ErrorCapture;
 using tifftest::isDiag;
@@ -814,4 +815,202 @@ TEST_F(Webp, ReadFaultFailsEncodedStripRead)
               static_cast<tmsize_t>(out.size()));
     EXPECT_EQ(out, pixels);
     TIFFClose(r);
+}
+
+/* ===================================================================== */
+/* Ported plain-C WebP programs (gtest consolidation batch 5).           */
+/* ===================================================================== */
+
+namespace
+{
+
+/* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
+using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
+
+TiffPtr adopt(TIFF *tif) { return TiffPtr(tif, &TIFFClose); }
+
+/* The 4x3 lossless RGB layout of the ported test_webp_separate.c. */
+void setWebpSeparateFields(TIFF *tif, uint16_t planar)
+{
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 4), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, 3), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PLANARCONFIG, planar), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_WEBP), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_WEBP_LOSSLESS, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 3), 1);
+}
+
+/* Whether any error since `mark` is the TWebPSetupEncode contiguity
+ * refusal. */
+bool hasSetupEncodeContigError(ErrorCapture &cap, size_t mark)
+{
+    for (size_t i = mark; i < cap.errors().size(); i++)
+    {
+        if (isDiag(cap.errors()[i], "TWebPSetupEncode",
+                   {"requires data to be stored contiguously"}))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool hasNotInitializedError(ErrorCapture &cap, size_t mark)
+{
+    for (size_t i = mark; i < cap.errors().size(); i++)
+    {
+        if (cap.errors()[i].find("not initialized for encoding") !=
+            std::string::npos)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+/* ported from test/test_webp_separate.c
+ *
+ * The WebP encoder refuses PlanarConfig=Separate, for a new file and when
+ * rewriting a strip of an existing separate-plane file opened "r+" (which
+ * the reader reports but still decodes).  The rewrite refusal must come
+ * from TWebPSetupEncode, propagated by TWebPPreEncode, not from the
+ * encoder's later state check. */
+TEST_F(Webp, SeparatePlanesAreRefusedByTheEncoder)
+{
+    unsigned char pixels[36] = {0};
+
+    /* A new separate-plane file. */
+    MemoryTiff memSep;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(memSep.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(
+            setWebpSeparateFields(tif.get(), PLANARCONFIG_SEPARATE));
+        const size_t mark = cap.errors().size();
+        EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, pixels, 12), -1)
+            << "writing separate-plane WebP data was accepted";
+        EXPECT_TRUE(hasSetupEncodeContigError(cap, mark))
+            << "TWebPSetupEncode did not refuse separate-plane data";
+    }
+
+    /* A contiguous file, which can be read and written back. */
+    MemoryTiff memContig;
+    {
+        TiffPtr tif = adopt(memContig.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(
+            setWebpSeparateFields(tif.get(), PLANARCONFIG_CONTIG));
+        ASSERT_NE(TIFFWriteEncodedStrip(tif.get(), 0, pixels, sizeof(pixels)),
+                  -1);
+    }
+    {
+        unsigned char buf[36];
+        TiffPtr tif = adopt(memContig.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf, sizeof(buf)),
+                  (tmsize_t)sizeof(buf));
+        EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, buf, sizeof(buf)),
+                  (tmsize_t)sizeof(buf))
+            << "rewriting a contiguous strip failed";
+    }
+
+    /* An existing separate-plane file, made by storing the 4x3 RGB WebP
+     * blob of the contiguous file as the strip of each plane, as older
+     * encoder versions did. */
+    unsigned char blob[4096];
+    tmsize_t blobSize;
+    {
+        TiffPtr tif = adopt(memContig.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        blobSize = TIFFReadRawStrip(tif.get(), 0, blob, sizeof(blob));
+        ASSERT_GT(blobSize, 0);
+        ASSERT_NE(blobSize, (tmsize_t)sizeof(blob));
+    }
+    {
+        TiffPtr tif = adopt(memSep.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_NO_FATAL_FAILURE(
+            setWebpSeparateFields(tif.get(), PLANARCONFIG_SEPARATE));
+        for (uint16_t s = 0; s < 3; s++)
+        {
+            ASSERT_EQ(TIFFWriteRawStrip(tif.get(), s, blob, blobSize), blobSize)
+                << "writing raw strip " << s;
+        }
+    }
+    {
+        unsigned char buf[36];
+        const size_t mark = cap.errors().size();
+        TiffPtr tif = adopt(memSep.open("r+", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf, sizeof(buf)), 12);
+        EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, buf, 12), -1)
+            << "rewriting a separate-plane strip was accepted";
+        EXPECT_TRUE(hasSetupEncodeContigError(cap, mark))
+            << "TWebPSetupEncode did not refuse the rewrite";
+        EXPECT_FALSE(hasNotInitializedError(cap, mark))
+            << "the rewrite reached the encoder without a successful "
+               "setup";
+    }
+}
+
+/* ported from test/test_webp_write.c
+ *
+ * A WebP strip of which only some rows were written must not contain
+ * uninitialized memory: the unwritten rows read back as zero. */
+TEST_F(Webp, PartiallyWrittenStripReadsBackZeroFilled)
+{
+    constexpr int kW = 64;
+    constexpr int kRps = 16;
+    constexpr int kLen = 2 * kRps;
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kW), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kLen), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 3), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kRps), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_WEBP), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_WEBP_LOSSLESS, 1), 1);
+
+        /* The whole first strip with a non-zero pattern, then only the
+         * first row of the second strip. */
+        unsigned char row[kW * 3];
+        memset(row, 0xAB, sizeof(row));
+        for (uint32_t i = 0; i < kRps; i++)
+        {
+            ASSERT_GE(TIFFWriteScanline(t, row, i, 0), 0) << "row " << i;
+        }
+        memset(row, 0x11, sizeof(row));
+        ASSERT_GE(TIFFWriteScanline(t, row, kRps, 0), 0);
+    }
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    const tmsize_t size = TIFFStripSize(tif.get());
+    std::vector<unsigned char> buf((size_t)size);
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 1, buf.data(), size), size);
+    constexpr tmsize_t kRowSize = kW * 3;
+    for (tmsize_t i = 0; i < kRowSize; i++)
+    {
+        ASSERT_EQ(buf[(size_t)i], 0x11)
+            << "the written row does not round-trip at byte " << i;
+    }
+    for (tmsize_t i = kRowSize; i < size; i++)
+    {
+        ASSERT_EQ(buf[(size_t)i], 0)
+            << "the unwritten part of the strip is not zero at byte " << i;
+    }
 }

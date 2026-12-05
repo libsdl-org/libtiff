@@ -24,6 +24,7 @@
 
 #include <cstdarg>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -947,6 +948,530 @@ TEST(ClientInfo, IsHandleLocalAndSurvivesDirectoryChanges)
         EXPECT_EQ(TIFFGetClientInfo(tif.get(), "unit-test-dir"), nullptr);
     }
     EXPECT_TRUE(cap.errors().empty());
+}
+
+/* ===================================================================== */
+/* ported from test/test_signed_tags.c                                   */
+/*                                                                       */
+/* Tests signed custom tags, user-defined tag definitions (including a  */
+/* NULL field name), preventing anonymous tags from being read by       */
+/* defining them as FIELD_IGNORE (issue #532), immediate freeing of the */
+/* TIFFFieldInfo array passed to TIFFMergeFieldInfo() inside the        */
+/* extender, and TIFF_LONG8/TIFF_IFD8 handling in BigTIFF and           */
+/* ClassicTIFF, including reading with exchanged IFD8/LONG8 types.      */
+/* ===================================================================== */
+
+#define SIGNED_FIELD_IGNORE 0 /* same as FIELD_PSEUDO */
+
+enum
+{
+    SINT8 = 65100,
+    SINT16,
+    SINT32,
+    SINT64,
+    C0_SINT8,
+    C0_SINT16,
+    C0_SINT32,
+    C0_SINT64,
+    C16_SINT8,
+    C16_SINT16,
+    C16_SINT32,
+    C16_SINT64,
+    C32_SINT8,
+    C32_SINT16,
+    C32_SINT32,
+    C32_SINT64,
+    C32_SINT64NULL,
+    IFD8_Max32,
+    IFD8_Max32_u32,
+    IFD8_Max64,
+    C0_IFD8_Max32,
+    C0_IFD8_Max64,
+    C16_IFD8_Max32,
+    C16_IFD8_Max64,
+    C32_IFD8_Max32,
+    C32_IFD8_Max64,
+    UINT64_Max32,
+    UINT64_Max32_u32,
+    UINT64_Max64,
+    C0_UINT64_Max32,
+    C0_UINT64_Max64,
+    C16_UINT64_Max32,
+    C16_UINT64_Max64,
+    C32_UINT64_Max32,
+    C32_UINT64_Max64,
+};
+
+const TIFFFieldInfo kSignedFieldInfo[] = {
+    {SINT8, 1, 1, TIFF_SBYTE, FIELD_CUSTOM, 0, 0, "SINT8"},
+    {SINT16, 1, 1, TIFF_SSHORT, FIELD_CUSTOM, 0, 0, "SINT16"},
+    {SINT32, 1, 1, TIFF_SLONG, FIELD_CUSTOM, 0, 0, "SINT32"},
+    {SINT64, 1, 1, TIFF_SLONG8, FIELD_CUSTOM, 0, 0, "SINT64"},
+    {C0_SINT8, 6, 6, TIFF_SBYTE, FIELD_CUSTOM, 0, 0, "C0_SINT8"},
+    {C0_SINT16, 6, 6, TIFF_SSHORT, FIELD_CUSTOM, 0, 0, "C0_SINT16"},
+    {C0_SINT32, 6, 6, TIFF_SLONG, FIELD_CUSTOM, 0, 0, "C0_SINT32"},
+    {C0_SINT64, 6, 6, TIFF_SLONG8, FIELD_CUSTOM, 0, 0, "C0_SINT64"},
+    {C16_SINT8, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_SBYTE, FIELD_CUSTOM, 0, 1,
+     "C16_SINT8"},
+    {C16_SINT16, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_SSHORT, FIELD_CUSTOM, 0, 1,
+     "C16_SINT16"},
+    {C16_SINT32, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_SLONG, FIELD_CUSTOM, 0, 1,
+     "C16_SINT32"},
+    {C16_SINT64, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_SLONG8, FIELD_CUSTOM, 0, 1,
+     "C16_SINT64"},
+    {C32_SINT8, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_SBYTE, FIELD_CUSTOM, 0, 1,
+     "C32_SINT8"},
+    {C32_SINT16, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_SSHORT, FIELD_CUSTOM, 0,
+     1, "C32_SINT16"},
+    {C32_SINT32, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_SLONG, FIELD_CUSTOM, 0, 1,
+     "C32_SINT32"},
+    {C32_SINT64, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_SLONG8, FIELD_CUSTOM, 0,
+     1, "C32_SINT64"},
+    /* A NULL field_name in a static const array is possible because it is
+     * handled within TIFFMergeFieldInfo(). */
+    {C32_SINT64NULL, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_SLONG8, FIELD_CUSTOM,
+     0, 1, nullptr},
+    /* TIFF_IFD8 is written as TIFF_IFD for ClassicTIFF, as comparison to
+     * TIFF_LONG8. */
+    {IFD8_Max32, 1, 1, TIFF_IFD8, FIELD_CUSTOM, 0, 0, "IFD8_Max32"},
+    {IFD8_Max32_u32, 1, 1, TIFF_IFD8, FIELD_CUSTOM, 0, 0, "IFD8_Max32_u32"},
+    {IFD8_Max64, 1, 1, TIFF_IFD8, FIELD_CUSTOM, 0, 0, "IFD8_Max64"},
+    {C0_IFD8_Max32, 4, 4, TIFF_IFD8, FIELD_CUSTOM, 0, 0, "C0_IFD8_Max32"},
+    {C0_IFD8_Max64, 4, 4, TIFF_IFD8, FIELD_CUSTOM, 0, 0, "C0_IFD8_Max64"},
+    {C16_IFD8_Max32, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_IFD8, FIELD_CUSTOM, 0,
+     1, "C16_IFD8_Max32"},
+    {C16_IFD8_Max64, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_IFD8, FIELD_CUSTOM, 0,
+     1, "C16_IFD8_Max64"},
+    {C32_IFD8_Max32, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_IFD8, FIELD_CUSTOM, 0,
+     1, "C32_IFD8_Max32"},
+    {C32_IFD8_Max64, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_IFD8, FIELD_CUSTOM, 0,
+     1, "C32_IFD8_Max64"},
+    /* TIFF_LONG8 is written as TIFF_LONG for ClassicTIFF. */
+    {UINT64_Max32, 1, 1, TIFF_LONG8, FIELD_CUSTOM, 0, 0, "UINT64_Max32"},
+    {UINT64_Max32_u32, 1, 1, TIFF_LONG8, FIELD_CUSTOM, 0, 0,
+     "UINT64_Max32_u32"},
+    {UINT64_Max64, 1, 1, TIFF_LONG8, FIELD_CUSTOM, 0, 0, "UINT64_Max64"},
+    {C0_UINT64_Max32, 4, 4, TIFF_LONG8, FIELD_CUSTOM, 0, 0, "C0_UINT64_Max32"},
+    {C0_UINT64_Max64, 4, 4, TIFF_LONG8, FIELD_CUSTOM, 0, 0, "C0_UINT64_Max64"},
+    {C16_UINT64_Max32, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_LONG8, FIELD_CUSTOM,
+     0, 1, "C16_UINT64_Max32"},
+    {C16_UINT64_Max64, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_LONG8, FIELD_CUSTOM,
+     0, 1, "C16_UINT64_Max64"},
+    {C32_UINT64_Max32, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_LONG8, FIELD_CUSTOM,
+     0, 1, "C32_UINT64_Max32"},
+    {C32_UINT64_Max64, TIFF_VARIABLE2, TIFF_VARIABLE2, TIFF_LONG8, FIELD_CUSTOM,
+     0, 1, "C32_UINT64_Max64"},
+};
+constexpr uint32_t kNSignedFieldInfo =
+    sizeof(kSignedFieldInfo) / sizeof(kSignedFieldInfo[0]);
+
+/* The field array the extender merges; tests point it at a modified heap
+ * copy to prove that libtiff copies the entries rather than keeping the
+ * caller's pointer. */
+const TIFFFieldInfo *g_signedFields = kSignedFieldInfo;
+uint32_t g_nSignedFields = kNSignedFieldInfo;
+TIFFExtendProc g_signedParent = nullptr;
+
+void signedTagsExtender(TIFF *tif)
+{
+    TIFFMergeFieldInfo(tif, g_signedFields, static_cast<int>(g_nSignedFields));
+    if (g_signedParent)
+    {
+        (*g_signedParent)(tif);
+    }
+}
+
+/*-- Test arrays for writing and reading of IFD8 and LONG8 arrays. --*/
+constexpr uint64_t kU64MaxIfdTest = UINT64_MAX - 2;
+const int8_t kS8[] = {-8, -9, -10, -11, INT8_MAX, INT8_MIN};
+const int16_t kS16[] = {-16, -17, -18, -19, INT16_MAX, INT16_MIN};
+const int32_t kS32[] = {-32, -33, -34, -35, INT32_MAX, INT32_MIN};
+const int64_t kS64[] = {-64, -65, -66, -67, INT64_MAX, INT64_MIN};
+const uint64_t kU64_32[] = {0, 34, INT32_MAX, UINT32_MAX};
+const uint64_t kU64[] = {0, 64, INT64_MAX, kU64MaxIfdTest};
+
+template <typename T, size_t N> constexpr uint32_t countOf(const T (&)[N])
+{
+    return static_cast<uint32_t>(N);
+}
+
+class SignedTags : public ::testing::Test
+{
+  protected:
+    /*
+     * The exact write sequence of writeTestTiff(): every signed tag,
+     * the IFD8 and LONG8 singles and arrays, then a 1x1 dummy image.
+     * Values above UINT32_MAX must be rejected by ClassicTIFF and
+     * accepted by BigTIFF.
+     */
+    void writeTestTiff(bool isBigTiff)
+    {
+        TiffPtr tif = adopt(mem_.open(isBigTiff ? "w8" : "w", cap_.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+
+        /* Signed data types. */
+        ASSERT_EQ(TIFFSetField(t, SINT8, kS8[0]), 1);
+        ASSERT_EQ(TIFFSetField(t, SINT16, kS16[0]), 1);
+        ASSERT_EQ(TIFFSetField(t, SINT32, kS32[0]), 1);
+
+        TIFFSetField(t, C0_SINT8, &kS8);
+        TIFFSetField(t, C0_SINT16, &kS16);
+        TIFFSetField(t, C0_SINT32, &kS32);
+
+        TIFFSetField(t, C16_SINT8, 6, &kS8);
+        TIFFSetField(t, C16_SINT16, 6, &kS16);
+        TIFFSetField(t, C16_SINT32, 6, &kS32);
+
+        TIFFSetField(t, C16_SINT8, 6, &kS8);
+        TIFFSetField(t, C16_SINT16, 6, &kS16);
+        TIFFSetField(t, C16_SINT32, 6, &kS32);
+
+        TIFFSetField(t, C32_SINT8, 6, &kS8);
+        TIFFSetField(t, C32_SINT16, 6, &kS16);
+        TIFFSetField(t, C32_SINT32, 6, &kS32);
+
+        if (isBigTiff)
+        {
+            ASSERT_EQ(TIFFSetField(t, SINT64, kS64[0]), 1);
+            ASSERT_EQ(TIFFSetField(t, C0_SINT64, &kS64), 1);
+            ASSERT_EQ(TIFFSetField(t, C16_SINT64, countOf(kS64), &kS64), 1);
+            ASSERT_EQ(TIFFSetField(t, C32_SINT64, countOf(kS64), &kS64), 1);
+            ASSERT_EQ(TIFFSetField(t, C32_SINT64NULL, countOf(kS64), &kS64), 1);
+        }
+
+        /* TIFF_IFD8: values that fit in 32 bits are written everywhere;
+         * values above UINT32_MAX only to BigTIFF.  (Casts to uint64_t for
+         * x32 va_arg integer promotion, as in the original.) */
+        EXPECT_EQ(TIFFSetField(t, IFD8_Max32, (uint64_t)UINT32_MAX), 1);
+        EXPECT_EQ(TIFFSetField(t, IFD8_Max32_u32, (uint64_t)UINT32_MAX), 1);
+        EXPECT_EQ(TIFFSetField(t, IFD8_Max64, kU64MaxIfdTest),
+                  isBigTiff ? 1 : 0)
+            << "IFD8 value above UINT32_MAX and ClassicTIFF";
+        EXPECT_EQ(TIFFSetField(t, C0_IFD8_Max32, &kU64_32), 1);
+        EXPECT_EQ(TIFFSetField(t, C0_IFD8_Max64, &kU64), isBigTiff ? 1 : 0);
+        EXPECT_EQ(TIFFSetField(t, C16_IFD8_Max32, countOf(kU64_32), &kU64_32),
+                  1);
+        EXPECT_EQ(TIFFSetField(t, C16_IFD8_Max64, countOf(kU64), &kU64),
+                  isBigTiff ? 1 : 0);
+        EXPECT_EQ(TIFFSetField(t, C32_IFD8_Max32, countOf(kU64_32), &kU64_32),
+                  1);
+        EXPECT_EQ(TIFFSetField(t, C32_IFD8_Max64, countOf(kU64), &kU64),
+                  isBigTiff ? 1 : 0);
+
+        /* TIFF_LONG8, under the same rule. */
+        EXPECT_EQ(TIFFSetField(t, UINT64_Max32, (uint64_t)UINT32_MAX), 1);
+        EXPECT_EQ(TIFFSetField(t, UINT64_Max32_u32, (uint64_t)UINT32_MAX), 1);
+        EXPECT_EQ(TIFFSetField(t, UINT64_Max64, kU64MaxIfdTest),
+                  isBigTiff ? 1 : 0)
+            << "LONG8 value above UINT32_MAX and ClassicTIFF";
+        EXPECT_EQ(TIFFSetField(t, C0_UINT64_Max32, &kU64_32), 1);
+        EXPECT_EQ(TIFFSetField(t, C0_UINT64_Max64, &kU64), isBigTiff ? 1 : 0);
+        EXPECT_EQ(TIFFSetField(t, C16_UINT64_Max32, countOf(kU64_32), &kU64_32),
+                  1);
+        EXPECT_EQ(TIFFSetField(t, C16_UINT64_Max64, countOf(kU64), &kU64),
+                  isBigTiff ? 1 : 0);
+        EXPECT_EQ(TIFFSetField(t, C32_UINT64_Max32, countOf(kU64_32), &kU64_32),
+                  1);
+        EXPECT_EQ(TIFFSetField(t, C32_UINT64_Max64, countOf(kU64), &kU64),
+                  isBigTiff ? 1 : 0);
+
+        /* Dummy image data. */
+        TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 1);
+        TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1);
+        TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8);
+        TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+        TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+        TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, (void *)"\0", 1), 1);
+    }
+
+    /* READ_CHECK_SINGLE_VALUE: a big value must not be readable from a
+     * ClassicTIFF; everything else must read back equal. */
+    void readCheckSingleU64(TIFF *tif, uint32_t tag, const char *name,
+                            uint64_t expected, bool valueIsBig, bool isBigTiff)
+    {
+        SCOPED_TRACE(name);
+        uint64_t v = 0;
+        const int ret = TIFFGetField(tif, tag, &v);
+        if (valueIsBig && !isBigTiff)
+        {
+            EXPECT_EQ(ret, 0)
+                << "a >32-bit value was read back from a ClassicTIFF";
+            return;
+        }
+        ASSERT_EQ(ret, 1);
+        EXPECT_EQ(v, expected);
+    }
+
+    /* READ_CHECK_C0_ARRAY / READ_CHECK_Cxx_ARRAY for uint64_t arrays. */
+    enum class Count
+    {
+        Fixed, /* C0: no count argument */
+        U16,   /* C16: uint16_t count */
+        U32    /* C32: uint32_t count */
+    };
+
+    void readCheckU64Array(TIFF *tif, uint32_t tag, const char *name,
+                           Count countKind, const uint64_t *expected,
+                           uint32_t expectedCount, bool valueIsBig,
+                           bool isBigTiff)
+    {
+        SCOPED_TRACE(name);
+        const uint64_t *p = nullptr;
+        uint16_t c16 = 0;
+        uint32_t c32 = 0;
+        int ret;
+        uint32_t count = expectedCount;
+        switch (countKind)
+        {
+            case Count::Fixed:
+                ret = TIFFGetField(tif, tag, &p);
+                break;
+            case Count::U16:
+                ret = TIFFGetField(tif, tag, &c16, &p);
+                count = c16;
+                break;
+            case Count::U32:
+                ret = TIFFGetField(tif, tag, &c32, &p);
+                count = c32;
+                break;
+        }
+        if (valueIsBig && !isBigTiff)
+        {
+            EXPECT_TRUE(ret != 1 || p == nullptr)
+                << "a >32-bit array was read back from a ClassicTIFF";
+            return;
+        }
+        ASSERT_EQ(ret, 1);
+        ASSERT_NE(p, nullptr);
+        ASSERT_EQ(count, expectedCount);
+        for (uint32_t k = 0; k < count; k++)
+        {
+            EXPECT_EQ(p[k], expected[k]) << "index " << k;
+        }
+    }
+
+    /* The exact read sequence of readTestTiff().  With exchange set, the
+     * extender merges a heap copy whose IFD8 and LONG8 field_types are
+     * exchanged, and the copy is freed right after TIFFOpen() to prove
+     * that libtiff copied it. */
+    void readTestTiff(bool isBigTiff, bool exchange)
+    {
+        std::vector<TIFFFieldInfo> copy;
+        if (exchange)
+        {
+            copy.assign(kSignedFieldInfo, kSignedFieldInfo + kNSignedFieldInfo);
+            for (int i = 17; i < 17 + 9; i++)
+            {
+                copy[i].field_type = TIFF_LONG8;
+                copy[i + 9].field_type = TIFF_IFD8;
+            }
+            g_signedFields = copy.data();
+        }
+
+        TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+        if (exchange)
+        {
+            /* The copy must not be needed anymore, as long as the still
+             * active extender is not called again. */
+            copy.clear();
+            copy.shrink_to_fit();
+            g_signedFields = kSignedFieldInfo;
+        }
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+
+        int8_t s8l = 0;
+        int16_t s16l = 0;
+        int32_t s32l = 0;
+        int64_t s64l = 0;
+        uint16_t count = 0;
+        uint32_t count32 = 0;
+
+        ASSERT_EQ(TIFFGetField(t, SINT8, &s8l), 1);
+        EXPECT_EQ(s8l, kS8[0]);
+        ASSERT_EQ(TIFFGetField(t, SINT16, &s16l), 1);
+        EXPECT_EQ(s16l, kS16[0]);
+        ASSERT_EQ(TIFFGetField(t, SINT32, &s32l), 1);
+        EXPECT_EQ(s32l, kS32[0]);
+
+        const int8_t *s8p = nullptr;
+        ASSERT_EQ(TIFFGetField(t, C0_SINT8, &s8p), 1);
+        for (uint32_t i = 0; i < countOf(kS8); i++)
+        {
+            EXPECT_EQ(s8p[i], kS8[i]) << "C0_SINT8 index " << i;
+        }
+
+        const int16_t *s16p = nullptr;
+        ASSERT_EQ(TIFFGetField(t, C0_SINT16, &s16p), 1);
+        for (uint32_t i = 0; i < countOf(kS16); i++)
+        {
+            EXPECT_EQ(s16p[i], kS16[i]) << "C0_SINT16 index " << i;
+        }
+
+        const int32_t *s32p = nullptr;
+        ASSERT_EQ(TIFFGetField(t, C0_SINT32, &s32p), 1);
+        for (uint32_t i = 0; i < countOf(kS32); i++)
+        {
+            EXPECT_EQ(s32p[i], kS32[i]) << "C0_SINT32 index " << i;
+        }
+
+        s8p = nullptr;
+        ASSERT_EQ(TIFFGetField(t, C16_SINT8, &count, &s8p), 1);
+        ASSERT_NE(s8p, nullptr);
+        for (uint16_t i = 0; i < count; i++)
+        {
+            EXPECT_EQ(s8p[i], kS8[i]) << "C16_SINT8 index " << i;
+        }
+
+        s16p = nullptr;
+        ASSERT_EQ(TIFFGetField(t, C16_SINT16, &count, &s16p), 1);
+        ASSERT_NE(s16p, nullptr);
+        for (uint16_t i = 0; i < count; i++)
+        {
+            EXPECT_EQ(s16p[i], kS16[i]) << "C16_SINT16 index " << i;
+        }
+
+        s32p = nullptr;
+        ASSERT_EQ(TIFFGetField(t, C16_SINT32, &count, &s32p), 1);
+        ASSERT_NE(s32p, nullptr);
+        for (uint16_t i = 0; i < count; i++)
+        {
+            EXPECT_EQ(s32p[i], kS32[i]) << "C16_SINT32 index " << i;
+        }
+
+        if (isBigTiff)
+        {
+            ASSERT_EQ(TIFFGetField(t, SINT64, &s64l), 1);
+            EXPECT_EQ(s64l, kS64[0]);
+
+            const int64_t *s64p = nullptr;
+            ASSERT_EQ(TIFFGetField(t, C0_SINT64, &s64p), 1);
+            for (uint32_t i = 0; i < countOf(kS64); i++)
+            {
+                EXPECT_EQ(s64p[i], kS64[i]) << "C0_SINT64 index " << i;
+            }
+
+            s64p = nullptr;
+            ASSERT_EQ(TIFFGetField(t, C16_SINT64, &count, &s64p), 1);
+            ASSERT_NE(s64p, nullptr);
+            for (uint16_t i = 0; i < count; i++)
+            {
+                EXPECT_EQ(s64p[i], kS64[i]) << "C16_SINT64 index " << i;
+            }
+
+            s64p = nullptr;
+            ASSERT_EQ(TIFFGetField(t, C32_SINT64, &count32, &s64p), 1);
+            ASSERT_NE(s64p, nullptr);
+            for (uint32_t i = 0; i < count32; i++)
+            {
+                EXPECT_EQ(s64p[i], kS64[i]) << "C32_SINT64 index " << i;
+            }
+        }
+
+        /* IFD8 and LONG8 values. */
+        readCheckSingleU64(t, IFD8_Max32, "IFD8_Max32", UINT32_MAX, false,
+                           isBigTiff);
+        readCheckSingleU64(t, IFD8_Max32_u32, "IFD8_Max32_u32", UINT32_MAX,
+                           false, isBigTiff);
+        readCheckSingleU64(t, IFD8_Max64, "IFD8_Max64", kU64MaxIfdTest, true,
+                           isBigTiff);
+        readCheckSingleU64(t, UINT64_Max32, "UINT64_Max32", UINT32_MAX, false,
+                           isBigTiff);
+        readCheckSingleU64(t, UINT64_Max32_u32, "UINT64_Max32_u32", UINT32_MAX,
+                           false, isBigTiff);
+        readCheckSingleU64(t, UINT64_Max64, "UINT64_Max64", kU64MaxIfdTest,
+                           true, isBigTiff);
+
+        readCheckU64Array(t, C0_IFD8_Max32, "C0_IFD8_Max32", Count::Fixed,
+                          kU64_32, countOf(kU64_32), false, isBigTiff);
+        readCheckU64Array(t, C0_IFD8_Max64, "C0_IFD8_Max64", Count::Fixed, kU64,
+                          countOf(kU64), true, isBigTiff);
+        readCheckU64Array(t, C16_IFD8_Max32, "C16_IFD8_Max32", Count::U16,
+                          kU64_32, countOf(kU64_32), false, isBigTiff);
+        readCheckU64Array(t, C16_IFD8_Max64, "C16_IFD8_Max64", Count::U16, kU64,
+                          countOf(kU64), true, isBigTiff);
+        readCheckU64Array(t, C32_IFD8_Max32, "C32_IFD8_Max32", Count::U32,
+                          kU64_32, countOf(kU64_32), false, isBigTiff);
+        readCheckU64Array(t, C32_IFD8_Max64, "C32_IFD8_Max64", Count::U32, kU64,
+                          countOf(kU64), true, isBigTiff);
+
+        readCheckU64Array(t, C0_UINT64_Max32, "C0_UINT64_Max32", Count::Fixed,
+                          kU64_32, countOf(kU64_32), false, isBigTiff);
+        readCheckU64Array(t, C0_UINT64_Max64, "C0_UINT64_Max64", Count::Fixed,
+                          kU64, countOf(kU64), true, isBigTiff);
+        readCheckU64Array(t, C16_UINT64_Max32, "C16_UINT64_Max32", Count::U16,
+                          kU64_32, countOf(kU64_32), false, isBigTiff);
+        readCheckU64Array(t, C16_UINT64_Max64, "C16_UINT64_Max64", Count::U16,
+                          kU64, countOf(kU64), true, isBigTiff);
+        readCheckU64Array(t, C32_UINT64_Max32, "C32_UINT64_Max32", Count::U32,
+                          kU64_32, countOf(kU64_32), false, isBigTiff);
+        readCheckU64Array(t, C32_UINT64_Max64, "C32_UINT64_Max64", Count::U32,
+                          kU64, countOf(kU64), true, isBigTiff);
+    }
+
+    MemoryTiff mem_;
+    ErrorCapture cap_;
+};
+
+TEST_F(SignedTags, ClassicRoundTrip)
+{
+    ExtenderGuard guard(signedTagsExtender, &g_signedParent);
+    ASSERT_NO_FATAL_FAILURE(writeTestTiff(false));
+    ASSERT_NO_FATAL_FAILURE(readTestTiff(false, false));
+    ASSERT_NO_FATAL_FAILURE(readTestTiff(false, true));
+}
+
+TEST_F(SignedTags, BigTiffRoundTrip)
+{
+    ExtenderGuard guard(signedTagsExtender, &g_signedParent);
+    ASSERT_NO_FATAL_FAILURE(writeTestTiff(true));
+    ASSERT_NO_FATAL_FAILURE(readTestTiff(true, false));
+    ASSERT_NO_FATAL_FAILURE(readTestTiff(true, true));
+    EXPECT_TRUE(cap_.errors().empty());
+    EXPECT_TRUE(cap_.warnings().empty());
+}
+
+TEST_F(SignedTags, IgnoredTagsAreNotRead)
+{
+    /* LibTIFF can be prevented from reading unknown tags present in the
+     * file as anonymous tags by defining them with field_bit =
+     * FIELD_IGNORE (issue #532). */
+    ExtenderGuard guard(signedTagsExtender, &g_signedParent);
+    ASSERT_NO_FATAL_FAILURE(writeTestTiff(false));
+
+    std::vector<TIFFFieldInfo> copy(kSignedFieldInfo,
+                                    kSignedFieldInfo + kNSignedFieldInfo);
+    /* a.) Just set field_bit to FIELD_IGNORE. */
+    copy[2].field_bit = SIGNED_FIELD_IGNORE;
+    /* b.) Usecase with all field array infos zero but the tag value. */
+    const ttag_t tag = copy[4].field_tag;
+    std::memset(&copy[4], 0, sizeof(copy[4]));
+    copy[4].field_tag = tag;
+    g_signedFields = copy.data();
+
+    TiffPtr tif = adopt(mem_.open("r", cap_.options()));
+    /* The copy must not be needed once the file is open. */
+    copy.clear();
+    copy.shrink_to_fit();
+    g_signedFields = kSignedFieldInfo;
+    ASSERT_NE(tif, nullptr);
+
+    int8_t s8l = 0;
+    int16_t s16l = 0;
+    int32_t s32l = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), SINT8, &s8l), 1);
+    EXPECT_EQ(s8l, kS8[0]);
+    ASSERT_EQ(TIFFGetField(tif.get(), SINT16, &s16l), 1);
+    EXPECT_EQ(s16l, kS16[0]);
+
+    /* The two ignored tags must not be present. */
+    EXPECT_EQ(TIFFGetField(tif.get(), kSignedFieldInfo[2].field_tag, &s32l), 0)
+        << "tag set to be ignored was read from the file";
+    EXPECT_EQ(TIFFGetField(tif.get(), kSignedFieldInfo[4].field_tag, &s32l), 0)
+        << "tag set to be ignored was read from the file";
 }
 
 } // namespace
