@@ -230,7 +230,7 @@ input, narrows supported integer/IFD widths with range checks, swaps the copy,
 and overwrites a compatible payload or appends/replaces it and patches the
 entry. The original input stays unchanged. It can update deferred type/count
 bookkeeping before write success and does not reconcile arbitrary in-memory
-tag values. Some seeks are unchecked; the unsupported-conversion error path
+tag values. An absent tag is diagnosed without writing. Some seeks are unchecked; the unsupported-conversion error path
 leaks its temporary buffer. It is not a general rational/float conversion API
 merely because it can copy/swap equal-width bytes. File/cache effects have no
 rollback and no ownership is returned.
