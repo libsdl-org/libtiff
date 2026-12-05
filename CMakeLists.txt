@@ -38,7 +38,13 @@ message(STATUS "Building tiff version ${LIBTIFF_VERSION_FULL}")
 set(CMAKE_C_STANDARD 99)
 project(tiff
         VERSION "${LIBTIFF_VERSION}"
-        LANGUAGES C CXX)
+        LANGUAGES C)
+
+# C++ is optional: it is enabled below only for the libtiffxx stream API,
+# the Google Test unit tests, cxx-compat-mode, or a static C++ dependency
+# (LERC).  Detect whether a usable C++ compiler exists without requiring one.
+include(CheckLanguage)
+check_language(CXX)
 
 if(NOT CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
   # libtiff is being included as a subproject of some other project.
@@ -151,13 +157,25 @@ if(unit-tests STREQUAL "ON" AND NOT tiff-tests)
   message(FATAL_ERROR "unit-tests=ON requires tiff-tests=ON")
 endif()
 if(tiff-tests AND NOT unit-tests STREQUAL "OFF")
+  # The unit tests are C++.  Finding Google Test does not need C++ enabled,
+  # so look for it first, and enable C++ only when the tests will be built:
+  # a build without Google Test (or with unit-tests=OFF) then needs no C++
+  # compiler.  unit-tests=ON makes both mandatory.
   find_package(GTest)
-  if(GTest_FOUND)
-    set(TIFF_BUILD_UNITTESTS TRUE)
-  elseif(unit-tests STREQUAL "ON")
-    message(FATAL_ERROR "unit-tests=ON but Google Test was not found")
-  else()
+  if(NOT GTest_FOUND)
+    if(unit-tests STREQUAL "ON")
+      message(FATAL_ERROR "unit-tests=ON but Google Test was not found")
+    endif()
     message(STATUS "Google Test not found; unit tests disabled")
+  elseif(NOT CMAKE_CXX_COMPILER)
+    if(unit-tests STREQUAL "ON")
+      message(FATAL_ERROR "unit-tests=ON but no C++ compiler was found; "
+          "the unit tests are C++")
+    endif()
+    message(STATUS "No C++ compiler found; unit tests disabled")
+  else()
+    enable_language(CXX)
+    set(TIFF_BUILD_UNITTESTS TRUE)
   endif()
 endif()
 
@@ -251,7 +269,11 @@ message(STATUS "")
 message(STATUS "  Installation directory:             ${prefix}")
 message(STATUS "  Documentation directory:            ${LIBTIFF_DOCDIR}")
 message(STATUS "  C compiler:                         ${CMAKE_C_COMPILER}")
-message(STATUS "  C++ compiler:                       ${CMAKE_CXX_COMPILER}")
+if(CMAKE_CXX_COMPILER_LOADED)
+  message(STATUS "  C++ compiler:                       ${CMAKE_CXX_COMPILER}")
+else()
+  message(STATUS "  C++ compiler:                       (not used)")
+endif()
 message(STATUS "  Build shared libraries:             ${BUILD_SHARED_LIBS}")
 if(APPLE)
   message(STATUS "  Build MacOS framework:              ${tiff-framework}")

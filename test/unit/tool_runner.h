@@ -73,6 +73,24 @@ inline std::string slurpAndRemove(const std::string &path)
     return text.str();
 }
 
+/* The tools write standard output and standard error in text mode, which
+ * on Windows turns each "\n" into "\r\n".  Undo that, so that tests can
+ * compare captured text with the same expectations on every platform. */
+inline std::string normalizeNewlines(std::string text)
+{
+    std::string::size_type out = 0;
+    for (std::string::size_type in = 0; in < text.size(); in++)
+    {
+        if (text[in] == '\r' && in + 1 < text.size() && text[in + 1] == '\n')
+        {
+            continue;
+        }
+        text[out++] = text[in];
+    }
+    text.resize(out);
+    return text;
+}
+
 /* A fresh name for a capture file in the current working directory. */
 inline std::string captureName(const char *channel)
 {
@@ -184,8 +202,10 @@ inline ToolResult runTool(const std::string &exe,
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }
-    result.output = internal::slurpAndRemove(outPath);
-    result.errors = internal::slurpAndRemove(errPath);
+    result.output =
+        internal::normalizeNewlines(internal::slurpAndRemove(outPath));
+    result.errors =
+        internal::normalizeNewlines(internal::slurpAndRemove(errPath));
     return result;
 }
 

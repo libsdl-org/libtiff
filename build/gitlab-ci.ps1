@@ -27,9 +27,12 @@ $BuildDir = Join-Path $SourceDir "cmake-build"
 $InstallDir = Join-Path $SourceDir "cmake-install"
 $TestBuildDir = Join-Path $SourceDir "cmake-test-build"
 $TestNoTargetBuildDir = Join-Path $SourceDir "cmake-test-no-target-build"
+$TestCodecsBuildDir = Join-Path $SourceDir "cmake-test-codecs-build"
 
 # vcpkg integration (if available)
-$VcpkgRoot = "C:\vcpkg"
+# Honour VCPKG_ROOT, as vcpkg itself does, so that a local vcpkg tree can be
+# used when running this script by hand.
+$VcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { "C:\vcpkg" }
 $VcpkgToolchain = Join-Path $VcpkgRoot "scripts\buildsystems\vcpkg.cmake"
 
 function Write-Header {
@@ -90,9 +93,13 @@ function Initialize-Vcpkg {
             "lerc"            # LERC codec
         )
 
-        # Determine triplet based on LinkType
+        # Determine triplet based on LinkType.  Static libraries use
+        # x64-windows-static-md (static libraries, dynamic CRT): libtiff is
+        # built with the default dynamic CRT (/MD), and x64-windows-static
+        # (/MT) would mix the two CRTs, which fails to link with the C++
+        # libLerc.
         if ($LinkType.ToLower() -eq "static") {
-            $triplet = "x64-windows-static"
+            $triplet = "x64-windows-static-md"
         } else {
             $triplet = "x64-windows"
         }
@@ -152,7 +159,7 @@ function Invoke-CMakeConfigure {
         if (Test-Path $VcpkgToolchain) {
             # Determine triplet based on LinkType
             if ($LinkType.ToLower() -eq "static") {
-                $vcpkgTriplet = "x64-windows-static"
+                $vcpkgTriplet = "x64-windows-static-md"
             } else {
                 $vcpkgTriplet = "x64-windows"
             }
@@ -255,12 +262,34 @@ function Invoke-CTest {
 function Invoke-TestProjectBuild {
     Write-Header "Building Test Project (find_package CONFIG)"
 
-    if ($LinkType.ToLower() -eq "static") {
-        Write-Host "Skipping test project build for STATIC CI/CD build"
-        return
-    }
-
     $TiffDir = Join-Path $InstallDir "lib\cmake\tiff"
+
+    # How the test projects find the dependencies from vcpkg:
+    # - static: a static libtiff's package config finds each dependency
+    #   package again, so use the vcpkg toolchain, as a vcpkg user would
+    #   (vcpkg's static zlib, for example, is libzs.lib, which only vcpkg's
+    #   own FindZLIB wrapper knows about).
+    # - shared: only the codec test's program needs the dependency DLLs, at
+    #   run time.  Use the vcpkg prefix (and PATH, below) rather than the
+    #   toolchain: the toolchain's app-local deployment would copy vcpkg's
+    #   own tiff.dll (if its tiff port is installed) next to the test
+    #   program, in place of the libtiff under test.  The codec test itself
+    #   puts the libtiff under test first on PATH.
+    if ($LinkType.ToLower() -eq "static") {
+        $vcpkgTriplet = "x64-windows-static-md"
+    } else {
+        $vcpkgTriplet = "x64-windows"
+    }
+    $VcpkgPrefix = Join-Path $VcpkgRoot "installed\$vcpkgTriplet"
+    $prefixArgs = @()
+    if (Test-Path $VcpkgPrefix) {
+        if ($LinkType.ToLower() -eq "static" -and (Test-Path $VcpkgToolchain)) {
+            $prefixArgs += "-DCMAKE_TOOLCHAIN_FILE=$VcpkgToolchain"
+            $prefixArgs += "-DVCPKG_TARGET_TRIPLET=$vcpkgTriplet"
+        } else {
+            $prefixArgs += "-DCMAKE_PREFIX_PATH=$VcpkgPrefix"
+        }
+    }
 
     # Test with target
     if (Test-Path $TestBuildDir) {
@@ -276,7 +305,7 @@ function Invoke-TestProjectBuild {
             "-DTiff_DIR=$TiffDir",
             "-S", (Join-Path $SourceDir "build\test_cmake"),
             "-B", "."
-        )
+        ) + $prefixArgs
 
         Write-Host "Running: cmake $($testCmakeArgs -join ' ')"
         & cmake @testCmakeArgs
@@ -309,7 +338,7 @@ function Invoke-TestProjectBuild {
             "-DTiff_DIR=$TiffDir",
             "-S", (Join-Path $SourceDir "build\test_cmake_no_target"),
             "-B", "."
-        )
+        ) + $prefixArgs
 
         Write-Host "Running: cmake $($testNoTargetArgs -join ' ')"
         & cmake @testNoTargetArgs
@@ -323,6 +352,51 @@ function Invoke-TestProjectBuild {
         }
     }
     finally {
+        Pop-Location
+    }
+
+    # Round-trip every configured codec through the installed library
+    Write-Header "Building and Running Test Project (codec round trips)"
+
+    if (Test-Path $TestCodecsBuildDir) {
+        Remove-Item -Recurse -Force $TestCodecsBuildDir
+    }
+    New-Item -ItemType Directory -Path $TestCodecsBuildDir -Force | Out-Null
+
+    $SavedPath = $env:PATH
+
+    Push-Location $TestCodecsBuildDir
+    try {
+        $testCodecsArgs = @(
+            "-G", $Generator,
+            "-DCMAKE_BUILD_TYPE=$BuildType",
+            "-DTiff_DIR=$TiffDir",
+            "-S", (Join-Path $SourceDir "build\test_cmake_codecs"),
+            "-B", "."
+        )
+        $testCodecsArgs += $prefixArgs
+        if (Test-Path (Join-Path $VcpkgPrefix "bin")) {
+            $env:PATH = (Join-Path $VcpkgPrefix "bin") + ";" + $env:PATH
+        }
+
+        Write-Host "Running: cmake $($testCodecsArgs -join ' ')"
+        & cmake @testCodecsArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "Test codecs project configure failed with exit code $LASTEXITCODE"
+        }
+
+        & cmake --build . --config $BuildType
+        if ($LASTEXITCODE -ne 0) {
+            throw "Test codecs project build failed with exit code $LASTEXITCODE"
+        }
+
+        & ctest --output-on-failure -C $BuildType
+        if ($LASTEXITCODE -ne 0) {
+            throw "Test codecs project tests failed with exit code $LASTEXITCODE"
+        }
+    }
+    finally {
+        $env:PATH = $SavedPath
         Pop-Location
     }
 }

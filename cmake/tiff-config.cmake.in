@@ -1,6 +1,71 @@
-if(NOT "@BUILD_SHARED_LIBS@")
-    # TODO: import dependencies
+# A static TIFF::tiff refers to its dependencies' imported targets (for
+# example ZLIB::ZLIB or Deflate::Deflate) in its link interface; recreate
+# them before loading tiff-targets.cmake.  The list is empty for a shared
+# libtiff, whose dependencies are private to the shared library.
+set(_tiff_dependencies "@TIFF_CONFIG_DEPENDENCIES@")
+# The result variables are named after the package as the consumer spelled
+# it: find_package(Tiff) and find_package(TIFF CONFIG) both load this file.
+set(_tiff_package "${CMAKE_FIND_PACKAGE_NAME}")
+if(_tiff_dependencies)
+    set(_tiff_saved_module_path "${CMAKE_MODULE_PATH}")
+    list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/modules")
+    # Forward QUIET and REQUIRED as find_dependency() would.  That macro is
+    # not used because, on failure, it returns from this file at once, which
+    # would leave the module path above in place for the consumer.
+    set(_tiff_dep_options "")
+    if(${_tiff_package}_FIND_QUIETLY)
+        list(APPEND _tiff_dep_options QUIET)
+    endif()
+    if(${_tiff_package}_FIND_REQUIRED)
+        list(APPEND _tiff_dep_options REQUIRED)
+    endif()
+    set(_tiff_dep_missing "")
+    foreach(_tiff_dep IN LISTS _tiff_dependencies)
+        # Entries are "Package" or "Package|EXTRA|ARGS".
+        string(REPLACE "|" ";" _tiff_dep "${_tiff_dep}")
+        find_package(${_tiff_dep} ${_tiff_dep_options})
+        list(GET _tiff_dep 0 _tiff_dep)
+        if(NOT ${_tiff_dep}_FOUND)
+            set(_tiff_dep_missing "${_tiff_dep}")
+            break()
+        endif()
+    endforeach()
+    set(CMAKE_MODULE_PATH "${_tiff_saved_module_path}")
+    unset(_tiff_saved_module_path)
+    unset(_tiff_dep_options)
+    unset(_tiff_dep)
+    if(_tiff_dep_missing)
+        set(${_tiff_package}_FOUND FALSE)
+        set(${_tiff_package}_NOT_FOUND_MESSAGE
+            "static libtiff dependency ${_tiff_dep_missing} was not found")
+        unset(_tiff_dep_missing)
+        unset(_tiff_dependencies)
+        unset(_tiff_package)
+        return()
+    endif()
+    unset(_tiff_dep_missing)
+    # A static libLerc is C++, so linking it needs the C++ compiler driver.
+    # Without CXX enabled CMake falls back to the C linker and the link
+    # fails on missing C++ runtime symbols; say so here instead.
+    if(LERC_IS_STATIC_ARCHIVE)
+        get_property(_tiff_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+        if(NOT "CXX" IN_LIST _tiff_languages)
+            set(${_tiff_package}_FOUND FALSE)
+            string(CONCAT ${_tiff_package}_NOT_FOUND_MESSAGE
+                "this static libtiff uses the static C++ library libLerc "
+                "(${LERC_LIBRARY}), so linking it needs the C++ linker: "
+                "enable CXX in project() or with enable_language(CXX) before "
+                "find_package(${_tiff_package})")
+            unset(_tiff_languages)
+            unset(_tiff_dependencies)
+            unset(_tiff_package)
+            return()
+        endif()
+        unset(_tiff_languages)
+    endif()
 endif()
+unset(_tiff_package)
+unset(_tiff_dependencies)
 
 function(set_variable_from_rel_or_absolute_path var root rel_or_abs_path)
     if(IS_ABSOLUTE "${rel_or_abs_path}")

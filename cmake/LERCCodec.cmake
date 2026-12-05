@@ -45,6 +45,15 @@ if(lerc AND NOT ZIP_SUPPORT)
 endif()
 if (lerc AND LERC_FOUND AND ZIP_SUPPORT)
     set(LERC_SUPPORT TRUE)
+    # A static libLerc needs the C++ linker (see FindLERC.cmake).
+    if(LERC_IS_STATIC_ARCHIVE)
+        if(NOT CMAKE_CXX_COMPILER)
+            message(FATAL_ERROR "libLerc (${LERC_LIBRARY}) is a static C++ "
+                "library and needs a C++ compiler to link; set "
+                "CMAKE_CXX_COMPILER, or configure with -Dlerc=OFF")
+        endif()
+        enable_language(CXX)
+    endif()
     if(NOT BUILD_SHARED_LIBS)
         set(LERC_STATIC TRUE)
     endif()

@@ -5,6 +5,20 @@
 set -e
 set -x
 
+# Build and run a program against an installed libtiff using only its
+# pkg-config file.  $1: install prefix; $2: shared or static; $3: build
+# directory.  A static test links fully statically (-static) on Linux,
+# where the CI images provide static archives of every dependency, so
+# that the test fails if libtiff-4.pc leaves out any dependency.
+pkgconfig_test()
+{
+    pc_mode=$2
+    if [ "$pc_mode" = "static" ] && [ "$(uname -s)" = "Linux" ]; then
+        pc_mode=full-static
+    fi
+    sh "$top_srcdir/build/test_pkgconfig/run.sh" "$1" "$pc_mode" "$3"
+}
+
 # Test autoconf build
 autoconf_build()
 {
@@ -16,6 +30,8 @@ autoconf_build()
     CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install ${opts}
     make
     make install
+    pkgconfig_test "$top_srcdir/autoconf-install" shared "$top_srcdir/pkgconfig-test-shared"
+    pkgconfig_test "$top_srcdir/autoconf-install" static "$top_srcdir/pkgconfig-test-static"
     make check
     make distcheck
     mkdir ../distribution
@@ -33,6 +49,8 @@ autoconf_build_minimal()
     CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install ${opts}
     make
     make install
+    pkgconfig_test "$top_srcdir/autoconf-install" shared "$top_srcdir/pkgconfig-test-shared"
+    pkgconfig_test "$top_srcdir/autoconf-install" static "$top_srcdir/pkgconfig-test-static"
     make check
 }
 
@@ -49,6 +67,11 @@ cmake_build()
     para3=`echo "$3" | tr '[:upper:]' '[:lower:]'`
     if [ "$para3" = "static" ]; then
         opts2="-DBUILD_SHARED_LIBS:BOOL=OFF"
+    elif [ "$para3" = "conly" ]; then
+        # Build with no usable C++ compiler, to check that C++ is optional.
+        opts2=""
+        CXX=false
+        export CXX
     elif [ "$para3" = "cxxcompat" ]; then
         opts2="-Dcxx-compat-mode:BOOL=ON"
     elif [ "$para3" = "doxygen" ]; then
@@ -72,9 +95,7 @@ cmake_build()
         cmake --build . --target coverage
     fi
     cd ..
-    if [ "$para3" = "static" ]; then
-        echo No test project build for STATIC CI/CD build - skipped -.
-    elif [ "$para3" = "coverage" ]; then
+    if [ "$para3" = "coverage" ]; then
         echo No test project build for COVERAGE CI/CD build - skipped -.
     else
         # Build test project using find_package(Tiff CONFIG)
@@ -87,6 +108,19 @@ cmake_build()
         cd cmake-test-no-target-build
         cmake -G "$1" -DCMAKE_BUILD_TYPE="$2" "-DTiff_DIR=$PWD/../cmake-install/lib/cmake/tiff" -S ../build/test_cmake_no_target -B .
         cmake --build .
+        cd ..
+        # Round-trip every configured codec through the installed library
+        mkdir cmake-test-codecs-build
+        cd cmake-test-codecs-build
+        cmake -G "$1" -DCMAKE_BUILD_TYPE="$2" "-DTiff_DIR=$PWD/../cmake-install/lib/cmake/tiff" -S ../build/test_cmake_codecs -B .
+        cmake --build .
+        ctest --output-on-failure
+        # The same test, built with only the installed pkg-config file
+        if [ "$para3" = "static" ]; then
+            pkgconfig_test "$top_srcdir/cmake-install" static "$top_srcdir/pkgconfig-test-build"
+        else
+            pkgconfig_test "$top_srcdir/cmake-install" shared "$top_srcdir/pkgconfig-test-build"
+        fi
         # Return to cmake-build for coverity_build()
         cd ../cmake-build
     fi
@@ -122,6 +156,9 @@ coverity_build()
 
 build=$1
 shift
+
+# The script runs from the top of the source tree.
+top_srcdir=$(pwd)
 
 # Source-level checks that apply to every build configuration.  These run
 # first so a violation is reported before anything is compiled.

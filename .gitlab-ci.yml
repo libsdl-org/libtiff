@@ -139,6 +139,13 @@ linux-cmake-make-current-static:
   script:
     - sh build/gitlab-ci cmake "Unix Makefiles" Release static
 
+linux-cmake-c-only:
+  stage: build
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  script:
+    - sh build/gitlab-ci cmake "Ninja" Debug conly
+
 linux-cmake-ninja-current:
   stage: build
   rules:
@@ -296,6 +303,15 @@ windows-vs2026-release:
   script:
     - powershell build/gitlab-ci.ps1 Ninja Release
 
+# Static libtiff, linked with the static (x64-windows-static-md) codec
+# libraries from the image; the downstream test projects then check that
+# the installed package config carries those dependencies.
+windows-vs2026-static-release:
+  extends: [.windows-vs, .windows-release-rules]
+  image: registry.gitlab.com/codelibre/containers/vs2026-libtiff:latest
+  script:
+    - powershell build/gitlab-ci.ps1 Ninja Release static
+
 windows-vs2026-debug:
   extends: [.windows-vs, .windows-debug-rules]
   image: registry.gitlab.com/codelibre/containers/vs2026-libtiff:latest
@@ -307,6 +323,15 @@ windows-vs2022-release:
   image: registry.gitlab.com/codelibre/containers/vs2022-libtiff:latest
   script:
     - powershell build/gitlab-ci.ps1 Ninja Release
+
+# Static libtiff, linked with the static (x64-windows-static-md) codec
+# libraries from the image; the downstream test projects then check that
+# the installed package config carries those dependencies.
+windows-vs2022-static-release:
+  extends: [.windows-vs, .windows-release-rules]
+  image: registry.gitlab.com/codelibre/containers/vs2022-libtiff:latest
+  script:
+    - powershell build/gitlab-ci.ps1 Ninja Release static
 
 windows-vs2022-debug:
   extends: [.windows-vs, .windows-debug-rules]

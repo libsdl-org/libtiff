@@ -40,6 +40,12 @@ target_include_directories(tiff_test_support PUBLIC
                            ${CMAKE_CURRENT_SOURCE_DIR}
                            $<TARGET_PROPERTY:tiff,INTERFACE_INCLUDE_DIRECTORIES>
                            $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
+# Also take the Google Test compile definitions: a shared Google Test (as
+# from vcpkg on Windows) defines GTEST_LINKED_AS_SHARED_LIBRARY=1, without
+# which this archive defines Google Test's inline members itself and they
+# collide with gtest_main.dll at link time (LNK2005).
+target_compile_definitions(tiff_test_support PUBLIC
+                           $<TARGET_PROPERTY:GTest::gtest,INTERFACE_COMPILE_DEFINITIONS>)
 target_compile_features(tiff_test_support PUBLIC cxx_std_20)
 target_compile_options(tiff_test_support PRIVATE ${tiff_unit_warnings})
 set_target_properties(tiff_test_support PROPERTIES
@@ -82,6 +88,14 @@ function(tiff_public_test name)
                         UNITY_BUILD OFF)
   add_test(NAME unit_${name} COMMAND unit_${name})
   set_tests_properties(unit_${name} PROPERTIES LABELS unit)
+  # A shared libtiff on Windows is a DLL that must be found on PATH.
+  # (ENVIRONMENT_MODIFICATION would avoid copying PATH at configure time,
+  # but needs CMake 3.22.)
+  if(WIN32)
+    string(REPLACE ";" "\\;" _tiff_path "$ENV{PATH}")
+    set_tests_properties(unit_${name} PROPERTIES ENVIRONMENT
+                         "PATH=$<TARGET_FILE_DIR:tiff>\\;${_tiff_path}")
+  endif()
 endfunction()
 
 tiff_unit_test(sanity)
