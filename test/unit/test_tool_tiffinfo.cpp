@@ -449,14 +449,13 @@ TEST(TiffinfoListing, RgbListingPrintsExpectedLines)
                        });
 }
 
-TEST(TiffinfoListing, SamplesPerPixelIsPrintedInHexadecimal)
+TEST(TiffinfoListing, SamplesPerPixelIsPrintedInDecimal)
 {
     /*
-     * Surprise: TIFFPrintDirectory() (libtiff/tif_print.c, the
-     * "Samples/Pixel" line) prints the samples-per-pixel count with
-     * PRIx16, so a 16-sample image is listed as "Samples/Pixel: 10"
-     * with no indication of the base.  Every other count in the listing
-     * is decimal.
+     * Regression test for #1033: TIFFPrintDirectory() printed the
+     * samples-per-pixel count with PRIx16, so a 16-sample image was listed
+     * as "Samples/Pixel: 10" with no indication of the base.  Like every
+     * other count in the listing, it is now decimal.
      */
     TempFile file("tiffinfo-spp16.tif");
     RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
@@ -478,7 +477,7 @@ TEST(TiffinfoListing, SamplesPerPixelIsPrintedInHexadecimal)
 
     const ToolResult result = runTiffinfo({file.path()});
     EXPECT_EQ(result.exitCode, 0);
-    EXPECT_TRUE(hasLine(result.output, "  Samples/Pixel: 10")) << result.output;
+    EXPECT_TRUE(hasLine(result.output, "  Samples/Pixel: 16")) << result.output;
     /* The reader warns that the extra channels have no ExtraSamples tag;
      * the warning is incidental to this test. */
 }

@@ -675,7 +675,7 @@ void TIFFPrintDirectory(TIFF *tif, FILE *fd, long flags)
     }
     if (TIFFFieldSet(tif, FIELD_SAMPLESPERPIXEL))
     {
-        fprintf(fd, "  Samples/Pixel: %" PRIx16 "\n", td->td_samplesperpixel);
+        fprintf(fd, "  Samples/Pixel: %" PRIu16 "\n", td->td_samplesperpixel);
     }
     if (TIFFFieldSet(tif, FIELD_ROWSPERSTRIP))
     {

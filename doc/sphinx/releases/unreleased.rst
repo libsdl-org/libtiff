@@ -290,6 +290,9 @@ Bug fixes:
   when the compression scheme has no encoder (an unknown or unconfigured scheme)
   instead of the input byte count with nothing stored (:issue:`974`)
 
+* TIFFPrintDirectory(): print the SamplesPerPixel count in decimal rather than
+  in hexadecimal without a base marker (:issue:`1033`)
+
 Other changes:
 
 * The memory used to track directories now counts against the per-handle memory
