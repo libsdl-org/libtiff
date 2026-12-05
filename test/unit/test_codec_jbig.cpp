@@ -128,13 +128,12 @@ TEST_F(Jbig, BilevelStripRoundTrips)
 
 struct jbg_dec_state; /* opaque here: only the symbol interposition matters */
 
-extern "C" unsigned long jbg_dec_getsize(const struct jbg_dec_state *s);
-
+/* A compiler without weak symbols (MSVC) cannot define the interposer at
+ * all: a strong definition collides with the jbig library's at link time
+ * now that the suite links the static internals archive. */
 #if defined(__GNUC__) || defined(__clang__)
-#define TIFF_TEST_WEAK __attribute__((weak))
-#else
-#define TIFF_TEST_WEAK
-#endif
+
+extern "C" unsigned long jbg_dec_getsize(const struct jbg_dec_state *s);
 
 namespace
 {
@@ -142,7 +141,7 @@ volatile int g_interposedCalls = 0;
 volatile int g_injectOversize = 0;
 } // namespace
 
-extern "C" TIFF_TEST_WEAK unsigned long
+extern "C" __attribute__((weak)) unsigned long
 jbg_dec_getsize(const struct jbg_dec_state *s)
 {
     (void)s;
@@ -152,8 +151,14 @@ jbg_dec_getsize(const struct jbg_dec_state *s)
     return kJbigDecodedSize;
 }
 
+#endif /* weak symbols */
+
 TEST_F(Jbig, OversizeDecodedSizeIsRejected)
 {
+#if !defined(__GNUC__) && !defined(__clang__)
+    GTEST_SKIP() << "no weak-symbol interposition with this compiler; "
+                    "size gate not exercised";
+#else
     unsigned char data[kJbigWidth * kJbigHeight / 8];
     memset(data, 0xa5, sizeof(data));
     MemoryTiff mem;
@@ -180,4 +185,5 @@ TEST_F(Jbig, OversizeDecodedSizeIsRejected)
         readJbigStrip(mem, buffer, (tmsize_t)sizeof(buffer));
     g_injectOversize = 0;
     EXPECT_LT(trigger, 0) << "oversize decoded size accepted";
+#endif /* weak symbols */
 }
