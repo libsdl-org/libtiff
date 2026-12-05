@@ -14,17 +14,35 @@
 //
 ////////////////////////////////////////////////////////////////////////////////
 
+// Fuzzer for TIFFWriteEncodedStrip() through the C++ stream interface.
+//
+// The image is written to a std::ostringstream with TIFFStreamOpen(), then
+// read back from a std::istringstream, so each iteration runs the
+// tif_stream.cxx output and input procedures. The strip payload is the rest
+// of the fuzz input, of whatever length it happens to be: the byte count
+// passed to TIFFWriteEncodedStrip() is not tied to the strip size, unlike in
+// tiff_write_read_fuzzer.
+
+#include <cstdarg>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <sstream>
+#include <vector>
+
 #include <tiffio.h>
 #include <tiffio.hxx>
 
 #include <fuzzer/FuzzedDataProvider.h>
 
-extern "C" void handle_error(const char *, const char *, va_list) { return; }
+namespace
+{
+
+void silentHandler(const char *, const char *, va_list) {}
+
+// Keep each image small: memory exhaustion is not the bug class under test.
+const uint32_t kMaxWidth = 64;
+const uint32_t kMaxLength = 64;
+
+} // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
 {
@@ -32,96 +50,79 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
     {
         return 0;
     }
-    FuzzedDataProvider fdp(Data, Size);
-    uint32_t width = 10;
-    const uint32_t length = 40;
-    const uint32_t rows_per_strip = 1;
 
-    const char *filename = "test_packbits.tif";
-    TIFF *tif1 = TIFFOpen(filename, "w");
-    if (!tif1)
+    TIFFSetErrorHandler(silentHandler);
+    TIFFSetWarningHandler(silentHandler);
+
+    FuzzedDataProvider fdp(Data, Size);
+    const int config = fdp.ConsumeIntegralInRange(0, 2);
+    const uint32_t width = fdp.ConsumeIntegralInRange<uint32_t>(1, kMaxWidth);
+    const uint32_t length = fdp.ConsumeIntegralInRange<uint32_t>(1, kMaxLength);
+    const uint32_t rows_per_strip =
+        fdp.ConsumeIntegralInRange<uint32_t>(1, length);
+    const uint32_t strip_choice = fdp.ConsumeIntegral<uint32_t>();
+    std::vector<uint8_t> payload = fdp.ConsumeRemainingBytes<uint8_t>();
+    if (payload.empty())
     {
-        fprintf(stderr, "Can't create test TIFF file %s.\n", filename);
-        return 1;
+        return 0;
     }
 
-    switch (fdp.ConsumeIntegralInRange(0, 2))
+    std::ostringstream out;
+    TIFF *tif = TIFFStreamOpen("write_fuzzer", &out);
+    if (!tif)
+    {
+        return 0;
+    }
+
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, length);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rows_per_strip);
+    switch (config)
     {
         case 0:
-            if (!TIFFSetField(tif1, TIFFTAG_COMPRESSION, COMPRESSION_PACKBITS))
-            {
-                fprintf(stderr, "Can't set Compression tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
-            if (!TIFFSetField(tif1, TIFFTAG_IMAGEWIDTH, width))
-            {
-                fprintf(stderr, "Can't set ImageWidth tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
-            if (!TIFFSetField(tif1, TIFFTAG_IMAGELENGTH, length))
-            {
-                fprintf(stderr, "Can't set ImageLength tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
-            if (!TIFFSetField(tif1, TIFFTAG_BITSPERSAMPLE, 8))
-            {
-                fprintf(stderr, "Can't set BitsPerSample tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
-            if (!TIFFSetField(tif1, TIFFTAG_SAMPLESPERPIXEL, 1))
-            {
-                fprintf(stderr, "Can't set SamplesPerPixel tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
-            if (!TIFFSetField(tif1, TIFFTAG_ROWSPERSTRIP, rows_per_strip))
-            {
-                fprintf(stderr, "Can't set SamplesPerPixel tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
-            if (!TIFFSetField(tif1, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG))
-            {
-                fprintf(stderr, "Can't set PlanarConfiguration tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
+            // PackBits, 8-bit greyscale.
+            TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_PACKBITS);
+            TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+            TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+            TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+            break;
         case 1:
-            if (!TIFFSetField(tif1, TIFFTAG_COMPRESSION, COMPRESSION_NONE))
-            {
-                fprintf(stderr, "Can't set Compression tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
-            if (!TIFFSetField(tif1, TIFFTAG_IMAGEWIDTH, width))
-            {
-                fprintf(stderr, "Can't set ImageWidth tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
-            if (!TIFFSetField(tif1, TIFFTAG_IMAGELENGTH, length))
-            {
-                fprintf(stderr, "Can't set ImageWidth tag.\n");
-                TIFFClose(tif1);
-                return 0;
-            }
-            TIFFSetField(tif1, TIFFTAG_BITSPERSAMPLE, 8);
-            TIFFSetField(tif1, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
-            TIFFSetField(tif1, TIFFTAG_SAMPLESPERPIXEL, 1);
-            TIFFSetField(tif1, TIFFTAG_ROWSPERSTRIP, 1);
+            // No compression, 8-bit greyscale.
+            TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+            TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
+            TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1);
+            TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+            break;
+        default:
+            // PackBits, 8-bit RGB with one strip set per plane.
+            TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_PACKBITS);
+            TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+            TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+            TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_SEPARATE);
+            break;
     }
 
-    tsize_t stripsize = TIFFStripSize(tif1);
-    tstrip_t stripcount = TIFFNumberOfStrips(tif1);
-    std::vector<uint8_t> rBytes = fdp.ConsumeRemainingBytes<uint8_t>();
+    const uint32_t nstrips = TIFFNumberOfStrips(tif);
+    const uint32_t strip = nstrips > 0 ? strip_choice % nstrips : 0;
+    TIFFWriteEncodedStrip(tif, strip, payload.data(),
+                          static_cast<tmsize_t>(payload.size()));
+    TIFFClose(tif);
 
-    TIFFWriteEncodedStrip(tif1, tstrip_t(0), static_cast<void *>(rBytes.data()),
-                          static_cast<int>(rBytes.size()));
-    TIFFClose(tif1);
+    // Read the strip back, to decode what the encoder produced.
+    std::istringstream in(out.str());
+    tif = TIFFStreamOpen("write_fuzzer", &in);
+    if (!tif)
+    {
+        return 0;
+    }
+    const tmsize_t stripsize = TIFFStripSize(tif);
+    if (stripsize > 0 && strip < TIFFNumberOfStrips(tif))
+    {
+        std::vector<uint8_t> buf(static_cast<size_t>(stripsize));
+        TIFFReadEncodedStrip(tif, strip, buf.data(), stripsize);
+    }
+    TIFFClose(tif);
 
     return 0;
 }
