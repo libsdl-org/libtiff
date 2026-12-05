@@ -11294,12 +11294,14 @@ static void TryChopUpUncompressedBigTiff(TIFF *tif)
             {
                 return;
             }
-            if (i > 0 && TIFFGetStrileOffset(tif, i) !=
-                             TIFFGetStrileOffset(tif, i - 1) +
-                                 TIFFGetStrileByteCount(tif, i - 1))
-            {
-                return;
-            }
+        }
+        /* Every strip, the last one included, must start where the
+         * previous one ends. */
+        if (i > 0 && TIFFGetStrileOffset(tif, i) !=
+                         TIFFGetStrileOffset(tif, i - 1) +
+                             TIFFGetStrileByteCount(tif, i - 1))
+        {
+            return;
         }
     }
 
