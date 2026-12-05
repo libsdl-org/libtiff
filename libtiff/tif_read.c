@@ -45,6 +45,7 @@ static tmsize_t TIFFReadRawStrip1(TIFF *tif, uint32_t strip, void *buf,
 static tmsize_t TIFFReadRawTile1(TIFF *tif, uint32_t tile, void *buf,
                                  tmsize_t size, const char *module);
 
+#if SIZEOF_SIZE_T == 8
 /**
  * @brief Start progressive raw-buffer reads at one MiB.
  * @ingroup libtiff_private_image_transfers
@@ -72,6 +73,7 @@ static tmsize_t TIFFReadRawTile1(TIFF *tif, uint32_t tile, void *buf,
 #define MAX_THRESHOLD                                                          \
     (THRESHOLD_MULTIPLIER * THRESHOLD_MULTIPLIER * THRESHOLD_MULTIPLIER *      \
      INITIAL_THRESHOLD)
+#endif
 
 /**
  * @brief Bound accepted raw strile byte counts to INT64_MAX.

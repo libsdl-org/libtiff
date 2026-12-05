@@ -1672,6 +1672,7 @@ TIFFReadDirEntryIfd8(TIFF *tif, TIFFDirEntry *direntry, uint64_t *value)
     }
 }
 
+#if SIZEOF_SIZE_T == 8
 /**
  * @brief Start progressive external-tag reads at one MiB on 64-bit hosts.
  * @ingroup libtiff_private_ifd_reading
@@ -1692,6 +1693,7 @@ TIFFReadDirEntryIfd8(TIFF *tif, TIFFDirEntry *direntry, uint64_t *value)
 #define MAX_THRESHOLD                                                          \
     (THRESHOLD_MULTIPLIER * THRESHOLD_MULTIPLIER * THRESHOLD_MULTIPLIER *      \
      INITIAL_THRESHOLD)
+#endif
 
 /**
  * @brief Grow an owned buffer while reading an external value.
