@@ -289,6 +289,9 @@ TEST(TiffinfoUsage, HelpOptionPrintsUsageOnStdoutAndSucceeds)
                                  "counts"),
               std::string::npos)
         << result.output;
+    EXPECT_NE(result.output.find(" -h\t\tdisplay this help and exit"),
+              std::string::npos)
+        << result.output;
 }
 
 TEST(TiffinfoUsage, UnknownOptionFailsWithUsage)
@@ -302,6 +305,22 @@ TEST(TiffinfoUsage, UnknownOptionFailsWithUsage)
     EXPECT_NE(result.errors.find("usage: tiffinfo [options] input..."),
               std::string::npos)
         << result.errors;
+}
+
+TEST(TiffinfoUsage, RemovedOptionsFailWithUsage)
+{
+    /* Regression test for #1019: -S, -l, -m and -v were accepted and
+     * silently ignored, as remnants of historical options. */
+    for (const char *opt : {"-S", "-l", "-m", "-v"})
+    {
+        const ToolResult result = runTiffinfo({opt, "whatever.tif"});
+        EXPECT_EQ(result.exitCode, 1) << opt;
+        EXPECT_FALSE(result.signalled) << opt;
+        EXPECT_TRUE(result.output.empty()) << opt << ": " << result.output;
+        EXPECT_NE(result.errors.find("usage: tiffinfo [options] input..."),
+                  std::string::npos)
+            << opt << ": " << result.errors;
+    }
 }
 
 TEST(TiffinfoUsage, BadOptionArgumentsFailWithUsage)

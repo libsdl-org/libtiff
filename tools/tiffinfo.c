@@ -98,7 +98,7 @@ int main(int argc, char *argv[])
     int prev_optind = optind;
     int in_dirnum = 0; /* the previous option was a digit of -# */
 
-    while ((c = getopt(argc, argv, "f:o:M:cdDSjilmrsvwz0123456789hW")) != -1)
+    while ((c = getopt(argc, argv, "f:o:M:cdDjirswz0123456789hW")) != -1)
     {
         /* getopt() advances optind only after the last option letter of an
          * argument, so optind is unchanged while letters remain. */
@@ -371,6 +371,7 @@ static const char usage_info[] =
     " -d		display raw/decoded image data\n"
     " -f lsb2msb	force lsb-to-msb FillOrder for input\n"
     " -f msb2lsb	force msb-to-lsb FillOrder for input\n"
+    " -h		display this help and exit\n"
     " -j		show JPEG tables\n"
     " -o offset	set initial directory offset\n"
     " -r		read/display raw image data instead of decoded data\n"
@@ -379,7 +380,6 @@ static const char usage_info[] =
     " -z		enable strip chopping\n"
     " -M size	set the memory allocation limit in MiB. 0 to disable limit\n"
     " -#		set initial directory (first directory is # 0)\n"
-    " -w		show image data as 16-bit words\n"
     " -W		warn about unknown tags\n";
 
 static void usage(int code)
