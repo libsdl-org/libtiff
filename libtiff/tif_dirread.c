@@ -7433,13 +7433,21 @@ int TIFFReadDirectory(TIFF *tif)
     if (tif->tif_dir.td_photometric == PHOTOMETRIC_PALETTE &&
         !TIFFFieldSet(tif, FIELD_COLORMAP))
     {
+        /* Keep the image readable, but say that the pixel data is being
+         * reinterpreted: the palette indices are not colour values. */
         if (tif->tif_dir.td_bitspersample >= 8 &&
             tif->tif_dir.td_samplesperpixel == 3)
         {
+            TIFFWarningExtR(tif, module,
+                            "Photometric is Palette but the Colormap tag is "
+                            "missing; treating the image as RGB");
             tif->tif_dir.td_photometric = PHOTOMETRIC_RGB;
         }
         else if (tif->tif_dir.td_bitspersample >= 8)
         {
+            TIFFWarningExtR(tif, module,
+                            "Photometric is Palette but the Colormap tag is "
+                            "missing; treating the image as MinIsBlack");
             tif->tif_dir.td_photometric = PHOTOMETRIC_MINISBLACK;
         }
         else
