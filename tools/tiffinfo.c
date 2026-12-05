@@ -85,9 +85,18 @@ int main(int argc, char *argv[])
     int chopstrips = 0; /* disable strip chopping */
     int warn_about_unknown_tags = FALSE;
     long v;
+    int prev_optind = optind;
+    int in_dirnum = 0; /* the previous option was a digit of -# */
 
     while ((c = getopt(argc, argv, "f:o:M:cdDSjilmrsvwz0123456789hW")) != -1)
     {
+        /* getopt() advances optind only after the last option letter of an
+         * argument, so optind is unchanged while letters remain. */
+        int more_letters = (optind == prev_optind);
+        int continue_dirnum = in_dirnum;
+
+        prev_optind = optind;
+        in_dirnum = 0;
         switch (c)
         {
             case '0':
@@ -100,7 +109,22 @@ int main(int argc, char *argv[])
             case '7':
             case '8':
             case '9':
-                dirnum = atoi(&argv[optind - 1][1]);
+                /* getopt() returns the digits of -# one at a time: build up
+                 * the directory number from consecutive digits. */
+                if (!continue_dirnum)
+                {
+                    dirnum = 0;
+                }
+                if (dirnum > ((long)TIFF_MAX_DIR_COUNT - 1 - (c - '0')) / 10)
+                {
+                    fprintf(stderr,
+                            "tiffinfo: Directory number is too large "
+                            "(maximum %ld).\n",
+                            (long)TIFF_MAX_DIR_COUNT - 1);
+                    exit(EXIT_FAILURE);
+                }
+                dirnum = dirnum * 10 + (c - '0');
+                in_dirnum = more_letters;
                 break;
             case 'd':
                 showdata++;
@@ -205,12 +229,28 @@ int main(int argc, char *argv[])
                 {
                     tiffinfo(tif, order, flags, 1);
                 }
+                else
+                {
+                    fprintf(stderr,
+                            "tiffinfo: %s: Directory %d does not exist or "
+                            "cannot be read.\n",
+                            argv[optind], dirnum);
+                    status = EXIT_FAILURE;
+                }
             }
             else if (diroff != 0)
             {
                 if (TIFFSetSubDirectory(tif, diroff))
                 {
                     tiffinfo(tif, order, flags, 1);
+                }
+                else
+                {
+                    fprintf(stderr,
+                            "tiffinfo: %s: Cannot read directory at offset "
+                            "%" PRIu64 ".\n",
+                            argv[optind], diroff);
+                    status = EXIT_FAILURE;
                 }
             }
             else
