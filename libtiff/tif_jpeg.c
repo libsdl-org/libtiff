@@ -341,18 +341,31 @@ int TIFFJPEGIsFullStripRequired_12(TIFF *tif);
  * in place of plain setjmp.  These macros will make it easier.
  */
 /**
- * @brief Save the calling environment for a later LONGJMP (plain setjmp).
+ * @brief Save the calling environment for a later LONGJMP.
  * @ingroup libtiff_private_jpeg
  *
  * Expands to setjmp(jbuf), evaluating jbuf once. Used only inside CALLJPEG
  * on JPEGState::exit_jmpbuf. The saved frame is valid only until the
  * function that expanded the macro returns.
  *
+ * On MinGW x86_64, setjmp() records the frame address and longjmp() then
+ * performs an SEH unwind (RtlUnwindEx) back to it. That unwind depends on
+ * the compiler's unwind data for every intermediate frame, and some GCC
+ * releases (16.2 at least) emit a call directly followed by the epilogue,
+ * which makes the unwind fail with STATUS_BAD_STACK and kills the process
+ * on any fatal libjpeg error. No frame between SETJMP and LONGJMP needs an
+ * unwind handler, so _setjmp() is given a NULL frame there to make
+ * longjmp() restore the saved registers directly.
+ *
  * @param[out] jbuf JMP_BUF lvalue that receives the saved environment.
  * @return 0 when called directly; the nonzero LONGJMP code (always 1 in
  * this file) when control returns here through LONGJMP.
  */
+#if defined(__MINGW32__) && defined(__x86_64__)
+#define SETJMP(jbuf) _setjmp((jbuf), NULL)
+#else
 #define SETJMP(jbuf) setjmp(jbuf)
+#endif
 /**
  * @brief Jump back to the frame saved by SETJMP (plain longjmp); never
  * returns.
