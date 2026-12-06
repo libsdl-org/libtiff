@@ -299,30 +299,35 @@ TEST_F(Lzma, PresetDefaultSetGetAndRoundTrips)
     }
 }
 
-TEST_F(Lzma, OutOfRangeAndExtremePresetsAreAccepted)
+TEST_F(Lzma, OutOfRangePresetsAreRejectedAndExtremeAccepted)
 {
     constexpr uint32_t kWidth = 16;
     constexpr uint32_t kLength = 2;
     const std::vector<uint8_t> pixels = patternPixels(kWidth * kLength);
 
-    /* Surprising: the preset is not validated.  Level 10 exceeds the
-     * maximum level 9, so lzma_lzma_preset() rejects it, but the codec
-     * ignores that failure: TIFFSetField succeeds, the value is echoed
-     * back, and encoding silently keeps the previously-applied options
-     * (the defaults here). */
+    /* Regression test for #1024: level 10 exceeds the maximum level 9,
+     * so lzma_lzma_preset() rejects it.  TIFFSetField() reports the error
+     * and fails, and the previous preset stays in effect.  An unknown flag
+     * bit is rejected the same way. */
     {
         MemoryTiff mem;
         ErrorCapture capture;
         TIFF *w = mem.open("wl", capture.options());
         ASSERT_NE(w, nullptr);
         setFields(w, kWidth, kLength, kLength);
-        EXPECT_EQ(TIFFSetField(w, TIFFTAG_LZMAPRESET, 10), 1);
+        ASSERT_EQ(TIFFSetField(w, TIFFTAG_LZMAPRESET, 3), 1);
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_LZMAPRESET, 10), 0);
+        ASSERT_EQ(capture.errors().size(), 1u);
+        EXPECT_TRUE(isDiag(capture.errors()[0], "LZMAVSetField",
+                           {"Invalid LZMA2 preset", "10"}));
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_LZMAPRESET, 0x40000003), 0);
+        EXPECT_EQ(capture.errors().size(), 2u);
         int preset = 0;
         ASSERT_EQ(TIFFGetField(w, TIFFTAG_LZMAPRESET, &preset), 1);
-        EXPECT_EQ(preset, 10);
-        EXPECT_TRUE(capture.errors().empty());
+        EXPECT_EQ(preset, 3);
         EXPECT_TRUE(capture.warnings().empty());
         expectRoundTrip(mem, w, pixels);
+        EXPECT_EQ(capture.errors().size(), 2u);
     }
 
     /* The liblzma extreme flag (LZMA_PRESET_EXTREME, 1u << 31) can be

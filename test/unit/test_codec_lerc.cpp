@@ -433,13 +433,10 @@ TEST_F(Lerc, PseudoTagDefaultsSetGetAndValidation)
     EXPECT_EQ(TIFFSetField(w, TIFFTAG_ZIPQUALITY, 13), 0);
     EXPECT_TRUE(isDiag(capture.errors().back(), "LERCVSetField",
                        {"Invalid ZipQuality value"}));
-    /* Surprise: the rejected ZipQuality is stored before it is
-     * validated, so the set fails but the bogus value sticks; a later
-     * deflate-compressed write with it fails in the encoder ("Cannot
-     * allocate compressor" with libdeflate).  Restore a valid level. */
+    /* The rejected ZipQuality is not stored, so the previous level stays
+     * in effect (#1023). */
     ASSERT_EQ(TIFFGetField(w, TIFFTAG_ZIPQUALITY, &zipQuality), 1);
-    EXPECT_EQ(zipQuality, 13);
-    ASSERT_EQ(TIFFSetField(w, TIFFTAG_ZIPQUALITY, 9), 1);
+    EXPECT_EQ(zipQuality, 9);
 
     if (TIFFIsCODECConfigured(COMPRESSION_ZSTD))
     {
@@ -449,8 +446,8 @@ TEST_F(Lerc, PseudoTagDefaultsSetGetAndValidation)
         ASSERT_EQ(TIFFSetField(w, TIFFTAG_ZSTD_LEVEL, 5), 1);
         ASSERT_EQ(TIFFGetField(w, TIFFTAG_ZSTD_LEVEL, &level), 1);
         EXPECT_EQ(level, 5);
-        /* Surprise: an out-of-range zstd level is stored and only
-         * warned about, unlike ZipQuality, which errors. */
+        /* An out-of-range zstd level is stored with a warning, as in the
+         * ZSTD codec; libzstd clamps the level when compressing. */
         EXPECT_EQ(TIFFSetField(w, TIFFTAG_ZSTD_LEVEL, 1000), 1);
         ASSERT_FALSE(capture.warnings().empty());
         EXPECT_TRUE(
@@ -464,6 +461,41 @@ TEST_F(Lerc, PseudoTagDefaultsSetGetAndValidation)
     std::vector<uint8_t> pixels = makePixels<uint8_t>(64);
     ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(), 64), 64);
     TIFFClose(w);
+}
+
+TEST_F(Lerc, RejectedZipQualityDoesNotBreakDeflateWrites)
+{
+    /* Regression test for #1023: a ZipQuality rejected by TIFFSetField()
+     * used to be stored anyway, after which every DEFLATE-compressed
+     * write failed with "Cannot allocate compressor" (libdeflate) or used
+     * the rejected level (zlib). */
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *w = mem.open("w", capture.options());
+    ASSERT_NE(w, nullptr);
+    setFields(w, 8, 8, 8, 8, SAMPLEFORMAT_UINT);
+    ASSERT_EQ(TIFFSetField(w, TIFFTAG_LERC_ADD_COMPRESSION,
+                           LERC_ADD_COMPRESSION_DEFLATE),
+              1);
+
+    EXPECT_EQ(TIFFSetField(w, TIFFTAG_ZIPQUALITY, 9999), 0);
+    ASSERT_EQ(capture.errors().size(), 1u);
+    int zipQuality = 0;
+    ASSERT_EQ(TIFFGetField(w, TIFFTAG_ZIPQUALITY, &zipQuality), 1);
+    EXPECT_EQ(zipQuality, -1); /* the default is kept */
+
+    std::vector<uint8_t> pixels = makePixels<uint8_t>(64);
+    ASSERT_EQ(TIFFWriteEncodedStrip(w, 0, pixels.data(), 64), 64);
+    EXPECT_EQ(capture.errors().size(), 1u);
+    ASSERT_TRUE(TIFFWriteDirectory(w));
+    TIFFClose(w);
+
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(64);
+    ASSERT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), 64), 64);
+    EXPECT_EQ(out, pixels);
+    TIFFClose(r);
 }
 
 TEST_F(Lerc, AdditionalCompressionRoundTripsAndPersists)
