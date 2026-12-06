@@ -96,15 +96,30 @@ int main(int argc, char *argv[])
     int warn_about_unknown_tags = FALSE;
     long v;
     int prev_optind = optind;
-    int in_dirnum = 0; /* the previous option was a digit of -# */
+    int arg_index = 0;    /* argv index of the current option letter */
+    int more_letters = 0; /* letters remain in argv[arg_index] */
+    int in_dirnum = 0;    /* the previous option was a digit of -# */
 
     while ((c = getopt(argc, argv, "f:o:M:cdDjirswz0123456789hW")) != -1)
     {
-        /* getopt() advances optind only after the last option letter of an
-         * argument, so optind is unchanged while letters remain. */
-        int more_letters = (optind == prev_optind);
         int continue_dirnum = in_dirnum;
 
+        /* getopt() advances optind only after the last option letter of an
+         * argument, so optind equals the index of the current argument while
+         * letters remain.  When a new argument starts, a permuting getopt()
+         * (glibc) may first skip operands, so find the argument by skipping
+         * non-option arguments from the previous optind, as getopt() does.
+         * Within one argument, getopt() neither skips nor permutes. */
+        if (!more_letters)
+        {
+            arg_index = prev_optind;
+            while (arg_index < argc &&
+                   !(argv[arg_index][0] == '-' && argv[arg_index][1] != '\0'))
+            {
+                arg_index++;
+            }
+        }
+        more_letters = (optind == arg_index);
         prev_optind = optind;
         in_dirnum = 0;
         switch (c)

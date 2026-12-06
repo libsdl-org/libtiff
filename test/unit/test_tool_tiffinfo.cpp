@@ -896,6 +896,44 @@ TEST(TiffinfoDirectories, MultiDigitDirectoryNumberSelectsOneDirectory)
         << combined.output;
 }
 
+TEST(TiffinfoDirectories, DirectoryNumberAfterFileNameSelectsOneDirectory)
+{
+    TempFile file("tiffinfo-dirafter.tif");
+    std::vector<uint32_t> widths;
+    for (uint32_t w = 1; w <= 13; w++)
+    {
+        widths.push_back(w);
+    }
+    ASSERT_NO_FATAL_FAILURE(writeMultiDirFile(file.path(), widths));
+
+    /* Only a permuting getopt() (glibc) accepts options after an operand;
+     * the others stop at the file name and take "-1" as a second file. */
+    const ToolResult probe = runTiffinfo({file.path(), "-1"});
+    if (probe.exitCode != 0)
+    {
+        GTEST_SKIP() << "getopt() does not permute arguments";
+    }
+    EXPECT_TRUE(hasLine(probe.output, "  Image Width: 2 Image Length: 1"))
+        << probe.output;
+
+    /* Regression test: glibc skips the operand before returning the first
+     * digit, which was taken as the last letter of its argument, so this
+     * selected directory 2. */
+    const ToolResult result = runTiffinfo({file.path(), "-12"});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_TRUE(result.errors.empty()) << "stderr was: " << result.errors;
+    EXPECT_TRUE(hasLine(result.output, "  Image Width: 13 Image Length: 1"))
+        << result.output;
+    EXPECT_EQ(countOf(result.output, "Image Width:"), 1u) << result.output;
+
+    const ToolResult combined = runTiffinfo({file.path(), "-s10"});
+    EXPECT_EQ(combined.exitCode, 0);
+    EXPECT_TRUE(hasLine(combined.output, "  Image Width: 11 Image Length: 1"))
+        << combined.output;
+    EXPECT_NE(combined.output.find("  1 Strips:"), std::string::npos)
+        << combined.output;
+}
+
 TEST(TiffinfoDirectories, TooLargeDirectoryNumberIsRejected)
 {
     TempFile file("tiffinfo-dirhuge.tif");
