@@ -1956,10 +1956,11 @@ static void Luv24toXYZ(LogLuvState *sp, uint8_t *op, tmsize_t n)
  *
  * Requires n complete pixels of aligned codec staging and disjoint caller
  * storage for n pixels in the selected native format. Expands each code into
- * three native int16_t values: L rebased from the 10-bit log luminance, and
- * u and v as u' and v' scaled by 2^15. Invalid chromaticity indices decode
- * as the neutral point. Unaligned output is allowed. Touches no shared
- * state. No allocation, I/O, diagnostics or status result.
+ * three native int16_t values: L as 4 * Le' + 13314 from the 10-bit log
+ * luminance Le' alone (the chroma bits do not affect it), and u and v as u' and
+ * v' scaled by 2^15. Invalid chromaticity indices decode as the neutral point.
+ * Unaligned output is allowed. Touches no shared state. No allocation, I/O,
+ * diagnostics or status result.
  *
  * @param[in] sp Borrowed live codec state whose aligned translation storage
  * holds n staged pixels; encode_meth is not used.
@@ -1978,7 +1979,7 @@ static void Luv24toLuv48(LogLuvState *sp, uint8_t *op, tmsize_t n)
         int16_t luv1;
         int16_t luv2;
 
-        luv0 = (int16_t)((*luv >> 12 & 0xffd) + 13314);
+        luv0 = (int16_t)((*luv >> 12 & 0xffc) + 13314);
         if (uv_decode(&u, &v, *luv & 0x3fff) < 0)
         {
             u = U_NEU;
@@ -2066,8 +2067,10 @@ static void Luv24fromXYZ(LogLuvState *sp, uint8_t *op, tmsize_t n)
  *
  * Requires n complete pixels of aligned codec staging and disjoint caller
  * storage for n pixels in the selected native format. Encodes three native
- * int16_t values per pixel (unaligned input allowed): L is clamped to the
- * 10-bit range and u, v (scaled by 2^15) are encoded with uv_encode. When
+ * int16_t values per pixel (unaligned input allowed): L is mapped to the
+ * 10-bit Le' = (L - 13314) / 4, the inverse of Luv24toLuv48(), and clamped
+ * to 0..1023 (so L below 13314 encodes as 0), and u, v (scaled by 2^15) are
+ * encoded with uv_encode. When
  * encode_meth is SGILOGENCODE_RANDITHER, dithering advances the process-global,
  * unsynchronised _TIFFRand state. With either method, out-of-gamut chromaticity
  * may lazily initialise the process-global, unsynchronised oog_encode table.
@@ -2092,21 +2095,32 @@ static void Luv24fromLuv48(LogLuvState *sp, uint8_t *op, tmsize_t n)
         int16_t luv1 = LogLuvLoad16NativeUnaligned(op + sizeof(int16_t));
         int16_t luv2 = LogLuvLoad16NativeUnaligned(op + 2 * sizeof(int16_t));
 
-        if (luv0 <= 0)
+        /*
+         * Le' = (L16 - 13314) / 4, the inverse of Luv24toLuv48() and of the
+         * 4 * Le' + 13314 conversion documented at the top of this file.
+         * Luminances below the 10-bit range clamp to 0 rather than letting
+         * a negative Le' wrap in the 10-bit field.
+         */
+        if (luv0 <= 13314)
         {
             Le = 0;
         }
-        else if (luv0 >= (1 << 12) + 3314)
+        else if (luv0 >= (1 << 12) + 13314)
         {
             Le = (1 << 10) - 1;
         }
         else if (sp->encode_meth == SGILOGENCODE_NODITHER)
         {
-            Le = (luv0 - 3314) >> 2;
+            Le = (luv0 - 13314) >> 2;
         }
         else
         {
-            Le = tiff_itrunc(.25 * (luv0 - 3314.), sp->encode_meth);
+            Le = tiff_itrunc(.25 * (luv0 - 13314.), sp->encode_meth);
+            /* Dithering can round the top of the range up to 1 << 10. */
+            if (Le > (1 << 10) - 1)
+            {
+                Le = (1 << 10) - 1;
+            }
         }
 
         Ce = uv_encode((luv1 + .5) / (1 << 15), (luv2 + .5) / (1 << 15),
@@ -2820,9 +2834,13 @@ static int LogLuvSetupDecode(TIFF *tif)
  *
  * Initialises LogL/LogLuv translation storage, chooses 16/24/32-bit row
  * coding and supported float/encoded/raw input conversion, then marks
- * encoder_state. Byte display input is not encodable here. Failure can
- * retain allocation/method changes; diagnoses unsupported
- * format/photometric. No pixel I/O or caller ownership transfer.
+ * encoder_state. Byte display input is not encodable here. Disables the
+ * pre-encode byte swab (the write path's tif_postdecode), because the
+ * application's buffers are in native byte order and the SGILog codestream
+ * is byte-order independent; this also leaves the caller's buffer
+ * unmodified. Failure can retain allocation/method changes; diagnoses
+ * unsupported format/photometric. No pixel I/O or caller ownership
+ * transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -2835,6 +2853,8 @@ static int LogLuvSetupEncode(TIFF *tif)
     LogLuvState *sp = EncoderState(tif);
     TIFFDirectory *td = &tif->tif_dir;
 
+    /* User data is native-endian: override the pre-encode byte swabbing. */
+    tif->tif_postdecode = _TIFFNoPostDecode;
     switch (td->td_photometric)
     {
         case PHOTOMETRIC_LOGLUV:
@@ -3018,14 +3038,15 @@ static void LogLuvCleanup(TIFF *tif)
  * metadata.
  * @ingroup libtiff_private_sgilog
  *
- * SGILOGDATAFMT consumes int and stores before validation; supported values
+ * SGILOGDATAFMT consumes int and validates it before storing; an unknown
+ * value is rejected and leaves the stored format unchanged. Supported values
  * change depth/sample format through nested TIFFSetField calls, with RAW
- * additionally setting SamplesPerPixel one. The first nested failure returns
- * zero, leaving earlier nested changes and the stored format in place.
- * Recalculates tile/scanline caches. SGILOGENCODE consumes int and stores
- * before rejecting values other than NODITHER/RANDITHER. Failed assignments
- * can retain changed values/metadata; other tags delegate. No ownership
- * transfer.
+ * additionally setting SamplesPerPixel one. The format is stored only after
+ * every nested call succeeds, so the first nested failure returns zero with
+ * the previous format still stored, although earlier nested metadata changes
+ * remain. Recalculates tile/scanline caches. SGILOGENCODE consumes int and
+ * stores it only if it is NODITHER or RANDITHER. Other tags delegate. No
+ * ownership transfer.
  *
  * @param[in,out] tif Non-NULL live SGILog handle with valid current
  * geometry/state; serialise handle operations.
@@ -3039,20 +3060,24 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
 {
     static const char module[] = "LogLuvVSetField";
     LogLuvState *sp = DecoderState(tif);
-    int bps, fmt, old_datafmt;
+    int bps, fmt, datafmt, old_datafmt, encode_meth;
 
     switch (tag)
     {
         case TIFFTAG_SGILOGDATAFMT:
             old_datafmt = sp->user_datafmt;
-            sp->user_datafmt = (int)va_arg(ap, int);
+            datafmt = (int)va_arg(ap, int);
             /*
              * Tweak the TIFF header so that the rest of libtiff knows what
              * size of data will be passed between app and library, and
              * assume that the app knows what it is doing and is not
              * confused by these header manipulations...
+             *
+             * The new format is stored only once it has been validated and
+             * every nested TIFFSetField() call has succeeded, so that a
+             * rejected call leaves the previous format in place.
              */
-            switch (sp->user_datafmt)
+            switch (datafmt)
             {
                 case SGILOGDATAFMT_FLOAT:
                     bps = 32;
@@ -3078,12 +3103,12 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                     TIFFErrorExtR(
                         tif, tif->tif_name,
                         "Unknown data format %d for LogLuv compression",
-                        sp->user_datafmt);
+                        datafmt);
                     return (0);
             }
             /* Undo the samples/pixel change made for SGILOGDATAFMT_RAW. */
             if (old_datafmt == SGILOGDATAFMT_RAW &&
-                sp->user_datafmt != SGILOGDATAFMT_RAW &&
+                datafmt != SGILOGDATAFMT_RAW &&
                 tif->tif_dir.td_photometric == PHOTOMETRIC_LOGLUV)
             {
                 if (!TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3))
@@ -3100,6 +3125,7 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
             {
                 return (0);
             }
+            sp->user_datafmt = datafmt;
             /*
              * Must recalculate sizes should bits/sample change.
              */
@@ -3130,15 +3156,16 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
             }
             return (1);
         case TIFFTAG_SGILOGENCODE:
-            sp->encode_meth = (int)va_arg(ap, int);
-            if (sp->encode_meth != SGILOGENCODE_NODITHER &&
-                sp->encode_meth != SGILOGENCODE_RANDITHER)
+            encode_meth = (int)va_arg(ap, int);
+            if (encode_meth != SGILOGENCODE_NODITHER &&
+                encode_meth != SGILOGENCODE_RANDITHER)
             {
                 TIFFErrorExtR(tif, module,
                               "Unknown encoding %d for LogLuv compression",
-                              sp->encode_meth);
+                              encode_meth);
                 return (0);
             }
+            sp->encode_meth = encode_meth;
             return (1);
         default:
             return (*sp->vsetparent)(tif, tag, ap);

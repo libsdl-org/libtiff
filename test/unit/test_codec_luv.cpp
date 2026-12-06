@@ -5,8 +5,8 @@
  *
  * These tests characterise the current behaviour before any internal
  * refactoring.  Where behaviour is surprising, or a known defect is
- * involved, it is pinned with a comment citing the issue (#1016, #1017)
- * rather than asserting what might be preferable.
+ * involved, it is pinned with a comment citing the issue rather than
+ * asserting what might be preferable.
  *
  * The user-facing data format is selected with the TIFFTAG_SGILOGDATAFMT
  * pseudo-tag, which exists only once the compression tag has installed
@@ -19,7 +19,7 @@
  * including a golden decode of the documented run/literal stream layout.
  */
 
-#include <bit>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -43,17 +43,6 @@ namespace
  * been chosen or guessed (tif_luv.c's SGILOGDATAFMT_UNKNOWN, which
  * tiff.h does not export). */
 constexpr int kDataFmtUnknown = -1;
-
-constexpr bool kLittleHost = std::endian::native == std::endian::little;
-
-/* Mode writing a ClassicTIFF file of the opposite byte order (#1016). */
-const char *oppositeOrderMode() { return kLittleHost ? "wb" : "wl"; }
-
-int16_t swap16(int16_t v)
-{
-    const uint16_t u = static_cast<uint16_t>(v);
-    return static_cast<int16_t>(static_cast<uint16_t>((u << 8) | (u >> 8)));
-}
 
 // Every test skips when the codecs are not compiled in (both schemes
 // come from the one LOGLUV_SUPPORT module).
@@ -245,9 +234,12 @@ TEST_F(Luv, DataFmtPseudoTagLifecycle)
     ASSERT_EQ(TIFFGetField(w, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
     EXPECT_EQ(fmt, kDataFmtUnknown);
 
-    /* An out-of-range format is rejected with a diagnostic. */
+    /* An out-of-range format is rejected with a diagnostic, and the
+     * stored format is left unchanged (#991). */
     EXPECT_EQ(TIFFSetField(w, TIFFTAG_SGILOGDATAFMT, 42), 0);
     EXPECT_TRUE(capture.errorsContain("Unknown data format"));
+    ASSERT_EQ(TIFFGetField(w, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
+    EXPECT_EQ(fmt, kDataFmtUnknown);
 
     /* Each format rewrites the sample layout the app sees. */
     uint16_t bps = 0, sampleFormat = 0;
@@ -274,6 +266,113 @@ TEST_F(Luv, DataFmtPseudoTagLifecycle)
     EXPECT_EQ(spp, 1);
     EXPECT_EQ(TIFFScanlineSize(w), static_cast<tmsize_t>(kWidth * 4));
     TIFFClose(w);
+}
+
+TEST_F(Luv, RejectedDataFmtKeepsPreviousFormatIssue991)
+{
+    /* #991: a rejected TIFFTAG_SGILOGDATAFMT value must not replace the
+     * stored format.  Previously the invalid value was stored before it
+     * was validated, so a later read failed (before decoder setup) or
+     * reported success without writing the caller's buffer (after RAW
+     * decoder setup). */
+    constexpr uint32_t kWidth = 4;
+    constexpr uint32_t kLength = 2;
+    std::vector<uint32_t> codes;
+    for (uint32_t i = 0; i < kWidth * kLength; i++)
+    {
+        codes.push_back(0x340256C2u + i);
+    }
+    MemoryTiff mem;
+    {
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setLuvFields(w, kWidth, kLength, kLength, COMPRESSION_SGILOG,
+                     SGILOGDATAFMT_RAW);
+        for (uint32_t y = 0; y < kLength; y++)
+        {
+            ASSERT_EQ(TIFFWriteScanline(w, &codes[y * kWidth], y, 0), 1);
+        }
+        TIFFClose(w);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+
+    /* Rejected before the decoder is set up: the format stays unknown
+     * and the first read still guesses 16-bit and succeeds. */
+    {
+        ErrorCapture capture;
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        EXPECT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, 99), 0);
+        EXPECT_TRUE(capture.errorsContain("Unknown data format"));
+        int fmt = 42;
+        ASSERT_EQ(TIFFGetField(r, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
+        EXPECT_EQ(fmt, kDataFmtUnknown);
+        std::vector<int16_t> row(kWidth * 3, 0);
+        EXPECT_EQ(TIFFReadScanline(r, row.data(), 0, 0), 1);
+        EXPECT_EQ(row[0], 0x3402); /* L of the first code */
+        ASSERT_EQ(TIFFGetField(r, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
+        EXPECT_EQ(fmt, SGILOGDATAFMT_16BIT);
+        TIFFClose(r);
+    }
+
+    /* Rejected after RAW decoder setup: the format stays RAW and the
+     * next row is still written to the caller's buffer. */
+    {
+        ErrorCapture capture;
+        TIFF *r = mem.open("r", capture.options());
+        ASSERT_NE(r, nullptr);
+        ASSERT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_RAW), 1);
+        std::vector<uint32_t> row(kWidth, 0xAAAAAAAAu);
+        ASSERT_EQ(TIFFReadScanline(r, row.data(), 0, 0), 1);
+        EXPECT_EQ(row,
+                  std::vector<uint32_t>(codes.begin(), codes.begin() + kWidth));
+        EXPECT_EQ(TIFFSetField(r, TIFFTAG_SGILOGDATAFMT, 99), 0);
+        int fmt = 42;
+        ASSERT_EQ(TIFFGetField(r, TIFFTAG_SGILOGDATAFMT, &fmt), 1);
+        EXPECT_EQ(fmt, SGILOGDATAFMT_RAW);
+        std::fill(row.begin(), row.end(), 0xAAAAAAAAu);
+        ASSERT_EQ(TIFFReadScanline(r, row.data(), 1, 0), 1);
+        EXPECT_EQ(row,
+                  std::vector<uint32_t>(codes.begin() + kWidth, codes.end()));
+        TIFFClose(r);
+    }
+}
+
+TEST_F(Luv, RejectedEncodeMethodKeepsPreviousMethod)
+{
+    /* A rejected TIFFTAG_SGILOGENCODE value must not replace the stored
+     * method either.  Y below encodes to the 16-bit LogL value
+     * Le = 256 * (log2(Y) + 64) = 16384.99: NODITHER truncates every
+     * pixel to 16384, whereas dithering (adding a random value in
+     * [-0.5, 0.5] before truncating) would give 16385 for about half of
+     * them. */
+    constexpr uint32_t kWidth = 64;
+    const float y = static_cast<float>(std::exp2(0.99 / 256.));
+    std::vector<float> pixels;
+    for (uint32_t x = 0; x < kWidth; x++)
+    {
+        pixels.push_back(y);
+        pixels.push_back(y);
+        pixels.push_back(y);
+    }
+    MemoryTiff mem;
+    {
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        ASSERT_NE(w, nullptr);
+        setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG, SGILOGDATAFMT_FLOAT);
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_SGILOGENCODE, 99), 0);
+        EXPECT_TRUE(capture.errorsContain("Unknown encoding"));
+        ASSERT_EQ(TIFFWriteScanline(w, pixels.data(), 0, 0), 1);
+        TIFFClose(w);
+    }
+    const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
+    ASSERT_EQ(out.size(), pixels.size());
+    for (uint32_t x = 0; x < kWidth; x++)
+    {
+        EXPECT_EQ(out[x * 3], 16384) << x;
+    }
 }
 
 TEST_F(Luv, FloatXYZRoundTripWithinTolerance)
@@ -415,8 +514,8 @@ TEST_F(Luv, SixteenBitRoundTrip)
 TEST_F(Luv, BigTiffNativeOrderRoundTrip)
 {
     /* The same 16-bit round trip through a native-order BigTIFF file.
-     * Only native byte order is tested here: opposite-order writing is
-     * broken and pinned separately (#1016). */
+     * Opposite-order writing is tested in
+     * CrossEndianWriteRoundTripsIssue1016. */
     constexpr uint32_t kWidth = 4;
     std::vector<int16_t> pixels;
     for (uint32_t x = 0; x < kWidth; x++)
@@ -430,48 +529,112 @@ TEST_F(Luv, BigTiffNativeOrderRoundTrip)
     EXPECT_EQ(readBack16(mem, kWidth, 1, 3), pixels);
 }
 
-TEST_F(Luv, CrossEndianWriteCorruptsDataIssue1016)
+TEST_F(Luv, CrossEndianWriteRoundTripsIssue1016)
 {
-    /* Pins #1016: LogLuvSetupEncode does not reset tif_postdecode, which
-     * the write path uses as the pre-encode byte swab.  Writing to an
-     * opposite-byte-order file therefore byte-swaps the caller's
-     * (native-order) buffer in place and encodes the swapped values into
-     * the endian-neutral codestream, silently and permanently.  If
-     * #1016 is fixed, the caller's buffer stays intact and the values
-     * round-trip exactly, and this test fails. */
+    /* #1016: writing to an opposite-byte-order file must neither modify
+     * the caller's native-order buffer nor change the encoded values: the
+     * SGILog codestream is byte-order independent.  Previously
+     * LogLuvSetupEncode did not reset tif_postdecode, which the write
+     * path uses as the pre-encode byte swab, so the buffer was swapped in
+     * place and the swapped values were encoded.  Each user data format
+     * (16-bit, raw, float) and the LogL photometric are covered, in both
+     * file byte orders. */
     constexpr uint32_t kWidth = 4;
-    const int16_t ue = 6898, ve = 15522;
-    const std::vector<int16_t> pixels = {
+    const int16_t ue = chroma16FromCode(90), ve = chroma16FromCode(190);
+    const std::vector<int16_t> luv16 = {
         13314, ue, ve, 20000, ue, ve, 30000, ue, ve, 5000, ue, ve,
     };
-
-    MemoryTiff mem;
-    ErrorCapture capture;
-    TIFF *w = mem.open(oppositeOrderMode(), capture.options());
-    ASSERT_NE(w, nullptr);
-    setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG, SGILOGDATAFMT_16BIT);
-    std::vector<int16_t> buf = pixels;
-    ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
-    /* The caller's buffer has been byte-swapped in place... */
-    for (size_t i = 0; i < pixels.size(); i++)
+    for (const char *mode : {"wl", "wb"})
     {
-        EXPECT_EQ(buf[i], swap16(pixels[i])) << i;
-    }
-    TIFFClose(w);
-    /* ...with no diagnostic. */
-    EXPECT_TRUE(capture.errors().empty());
-    EXPECT_TRUE(capture.warnings().empty());
+        SCOPED_TRACE(mode);
 
-    /* The file holds the swapped values: the L channel reads back as
-     * the byte-swap of what was written (13314 -> 564 and so on).  The
-     * chroma channels are also corrupted, but through unsigned
-     * arithmetic on the swapped (negative) values, so only L is
-     * asserted exactly. */
-    const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
-    ASSERT_EQ(out.size(), pixels.size());
-    for (size_t i = 0; i < pixels.size(); i += 3)
-    {
-        EXPECT_EQ(out[i], swap16(pixels[i])) << i;
+        /* 16-bit LogLuv: SGILOG is exact, and SGILOG24 (which quantises)
+         * must decode the same as a native-order file. */
+        for (uint16_t compression : {COMPRESSION_SGILOG, COMPRESSION_SGILOG24})
+        {
+            SCOPED_TRACE(compression);
+            std::vector<int16_t> outs[2];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                MemoryTiff mem;
+                ErrorCapture capture;
+                TIFF *w = mem.open(pass == 0 ? "w" : mode, capture.options());
+                ASSERT_NE(w, nullptr);
+                setLuvFields(w, kWidth, 1, 1, compression, SGILOGDATAFMT_16BIT);
+                std::vector<int16_t> buf = luv16;
+                ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
+                EXPECT_EQ(buf, luv16); /* caller's buffer is unchanged */
+                TIFFClose(w);
+                EXPECT_TRUE(capture.errors().empty());
+                outs[pass] = readBack16(mem, kWidth, 1, 3);
+            }
+            if (compression == COMPRESSION_SGILOG)
+            {
+                EXPECT_EQ(outs[1], luv16);
+            }
+            EXPECT_EQ(outs[1], outs[0]);
+        }
+
+        /* Raw 32-bit codes. */
+        {
+            const std::vector<uint32_t> codes = {0x340256C2u, 0x4E205AB0u,
+                                                 0x75305AB0u, 0x13885AB0u};
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open(mode, capture.options());
+            ASSERT_NE(w, nullptr);
+            setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG,
+                         SGILOGDATAFMT_RAW);
+            std::vector<uint32_t> buf = codes;
+            ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
+            EXPECT_EQ(buf, codes);
+            TIFFClose(w);
+            tmsize_t result = -1;
+            const std::vector<uint32_t> out =
+                decodeRawCodes(mem, kWidth, capture, result);
+            EXPECT_EQ(result, static_cast<tmsize_t>(kWidth * 4));
+            EXPECT_EQ(out, codes);
+            EXPECT_TRUE(capture.errors().empty());
+        }
+
+        /* Float XYZ, compared with the same data written natively. */
+        {
+            const std::vector<float> xyz = {1.f,  1.f,  1.f,  0.5f, 0.4f, 0.3f,
+                                            2.5f, 3.0f, 1.5f, 7.f,  5.f,  11.f};
+            std::vector<int16_t> outs[2];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                MemoryTiff mem;
+                ErrorCapture capture;
+                TIFF *w = mem.open(pass == 0 ? "w" : mode, capture.options());
+                ASSERT_NE(w, nullptr);
+                setLuvFields(w, kWidth, 1, 1, COMPRESSION_SGILOG,
+                             SGILOGDATAFMT_FLOAT);
+                std::vector<float> buf = xyz;
+                ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
+                EXPECT_EQ(buf, xyz);
+                TIFFClose(w);
+                EXPECT_TRUE(capture.errors().empty());
+                outs[pass] = readBack16(mem, kWidth, 1, 3);
+            }
+            EXPECT_EQ(outs[1], outs[0]);
+        }
+
+        /* 16-bit LogL. */
+        {
+            const std::vector<int16_t> l16 = {13314, 20000, 30000, 5000};
+            MemoryTiff mem;
+            ErrorCapture capture;
+            TIFF *w = mem.open(mode, capture.options());
+            ASSERT_NE(w, nullptr);
+            setLogLFields(w, kWidth, 1, SGILOGDATAFMT_16BIT);
+            std::vector<int16_t> buf = l16;
+            ASSERT_EQ(TIFFWriteScanline(w, buf.data(), 0, 0), 1);
+            EXPECT_EQ(buf, l16);
+            TIFFClose(w);
+            EXPECT_TRUE(capture.errors().empty());
+            EXPECT_EQ(readBack16(mem, kWidth, 1, 1), l16);
+        }
     }
 }
 
@@ -632,89 +795,185 @@ TEST_F(Luv, HandBuiltSgiLog24StripDecodes)
     EXPECT_TRUE(capture.errors().empty());
 }
 
-TEST_F(Luv, SgiLog24SixteenBitLuminanceMapping)
+TEST_F(Luv, SgiLog24SixteenBitLuminanceIgnoresChroma)
 {
-    /* The 16-bit <-> 24-bit luminance conversions are asymmetric: the
-     * decoder maps the 10-bit log luminance Le to 16-bit as
-     * 4*Le + 13314 (matching the format documentation in tif_luv.c),
-     * but the encoder computes Le = (L - 3314) >> 2, using offset 3314
-     * where 13314 would invert the decoder.  A 16-bit L value therefore
-     * comes back roughly 10000 higher than it went in (surprising, and
-     * suspected to be a wrong constant; the in-range inputs here are
-     * pinned as-is, the negative-Le inputs below 3314 are #1017).
-     * Chroma, by contrast, round-trips to within its quantisation. */
-    constexpr uint32_t kWidth = 5;
-    const int16_t ue = 6898, ve = 15522; /* near-neutral chroma */
-    struct Mapping
+    /* The 24-bit code is Le' (10 bits) above Ce (14 bits), and 16-bit
+     * decoding maps L to exactly 4 * Le' + 13314 whatever the chroma
+     * index.  Previously the decoder masked (code >> 12) with 0xffd
+     * rather than 0xffc, so bit 12 of the code (bit 12 of Ce) leaked into
+     * the low bit of L. */
+    struct Pixel
     {
-        int16_t in;
-        int16_t out;
+        uint32_t le;
+        uint32_t ce;
     };
-    /* Encoder: Le = (in - 3314) >> 2, clamped to 1023 from in = 7410
-     * ((1 << 12) + 3314); decoder: out = 4 * Le + 13314. */
-    const Mapping mapping[kWidth] = {
-        {3314, 13314}, {6800, 16798},  {7409, 17406},
-        {7410, 17406}, {15500, 17406}, /* clamped */
+    const Pixel pixels[] = {
+        {0, 0x0000},   {0, 0x1000},   {0, 0x2000},    {0, 0x3000},
+        {512, 0x1000}, {512, 0x2FFF}, {1023, 0x1000}, {1023, 0x3F00},
     };
-    std::vector<int16_t> pixels;
-    for (const Mapping &m : mapping)
+    constexpr uint32_t kWidth = sizeof(pixels) / sizeof(pixels[0]);
+    std::vector<uint8_t> strip;
+    for (const Pixel &p : pixels)
     {
-        pixels.push_back(m.in);
-        pixels.push_back(ue);
-        pixels.push_back(ve);
+        const uint32_t code = p.le << 14 | p.ce;
+        strip.push_back(static_cast<uint8_t>(code >> 16));
+        strip.push_back(static_cast<uint8_t>(code >> 8));
+        strip.push_back(static_cast<uint8_t>(code));
     }
     MemoryTiff mem;
-    writeLuv16(mem, "w", COMPRESSION_SGILOG24, pixels, kWidth, 1, 1);
+    buildSgiLogFile(mem, COMPRESSION_SGILOG24, strip, kWidth, 1);
     const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
-    ASSERT_EQ(out.size(), pixels.size());
+    ASSERT_EQ(out.size(), kWidth * 3);
     for (uint32_t x = 0; x < kWidth; x++)
     {
-        EXPECT_EQ(out[x * 3], mapping[x].out) << "L, pixel " << x;
-        EXPECT_NEAR(out[x * 3 + 1], ue, 64) << "u, pixel " << x;
-        EXPECT_NEAR(out[x * 3 + 2], ve, 64) << "v, pixel " << x;
+        EXPECT_EQ(out[x * 3], static_cast<int16_t>(4 * pixels[x].le + 13314))
+            << "pixel " << x;
     }
 }
 
-TEST_F(Luv, SgiLog24LowLuminanceWrapsIssue1017)
+namespace
 {
-    /* Pins #1017: SGILOG24 encoding of a 16-bit L value in the open
-     * interval (0, 3314) right-shifts a negative value, and the
-     * negative Le wraps modulo 1024 in the 24-bit code, producing
-     * non-monotonic garbage (L = 3000 comes back brighter than the
-     * larger input 6800 does) instead of clamping to Le = 0 as inputs
-     * <= 0 and 3314 do.  The shift is implementation-defined, not UB,
-     * so this path is UBSan-clean (verified); C++20 guarantees the
-     * arithmetic shift the expected values below assume.  If #1017 is
-     * fixed by clamping, the last three pixels read back 13314 and this
-     * test fails. */
-    constexpr uint32_t kWidth = 6;
-    const int16_t ue = 6898, ve = 15522;
+
+/* Write 16-bit L values (with near-neutral chroma) through SGILOG24 using
+ * the given encoding method, and return the L values read back. */
+std::vector<int16_t> sgiLog24RoundTripL(const std::vector<int16_t> &lin,
+                                        int encodeMethod)
+{
+    const uint32_t width = static_cast<uint32_t>(lin.size());
+    const int16_t ue = 6898, ve = 15522; /* near-neutral chroma */
+    std::vector<int16_t> pixels;
+    for (int16_t l : lin)
+    {
+        pixels.push_back(l);
+        pixels.push_back(ue);
+        pixels.push_back(ve);
+    }
+    MemoryTiff mem;
+    {
+        ErrorCapture capture;
+        TIFF *w = mem.open("w", capture.options());
+        EXPECT_NE(w, nullptr);
+        if (w == nullptr)
+        {
+            return {};
+        }
+        setLuvFields(w, width, 1, 1, COMPRESSION_SGILOG24, SGILOGDATAFMT_16BIT);
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_SGILOGENCODE, encodeMethod), 1);
+        EXPECT_EQ(TIFFWriteScanline(w, pixels.data(), 0, 0), 1);
+        TIFFClose(w);
+        EXPECT_TRUE(capture.errors().empty());
+    }
+    const std::vector<int16_t> out = readBack16(mem, width, 1, 3);
+    /* Chroma is quantised to cells of about 0.0035 (115 when scaled by
+     * 2^15), and dithering can move it to a neighbouring cell. */
+    const int tolerance = encodeMethod == SGILOGENCODE_NODITHER ? 64 : 192;
+    std::vector<int16_t> lout;
+    for (size_t i = 0; i < out.size(); i += 3)
+    {
+        lout.push_back(out[i]);
+        EXPECT_NEAR(out[i + 1], ue, tolerance) << "u, pixel " << i / 3;
+        EXPECT_NEAR(out[i + 2], ve, tolerance) << "v, pixel " << i / 3;
+    }
+    return lout;
+}
+
+} // namespace
+
+TEST_F(Luv, SgiLog24SixteenBitLuminanceRoundTripsIssue1022)
+{
+    /* #1022: SGILOG24 stores a 10-bit log luminance Le', which the
+     * decoder maps to 16-bit as 4 * Le' + 13314 (as documented in
+     * tif_luv.c).  The encoder must invert that exactly, so every one of
+     * the 1024 decoded values round-trips, and values in between
+     * truncate to the code below.  Previously the encoder used offset
+     * 3314, so values came back about 10000 too high or clamped. */
+    std::vector<int16_t> codes;
+    for (int le = 0; le < 1024; le++)
+    {
+        codes.push_back(static_cast<int16_t>(4 * le + 13314));
+    }
+    EXPECT_EQ(sgiLog24RoundTripL(codes, SGILOGENCODE_NODITHER), codes);
+
+    for (int r = 1; r < 4; r++)
+    {
+        SCOPED_TRACE(r);
+        std::vector<int16_t> between;
+        for (int16_t c : codes)
+        {
+            between.push_back(static_cast<int16_t>(c + r));
+        }
+        EXPECT_EQ(sgiLog24RoundTripL(between, SGILOGENCODE_NODITHER), codes);
+    }
+
+    /* With dithering, Le' = (int)(x + d) for x = (L - 13314) / 4 and d in
+     * [-0.5, 0.5], so Le' lies in [x - 1.5, x + 0.5] and the decoded L is
+     * a code within [L - 6, L + 2]. */
+    std::vector<int16_t> lin;
+    for (int16_t l = 13314; l <= 17406; l += 3)
+    {
+        lin.push_back(l);
+    }
+    const std::vector<int16_t> dithered =
+        sgiLog24RoundTripL(lin, SGILOGENCODE_RANDITHER);
+    ASSERT_EQ(dithered.size(), lin.size());
+    for (size_t i = 0; i < lin.size(); i++)
+    {
+        EXPECT_EQ((dithered[i] - 13314) % 4, 0) << lin[i];
+        EXPECT_GE(dithered[i], lin[i] - 6) << lin[i];
+        EXPECT_LE(dithered[i], lin[i] + 2) << lin[i];
+    }
+}
+
+TEST_F(Luv, SgiLog24SixteenBitLuminanceClampsIssue1017)
+{
+    /* #1017: 16-bit L values below the 10-bit range (L < 13314) clamp to
+     * Le' = 0 and decode as 13314, and values from 4 * 1023 + 13314 =
+     * 17406 up clamp to Le' = 1023.  Previously (with offset 3314) L in
+     * (0, 3314) produced a negative Le' that wrapped in the 10-bit field,
+     * so L = 3000 decoded brighter than L = 6800. */
     struct Mapping
     {
         int16_t in;
         int16_t out;
     };
-    const Mapping mapping[kWidth] = {
-        {0, 13314},    {-100, 13314}, /* clamped to Le = 0 */
-        {3314, 13314},                /* boundary: Le = 0 exactly */
-        {100, 14194},                 /* Le = -804 wraps to 220 */
-        {1000, 15094},                /* Le = -579 wraps to 445 */
-        {3000, 17094},                /* Le = -79 wraps to 945 */
+    const std::vector<Mapping> mapping = {
+        {-32768, 13314}, {-100, 13314},  {0, 13314},     {100, 13314},
+        {1000, 13314},   {3000, 13314},  {3314, 13314},  {6800, 13314},
+        {13313, 13314},  {13314, 13314}, {13317, 13314}, {13318, 13318},
+        {17405, 17402},  {17406, 17406}, {17409, 17406}, {17410, 17406},
+        {20000, 17406},  {32767, 17406},
     };
-    std::vector<int16_t> pixels;
+    std::vector<int16_t> lin, expected;
     for (const Mapping &m : mapping)
     {
-        pixels.push_back(m.in);
-        pixels.push_back(ue);
-        pixels.push_back(ve);
+        lin.push_back(m.in);
+        expected.push_back(m.out);
     }
-    MemoryTiff mem;
-    writeLuv16(mem, "w", COMPRESSION_SGILOG24, pixels, kWidth, 1, 1);
-    const std::vector<int16_t> out = readBack16(mem, kWidth, 1, 3);
-    ASSERT_EQ(out.size(), pixels.size());
-    for (uint32_t x = 0; x < kWidth; x++)
+    EXPECT_EQ(sgiLog24RoundTripL(lin, SGILOGENCODE_NODITHER), expected);
+
+    /* Dithering must not move clamped values, and must not round the top
+     * of the range past Le' = 1023 (which would wrap to 0). */
+    const std::vector<int16_t> dithered =
+        sgiLog24RoundTripL(lin, SGILOGENCODE_RANDITHER);
+    ASSERT_EQ(dithered.size(), lin.size());
+    for (size_t i = 0; i < lin.size(); i++)
     {
-        EXPECT_EQ(out[x * 3], mapping[x].out) << "pixel " << x;
+        if (lin[i] <= 13314 || lin[i] >= 17410)
+        {
+            EXPECT_EQ(dithered[i], expected[i]) << lin[i];
+        }
+        else if (lin[i] >= 17406)
+        {
+            EXPECT_GE(dithered[i], 17402) << lin[i];
+        }
+    }
+
+    /* A pixel row of the top values exercises the dither cap many times:
+     * none may wrap to the bottom of the range. */
+    const std::vector<int16_t> top(256, 17409);
+    for (int16_t l : sgiLog24RoundTripL(top, SGILOGENCODE_RANDITHER))
+    {
+        EXPECT_GE(l, 17402);
     }
 }
 
