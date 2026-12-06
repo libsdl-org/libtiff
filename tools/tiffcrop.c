@@ -3144,6 +3144,13 @@ int main(int argc, char *argv[])
 
         /* If only one input file is specified, we can use directory count */
         total_images = TIFFNumberOfDirectories(in);
+        if (total_images == 0)
+        {
+            TIFFError(TIFFFileName(in),
+                      "File contains no readable directories");
+            retval = 1;
+            goto failure;
+        }
         if (total_images > TIFF_DIR_MAX)
         {
             TIFFError(TIFFFileName(in), "File contains too many directories");
@@ -3398,7 +3405,7 @@ int main(int argc, char *argv[])
 
             if (dirnum == MAX_IMAGES - 1)
             {
-                dirnum = TIFFNumberOfDirectories(in) - 1;
+                dirnum = total_images - 1;
             }
 
             if (!TIFFSetDirectory(in, (tdir_t)dirnum))
@@ -3488,7 +3495,7 @@ static int dump_data(FILE *dumpfile, int format, const char *dump_tag,
             for (j = 0, k = 7; j < 8; j++, k--)
             {
                 bitset = (*(data + i)) & (((unsigned char)1 << k)) ? 1 : 0;
-                sprintf(&dump_array[j], (bitset) ? "1" : "0");
+                dump_array[j] = (bitset) ? '1' : '0';
             }
             dump_array[8] = '\0';
             fprintf(dumpfile, " %s", dump_array);
@@ -3526,7 +3533,7 @@ static int dump_byte(FILE *dumpfile, int format, const char *dump_tag,
         for (j = 0, k = 7; j < 8; j++, k--)
         {
             bitset = data & (((unsigned char)1 << k)) ? 1 : 0;
-            sprintf(&dump_array[j], (bitset) ? "1" : "0");
+            dump_array[j] = (bitset) ? '1' : '0';
         }
         dump_array[8] = '\0';
         fprintf(dumpfile, " %s\n", dump_array);
@@ -3562,10 +3569,10 @@ static int dump_short(FILE *dumpfile, int format, const char *dump_tag,
         for (j = 0, k = 15; k >= 0; j++, k--)
         {
             bitset = data & (((unsigned char)1 << k)) ? 1 : 0;
-            sprintf(&dump_array[j], (bitset) ? "1" : "0");
+            dump_array[j] = (bitset) ? '1' : '0';
             if ((k % 8) == 0)
             {
-                sprintf(&dump_array[++j], " ");
+                dump_array[++j] = ' ';
             }
         }
         dump_array[17] = '\0';
@@ -3602,10 +3609,10 @@ static int dump_long(FILE *dumpfile, int format, const char *dump_tag,
         for (j = 0, k = 31; k >= 0; j++, k--)
         {
             bitset = data & (((uint32_t)1 << k)) ? 1 : 0;
-            sprintf(&dump_array[j], (bitset) ? "1" : "0");
+            dump_array[j] = (bitset) ? '1' : '0';
             if ((k % 8) == 0)
             {
-                sprintf(&dump_array[++j], " ");
+                dump_array[++j] = ' ';
             }
         }
         dump_array[35] = '\0';
@@ -3641,10 +3648,10 @@ static int dump_wide(FILE *dumpfile, int format, const char *dump_tag,
         for (j = 0, k = 63; k >= 0; j++, k--)
         {
             bitset = data & (((uint64_t)1 << k)) ? 1 : 0;
-            sprintf(&dump_array[j], (bitset) ? "1" : "0");
+            dump_array[j] = (bitset) ? '1' : '0';
             if ((k % 8) == 0)
             {
-                sprintf(&dump_array[++j], " ");
+                dump_array[++j] = ' ';
             }
         }
         dump_array[71] = '\0';
@@ -7130,7 +7137,7 @@ static void initDumpOptions(struct dump_opts *dump)
     dump->debug = 0;
     dump->format = DUMP_NONE;
     dump->level = 1;
-    sprintf(dump->mode, "w");
+    snprintf(dump->mode, sizeof(dump->mode), "w");
     memset(dump->infilename, '\0', PATH_MAX + 1);
     memset(dump->outfilename, '\0', PATH_MAX + 1);
     dump->infile = NULL;
@@ -9766,17 +9773,17 @@ static int extractImageSection(struct image_data *image,
             {
                 bitset =
                     *(src_buff + offset1) & (((unsigned char)1 << k)) ? 1 : 0;
-                sprintf(&bitarray[j], (bitset) ? "1" : "0");
+                bitarray[j] = (bitset) ? '1' : '0';
             }
-            sprintf(&bitarray[8], " ");
-            sprintf(&bitarray[9], " ");
+            bitarray[8] = ' ';
+            bitarray[9] = ' ';
             for (j = 10, k = 7; j < 18; j++, k--)
             {
                 bitset = *(src_buff + offset1 + full_bytes) &
                                  (((unsigned char)1 << k))
                              ? 1
                              : 0;
-                sprintf(&bitarray[j], (bitset) ? "1" : "0");
+                bitarray[j] = (bitset) ? '1' : '0';
             }
             bitarray[18] = '\0';
             TIFFError(
@@ -9803,15 +9810,15 @@ static int extractImageSection(struct image_data *image,
                           "        Aligned data src offset1: %8" PRIu32
                           ", Dst offset: %8" PRIu32 "\n",
                           offset1, dst_offset);
-                sprintf(&bitarray[18], "\n");
-                sprintf(&bitarray[19], "\t");
+                bitarray[18] = '\n';
+                bitarray[19] = '\t';
                 for (j = 20, k = 7; j < 28; j++, k--)
                 {
                     bitset =
                         *(sect_buff + dst_offset) & (((unsigned char)1 << k))
                             ? 1
                             : 0;
-                    sprintf(&bitarray[j], (bitset) ? "1" : "0");
+                    bitarray[j] = (bitset) ? '1' : '0';
                 }
                 bitarray[28] = ' ';
                 bitarray[29] = ' ';
@@ -9843,7 +9850,7 @@ static int extractImageSection(struct image_data *image,
                                          (((unsigned char)1 << k))
                                      ? 1
                                      : 0;
-                        sprintf(&bitarray[j], (bitset) ? "1" : "0");
+                        bitarray[j] = (bitset) ? '1' : '0';
                     }
                     bitarray[38] = '\0';
                     TIFFError("",
@@ -9885,15 +9892,15 @@ static int extractImageSection(struct image_data *image,
                                         (bytebuff2 >> (8 - shift1)));
                 }
 #ifdef DEVELMODE
-                sprintf(&bitarray[18], "\n");
-                sprintf(&bitarray[19], "\t");
+                bitarray[18] = '\n';
+                bitarray[19] = '\t';
                 for (j = 20, k = 7; j < 28; j++, k--)
                 {
                     bitset =
                         *(sect_buff + dst_offset) & (((unsigned char)1 << k))
                             ? 1
                             : 0;
-                    sprintf(&bitarray[j], (bitset) ? "1" : "0");
+                    bitarray[j] = (bitset) ? '1' : '0';
                 }
                 bitarray[28] = ' ';
                 bitarray[29] = ' ';
@@ -9919,15 +9926,15 @@ static int extractImageSection(struct image_data *image,
                         (unsigned char)((uint8_t)0xFF << (8 - trailing_bits));
                 }
 #ifdef DEVELMODE
-                sprintf(&bitarray[28], " ");
-                sprintf(&bitarray[29], " ");
+                bitarray[28] = ' ';
+                bitarray[29] = ' ';
                 for (j = 30, k = 7; j < 38; j++, k--)
                 {
                     bitset =
                         *(sect_buff + dst_offset) & (((unsigned char)1 << k))
                             ? 1
                             : 0;
-                    sprintf(&bitarray[j], (bitset) ? "1" : "0");
+                    bitarray[j] = (bitset) ? '1' : '0';
                 }
                 bitarray[38] = '\0';
                 TIFFError("",
@@ -10190,6 +10197,7 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
                               unsigned char *sect_buff)
 {
     uint16_t bps, spp;
+    int status;
     uint16_t input_compression, input_photometric;
     uint16_t input_planar;
     const struct cpTag *p;
@@ -10516,25 +10524,31 @@ static int writeSingleSection(TIFF *in, TIFF *out, struct image_data *image,
     {
         if (config == PLANARCONFIG_CONTIG)
         {
-            writeBufferToContigTiles(out, sect_buff, length, width, spp, dump);
+            status = writeBufferToContigTiles(out, sect_buff, length, width,
+                                              spp, dump);
         }
         else
         {
-            writeBufferToSeparateTiles(out, sect_buff, length, width, spp,
-                                       dump);
+            status = writeBufferToSeparateTiles(out, sect_buff, length, width,
+                                                spp, dump);
         }
     }
     else
     {
         if (config == PLANARCONFIG_CONTIG)
         {
-            writeBufferToContigStrips(out, sect_buff, length);
+            status = writeBufferToContigStrips(out, sect_buff, length);
         }
         else
         {
-            writeBufferToSeparateStrips(out, sect_buff, length, width, spp,
-                                        dump);
+            status = writeBufferToSeparateStrips(out, sect_buff, length, width,
+                                                 spp, dump);
         }
+    }
+    if (status)
+    {
+        TIFFError("writeSingleSection", "Unable to write image data");
+        return (-1);
     }
 
     if (!TIFFWriteDirectory(out))
@@ -11492,6 +11506,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
                 TIFFError("",
                           "Unable to write contiguous tile data for page %d",
                           pagenum);
+                return (-1);
             }
         }
         else
@@ -11501,6 +11516,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
             {
                 TIFFError("", "Unable to write separate tile data for page %d",
                           pagenum);
+                return (-1);
             }
         }
     }
@@ -11513,6 +11529,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
                 TIFFError("",
                           "Unable to write contiguous strip data for page %d",
                           pagenum);
+                return (-1);
             }
         }
         else
@@ -11522,6 +11539,7 @@ static int writeCroppedImage(TIFF *in, TIFF *out, struct image_data *image,
             {
                 TIFFError("", "Unable to write separate strip data for page %d",
                           pagenum);
+                return (-1);
             }
         }
     }
