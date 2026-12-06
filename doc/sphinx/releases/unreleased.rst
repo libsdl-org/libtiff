@@ -110,6 +110,10 @@ Bug fixes:
   checkpoint is moved to the end of the file when continued, instead of
   overlapping the checkpointed directory (:issue:`979`)
 
+* TIFFAppendToStrip(): reject moving a strip or tile whose byte count runs past
+  the end of the file, which with an "r+" file made the file grow without end
+  (:issue:`1055`)
+
 * _TIFFRewriteField(): stop the search at the end of the directory, instead of
   patching bytes after it when the tag is absent (:issue:`970`)
 
