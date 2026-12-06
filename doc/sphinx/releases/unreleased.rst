@@ -225,6 +225,14 @@ Bug fixes:
 * PixarLog: fix images written into files of the opposite byte order to the
   host, which were silently corrupted (:issue:`1014`)
 
+* PixarLog: decode three-sample (RGB) images read with
+  PIXARLOGDATAFMT_8BITABGR, which failed for every output buffer size
+  (:issue:`1015`)
+
+* PixarLog: allow writing after reading, and reading after writing, on the
+  same handle, and stop leaking the zlib decoder state on handles not opened
+  read-only (:issue:`987`)
+
 * WebP: refuse PlanarConfig=Separate when encoding, and check the setup result in
   TWebPPreEncode()
 
