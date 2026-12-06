@@ -1137,7 +1137,9 @@ static int TIFFGrowStrips(TIFF *tif, uint32_t delta, const char *module)
  * offset (as after TIFFCheckpointDirectory()). Temporary copying storage is
  * freed on ordinary exits. Checks EOF seeks and file-size wrap and reports
  * I/O/allocation failures; a failed EOF seek leaves the strile offset and
- * byte count unchanged. May modify earlier bytes and array offsets/counts
+ * byte count unchanged. A strile to relocate whose byte count runs past the
+ * end of the file (possible with a corrupt "r+" file) is rejected, also
+ * unchanged. May modify earlier bytes and array offsets/counts
  * before failure; no overlap proof, rollback, IFD persistence, or durability
  * guarantee. Seeks, reads and writes through the client procedures and
  * dispatches diagnostics; does not touch the raw buffer. No handle or
@@ -1317,6 +1319,19 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
         if (!(tif->tif_flags & TIFF_BIGTIFF) && m != (uint32_t)m)
         {
             TIFFErrorExtR(tif, module, "Maximum TIFF file size exceeded");
+            return (0);
+        }
+
+        /* The data to copy must lie within the file.  The byte count can
+         * come from the file ("r+"); past the end of the file, the loop
+         * below would read back the data it has just written and the file
+         * would grow without end. */
+        if (offsetRead > offsetWrite || toCopy > offsetWrite - offsetRead)
+        {
+            TIFFErrorExtR(
+                tif, module,
+                "Data of strip/tile %lu runs past the end of the file",
+                (unsigned long)strip);
             return (0);
         }
 

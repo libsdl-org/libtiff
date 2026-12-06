@@ -2182,6 +2182,15 @@ TEST(RelocateCorruptByteCount, SizeSumWrapsAroundAndBack)
                                   "Maximum TIFF file size exceeded");
 }
 
+TEST(RelocateCorruptByteCount, ByteCountPastEndOfFile)
+{
+    /* The count fits in the file size arithmetic but runs past the end of
+     * the file.  Copying it read back the data just written, so the file
+     * grew until the disk was full when the gap to the end of the file
+     * was at least the 1 MiB copy buffer. */
+    expectTile1RelocationRejected((uint64_t)1 << 40, "runs past the end");
+}
+
 /* #979: TIFFCheckpointDirectory() while a strip or tile is partly written.
  * The rest of the strip must not be appended after the checkpointed
  * directory, which would leave the directory inside the strip. */
