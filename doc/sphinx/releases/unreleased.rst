@@ -457,5 +457,8 @@ Changes to contributed and unsupported tools
 * addtiffo: check the TIFFSetSubDirectory() and write results in the overview
   cache, and report failures to write the overview data (:issue:`1054`)
 
+* addtiffo: warn that ``-subifd`` is not supported, and list it in the usage
+  text; overviews are always appended to the main IFD chain (:issue:`1054`)
+
 * oss-fuzz: add fuzzers for TIFF decoding and the PackBits decoder, and update
   the decode and read_rgba fuzzers

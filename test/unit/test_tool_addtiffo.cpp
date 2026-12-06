@@ -572,6 +572,24 @@ TEST(AddtiffoOverviews, DefaultFactors)
     std::remove(path.c_str());
 }
 
+/* Issue #1054: -subifd is accepted, but overviews are still appended to
+ * the main IFD chain, and addtiffo says so. */
+TEST(AddtiffoOverviews, SubifdIsIgnoredWithWarning)
+{
+    const std::string path = "tool_addtiffo_subifd.tif";
+    Layout l;
+    ASSERT_TRUE(writeInput(path, l));
+
+    ToolResult result = runTool("addtiffo", {"-subifd", path, "2", "4"});
+    EXPECT_EQ(result.exitCode, 0) << "stderr:\n" << result.errors;
+    EXPECT_NE(result.errors.find("-subifd is not supported"), std::string::npos)
+        << "stderr:\n"
+        << result.errors;
+    EXPECT_TRUE(hasOverviews(path, l, {2, 4}));
+
+    std::remove(path.c_str());
+}
+
 TEST(AddtiffoOverviews, AverageResampling)
 {
     /* Averaging over cells of identical pixels must reproduce them: use

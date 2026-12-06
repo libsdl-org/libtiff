@@ -84,8 +84,11 @@ int main(int argc, char **argv)
     /* -------------------------------------------------------------------- */
     if (argc < 2)
     {
-        printf("Usage: addtiffo [-r {nearest,average,mode}]\n"
+        printf("Usage: addtiffo [-r {nearest,average,mode}] [-subifd]\n"
                "                tiff_filename [resolution_reductions]\n"
+               "\n"
+               "-subifd is accepted but ignored: overviews are always\n"
+               "appended to the main IFD chain.\n"
                "\n"
                "Example:\n"
                " %% addtiffo abc.tif 2 4 8 16\n");
@@ -96,6 +99,8 @@ int main(int argc, char **argv)
     {
         if (strcmp(argv[1], "-subifd") == 0)
         {
+            fprintf(stderr, "Warning: -subifd is not supported; overviews "
+                            "are appended to the main IFD chain\n");
             bUseSubIFD = 1;
             argv++;
             argc--;
