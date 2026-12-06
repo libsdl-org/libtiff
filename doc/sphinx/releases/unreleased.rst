@@ -447,5 +447,9 @@ Changes to contributed and unsupported tools
 * addtiffo: clamp the strip height to ImageLength, fixing a heap over-read
   with ``-r average`` on strips taller than the image
 
+* addtiffo: sample overview cells that span source strips or tiles from the
+  right source rows and columns, and write every overview row, when the strip
+  or tile size is not a multiple of the reduction factor (:issue:`1054`)
+
 * oss-fuzz: add fuzzers for TIFF decoding and the PackBits decoder, and update
   the decode and read_rgba fuzzers

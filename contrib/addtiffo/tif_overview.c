@@ -450,15 +450,22 @@ static void TIFF_SetSample(unsigned char *pabyData, int nPixelBytes,
 /*                                                                      */
 /*      Down sample a tile of full res data into a window of a tile     */
 /*      of downsampled data.                                            */
+/*                                                                      */
+/*      The source window is nBlockXSize x nBlockYSize pixels, with     */
+/*      nSrcLineXSize pixels from one source row to the next.  Its      */
+/*      top-left pixel is the top-left pixel of the factor cell of      */
+/*      overview pixel (nTXOff, nTYOff), and every cell is taken from   */
+/*      the window alone: a cell that runs past the window is clipped   */
+/*      to it.                                                          */
 /************************************************************************/
 
 static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                             uint32_t nBlockXSize, uint32_t nBlockYSize,
-                            int nPixelSkewBits, int nBitsPerPixel,
-                            unsigned char *pabyOTile, uint32_t nOBlockXSize,
-                            uint32_t nOBlockYSize, uint32_t nTXOff,
-                            uint32_t nTYOff, int nOMult, int nSampleFormat,
-                            const char *pszResampling)
+                            uint32_t nSrcLineXSize, int nPixelSkewBits,
+                            int nBitsPerPixel, unsigned char *pabyOTile,
+                            uint32_t nOBlockXSize, uint32_t nOBlockYSize,
+                            uint32_t nTXOff, uint32_t nTYOff, int nOMult,
+                            int nSampleFormat, const char *pszResampling)
 
 {
     uint32_t i, j;
@@ -495,7 +502,11 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
         nYIterations = (uint32_t)nYIterations64;
     }
 
-    nLineOffset64 = (uint64_t)(uint32_t)nPixelGroupBytes * nBlockXSize;
+    if (nSrcLineXSize < nBlockXSize)
+    {
+        return;
+    }
+    nLineOffset64 = (uint64_t)(uint32_t)nPixelGroupBytes * nSrcLineXSize;
     if (nLineOffset64 > INT_MAX)
     {
         return;
@@ -588,7 +599,7 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                     break;
                 }
                 srcX = (uint32_t)srcX64;
-                pixelOffset = (uint64_t)srcY * nBlockXSize + srcX;
+                pixelOffset = (uint64_t)srcY * nSrcLineXSize + srcX;
                 if ((uint32_t)nPixelGroupBytes != 0 &&
                     pixelOffset > UINT64_MAX / (uint32_t)nPixelGroupBytes)
                 {
@@ -646,7 +657,7 @@ static void TIFF_DownSample(TIFF *hTIFF, unsigned char *pabySrcTile,
                 nXSize = MIN((uint32_t)nOMult, nBlockXSize - srcX);
                 nYSize = MIN((uint32_t)nOMult, nBlockYSize - srcY);
                 nSampleCount = (uint64_t)nXSize * nYSize;
-                pixelOffset = (uint64_t)srcY * nBlockXSize + srcX;
+                pixelOffset = (uint64_t)srcY * nSrcLineXSize + srcX;
                 if ((uint32_t)nPixelGroupBytes != 0 &&
                     pixelOffset > UINT64_MAX / (uint32_t)nPixelGroupBytes)
                 {
@@ -1088,6 +1099,11 @@ static void TIFF_DownSample_Subsampled(
 /*                                                                      */
 /*      Process one block of full res data, downsampling into each      */
 /*      of the overviews.  Returns 1 on success, 0 on failure.          */
+/*                                                                      */
+/*      Each block is downsampled on its own, so this is only correct   */
+/*      when the block size is a multiple of every factor.              */
+/*      TIFFBuildOverviews() uses it only for subsampled (YCbCr)        */
+/*      images; other images go through TIFF_BuildOverviewsFromBands(). */
 /************************************************************************/
 
 int TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
@@ -1251,11 +1267,11 @@ int TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
 #ifdef DBMALLOC
                 malloc_chain_check(1);
 #endif
-                TIFF_DownSample(hTIFF, pabySrcTile + nSampleByteOffset,
-                                nBlockXSize, nBlockYSize, nSkewBits,
-                                nBitsPerPixel, pabyOTile, poRBI->nBlockXSize,
-                                poRBI->nBlockYSize, nTXOff, nTYOff, (int)nOMult,
-                                nSampleFormat, pszResampling);
+                TIFF_DownSample(
+                    hTIFF, pabySrcTile + nSampleByteOffset, nBlockXSize,
+                    nBlockYSize, nBlockXSize, nSkewBits, nBitsPerPixel,
+                    pabyOTile, poRBI->nBlockXSize, poRBI->nBlockYSize, nTXOff,
+                    nTYOff, (int)nOMult, nSampleFormat, pszResampling);
 #ifdef DBMALLOC
                 malloc_chain_check(1);
 #endif
@@ -1264,6 +1280,308 @@ int TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
     }
 
     return 1;
+}
+
+/************************************************************************/
+/*                    TIFF_BuildOverviewsFromBands()                    */
+/*                                                                      */
+/*      Build the overviews of an image that is not subsampled.  The    */
+/*      source blocks are read once, in order, and copied into a band   */
+/*      of full-width source rows.  Each overview row is computed when  */
+/*      the band holds all the source rows of its factor cells, so a    */
+/*      cell that spans two or more source strips or tiles is sampled   */
+/*      from the right source pixels, and every overview row is         */
+/*      written.  Rows are dropped from the band once no overview       */
+/*      needs them.  Returns 1 on success, 0 on failure.                */
+/************************************************************************/
+
+static int TIFF_BuildOverviewsFromBands(
+    TIFF *hTIFF, int nOverviews, int *panOvList, TIFFOvrCache **papoRawBIs,
+    uint32_t nXSize, uint32_t nYSize, uint32_t nBlockXSize,
+    uint32_t nBlockYSize, int bTiled, int nPlanarConfig, int nBitsPerPixel,
+    int nSamples, int nSampleFormat, const char *pszResampling,
+    unsigned char *pabySrcTile, tmsize_t nSrcBlockBytes)
+{
+    int bRet = FALSE;
+    int iOverview, iPlane, iSample;
+    int nPlanes = nPlanarConfig == PLANARCONFIG_SEPARATE ? nSamples : 1;
+    uint32_t nGroupBytes, nBandXSize, nBandRows, nMaxFactor = 1;
+    uint32_t nBandStart = 0, nBandEnd = 0, nSYOff, nSXOff;
+    uint32_t *panNextRow = NULL;
+    uint64_t nTmp, nBandLineBytes64, nPlaneBytes64;
+    size_t nBandLineBytes, nPlaneBytes, nBandBytes;
+    unsigned char *pabyBand = NULL;
+    int nSkewBits = 0;
+
+    if (nBitsPerPixel < 8 || (nBitsPerPixel % 8) != 0 || nSamples <= 0 ||
+        nOverviews <= 0)
+    {
+        return FALSE;
+    }
+
+    /* Bytes per pixel in one plane of the band. */
+    if (!TIFFOverviewMul64(
+            (uint64_t)(nBitsPerPixel / 8),
+            nPlanarConfig == PLANARCONFIG_SEPARATE ? 1 : (uint64_t)nSamples,
+            &nTmp) ||
+        nTmp > INT_MAX)
+    {
+        return FALSE;
+    }
+    nGroupBytes = (uint32_t)nTmp;
+    if (nPlanarConfig != PLANARCONFIG_SEPARATE)
+    {
+        nSkewBits = (int)((nTmp - (uint64_t)(nBitsPerPixel / 8)) * 8);
+    }
+
+    /* Tiles may extend past the right edge of the image. */
+    if (!TIFFOverviewHowMany64(nXSize, nBlockXSize, &nTmp) ||
+        !TIFFOverviewMul64(nTmp, nBlockXSize, &nTmp) || nTmp > UINT32_MAX)
+    {
+        return FALSE;
+    }
+    nBandXSize = bTiled ? (uint32_t)nTmp : nXSize;
+
+    for (iOverview = 0; iOverview < nOverviews; iOverview++)
+    {
+        if (panOvList[iOverview] <= 0)
+        {
+            return FALSE;
+        }
+        if ((uint32_t)panOvList[iOverview] > nMaxFactor)
+        {
+            nMaxFactor = (uint32_t)panOvList[iOverview];
+        }
+    }
+
+    /* At most nMaxFactor - 1 rows are kept for an unfinished cell row,
+     * plus one block of new rows. */
+    if (!TIFFOverviewAdd64(nMaxFactor - 1, nBlockYSize, &nTmp) ||
+        nTmp > UINT32_MAX)
+    {
+        return FALSE;
+    }
+    nBandRows = (uint32_t)nTmp;
+    if (!TIFFOverviewMul64(nBandXSize, nGroupBytes, &nBandLineBytes64) ||
+        !TIFFOverviewMul64(nBandLineBytes64, nBandRows, &nPlaneBytes64) ||
+        !TIFFOverviewMul64(nPlaneBytes64, (uint64_t)nPlanes, &nTmp) ||
+        !TIFFOverviewToSize(nBandLineBytes64, &nBandLineBytes) ||
+        !TIFFOverviewToSize(nPlaneBytes64, &nPlaneBytes) ||
+        !TIFFOverviewToSize(nTmp, &nBandBytes) || nBandLineBytes64 > INT_MAX)
+    {
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFBuildOverviews",
+                     "Overview source band is too large.");
+        return FALSE;
+    }
+
+    pabyBand = (unsigned char *)malloc(nBandBytes);
+    panNextRow = (uint32_t *)calloc((size_t)nOverviews, sizeof(uint32_t));
+    if (pabyBand == NULL || panNextRow == NULL)
+    {
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFBuildOverviews",
+                     "Can't allocate overview source band.");
+        goto cleanup;
+    }
+
+    for (nSYOff = 0; nSYOff < nYSize; nSYOff += nBlockYSize)
+    {
+        uint32_t nRows = MIN(nBlockYSize, nYSize - nSYOff);
+        uint32_t nNewStart;
+
+        /* ------------------------------------------------------------ */
+        /*      Append the next row of source blocks to the band.       */
+        /* ------------------------------------------------------------ */
+        for (iPlane = 0; iPlane < nPlanes; iPlane++)
+        {
+            for (nSXOff = 0; nSXOff < nXSize; nSXOff += nBlockXSize)
+            {
+                size_t nBlockLineBytes =
+                    (size_t)nBlockXSize * (size_t)nGroupBytes;
+                uint32_t iRow;
+
+                if (bTiled)
+                {
+                    if (TIFFReadEncodedTile(hTIFF,
+                                            TIFFComputeTile(hTIFF, nSXOff,
+                                                            nSYOff, 0,
+                                                            (tsample_t)iPlane),
+                                            pabySrcTile, nSrcBlockBytes) < 0)
+                    {
+                        goto cleanup;
+                    }
+                }
+                else if (TIFFReadEncodedStrip(
+                             hTIFF,
+                             TIFFComputeStrip(hTIFF, nSYOff, (tsample_t)iPlane),
+                             pabySrcTile, nSrcBlockBytes) < 0)
+                {
+                    goto cleanup;
+                }
+
+                for (iRow = 0; iRow < nRows; iRow++)
+                {
+                    memcpy(pabyBand + (size_t)iPlane * nPlaneBytes +
+                               (size_t)(nBandEnd - nBandStart + iRow) *
+                                   nBandLineBytes +
+                               (size_t)nSXOff * nGroupBytes,
+                           pabySrcTile + (size_t)iRow * nBlockLineBytes,
+                           nBlockLineBytes);
+                }
+
+                if (nXSize - nSXOff <= nBlockXSize)
+                {
+                    break;
+                }
+            }
+        }
+        nBandEnd += nRows;
+
+        /* ------------------------------------------------------------ */
+        /*      Compute the overview rows whose cells are complete.     */
+        /* ------------------------------------------------------------ */
+        nNewStart = nBandEnd;
+        for (iOverview = 0; iOverview < nOverviews; iOverview++)
+        {
+            TIFFOvrCache *poRBI = papoRawBIs[iOverview];
+            uint32_t nOMult = (uint32_t)panOvList[iOverview];
+            uint32_t nOYSize = poRBI->nYSize;
+            uint32_t nOBlockXSize = poRBI->nBlockXSize;
+            uint32_t nOBlockYSize = poRBI->nBlockYSize;
+
+            while (panNextRow[iOverview] < nOYSize)
+            {
+                uint32_t nORow = panNextRow[iOverview];
+                uint32_t nSrcRow, nORows, nOBlockRow, nTYOff;
+                int iOBlockX;
+
+                if (!TIFFOverviewMul64(nORow, nOMult, &nTmp) ||
+                    nTmp > nBandEnd || nTmp < nBandStart)
+                {
+                    goto cleanup;
+                }
+                nSrcRow = (uint32_t)nTmp;
+                if (nBandEnd == nYSize)
+                {
+                    nORows = nOYSize - nORow;
+                }
+                else
+                {
+                    nORows = (nBandEnd - nSrcRow) / nOMult;
+                }
+                if (nORows == 0)
+                {
+                    break;
+                }
+
+                /* Stay within one row of overview blocks. */
+                nOBlockRow = nORow / nOBlockYSize;
+                nTYOff = nORow % nOBlockYSize;
+                nORows = MIN(nORows, nOBlockYSize - nTYOff);
+
+                for (iOBlockX = 0; iOBlockX < poRBI->nBlocksPerRow; iOBlockX++)
+                {
+                    uint32_t nSrcCol;
+                    uint32_t nSrcXSize, nSrcYSize;
+
+                    if (!TIFFOverviewMul64((uint64_t)(uint32_t)iOBlockX *
+                                               nOBlockXSize,
+                                           nOMult, &nTmp) ||
+                        nTmp >= nXSize)
+                    {
+                        break;
+                    }
+                    nSrcCol = (uint32_t)nTmp;
+                    if (!TIFFOverviewMul64(nOBlockXSize, nOMult, &nTmp))
+                    {
+                        goto cleanup;
+                    }
+                    nSrcXSize =
+                        (uint32_t)MIN(nTmp, (uint64_t)(nXSize - nSrcCol));
+                    if (!TIFFOverviewMul64(nORows, nOMult, &nTmp))
+                    {
+                        goto cleanup;
+                    }
+                    nSrcYSize =
+                        (uint32_t)MIN(nTmp, (uint64_t)(nBandEnd - nSrcRow));
+
+                    for (iSample = 0; iSample < nSamples; iSample++)
+                    {
+                        unsigned char *pabyOTile;
+                        unsigned char *pabySrc;
+
+                        pabyOTile = TIFFGetOvrBlock(poRBI, iOBlockX,
+                                                    (int)nOBlockRow, iSample);
+                        if (pabyOTile == NULL)
+                        {
+                            goto cleanup;
+                        }
+                        pabySrc =
+                            pabyBand +
+                            (size_t)(nSrcRow - nBandStart) * nBandLineBytes +
+                            (size_t)nSrcCol * nGroupBytes;
+                        if (nPlanarConfig == PLANARCONFIG_SEPARATE)
+                        {
+                            pabySrc += (size_t)iSample * nPlaneBytes;
+                        }
+                        else
+                        {
+                            pabySrc +=
+                                (size_t)iSample * (size_t)(nBitsPerPixel / 8);
+                        }
+
+                        TIFF_DownSample(hTIFF, pabySrc, nSrcXSize, nSrcYSize,
+                                        nBandXSize, nSkewBits, nBitsPerPixel,
+                                        pabyOTile, nOBlockXSize, nOBlockYSize,
+                                        0, nTYOff, (int)nOMult, nSampleFormat,
+                                        pszResampling);
+                    }
+                }
+
+                panNextRow[iOverview] += nORows;
+            }
+
+            /* The source rows of the next overview row must be kept. */
+            if (panNextRow[iOverview] < nOYSize)
+            {
+                nTmp = (uint64_t)panNextRow[iOverview] * nOMult;
+                if (nTmp < nNewStart)
+                {
+                    nNewStart = (uint32_t)nTmp;
+                }
+            }
+        }
+
+        /* ------------------------------------------------------------ */
+        /*      Drop the source rows that no overview needs any more.   */
+        /* ------------------------------------------------------------ */
+        if (nNewStart > nBandStart)
+        {
+            if (nNewStart < nBandEnd)
+            {
+                for (iPlane = 0; iPlane < nPlanes; iPlane++)
+                {
+                    unsigned char *pabyPlane =
+                        pabyBand + (size_t)iPlane * nPlaneBytes;
+                    memmove(pabyPlane,
+                            pabyPlane + (size_t)(nNewStart - nBandStart) *
+                                            nBandLineBytes,
+                            (size_t)(nBandEnd - nNewStart) * nBandLineBytes);
+                }
+            }
+            nBandStart = nNewStart;
+        }
+
+        if (nYSize - nSYOff <= nBlockYSize)
+        {
+            break;
+        }
+    }
+    bRet = TRUE;
+
+cleanup:
+    free(pabyBand);
+    free(panNextRow);
+    return bRet;
 }
 
 /************************************************************************/
@@ -1572,6 +1890,15 @@ int TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
     /*      Loop over the source raster, applying data to the               */
     /*      destination raster.                                             */
     /* -------------------------------------------------------------------- */
+    if (!bSubsampled)
+    {
+        bRet = TIFF_BuildOverviewsFromBands(
+            hTIFF, nOverviews, panOvList, papoRawBIs, nXSize, nYSize,
+            nBlockXSize, nBlockYSize, bTiled, nPlanarConfig, nBitsPerPixel,
+            nSamples, nSampleFormat, pszResampleMethod, pabySrcTile,
+            bTiled ? TIFFTileSize(hTIFF) : TIFFStripSize(hTIFF));
+        goto cleanup;
+    }
     for (nSYOff = 0; nSYOff < nYSize; nSYOff += nBlockYSize)
     {
         for (nSXOff = 0; nSXOff < nXSize; nSXOff += nBlockXSize)

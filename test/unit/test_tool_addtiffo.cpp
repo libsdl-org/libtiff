@@ -10,8 +10,9 @@
  * The cases write a small image whose pixel values encode their
  * coordinates and sample index, run addtiffo on it, and check the
  * directories it appended: their count, dimensions and layout, and their
- * pixels (each nearest-resampled overview pixel must be the value of a
- * source pixel in the factor x factor cell it covers).  The
+ * pixels (each nearest-resampled overview pixel must be the top-left
+ * source pixel of the factor x factor cell it covers, and each
+ * average-resampled pixel the mean of the cell's pixels).  The
  * failure cases check that bad arguments, unreadable files, unsupported
  * images and image data that fails to read give a non-zero exit status.
  */
@@ -242,32 +243,44 @@ testing::AssertionResult readSamples(TIFF *tif, Samples &out)
     return testing::AssertionSuccess();
 }
 
-/* Whether v is the value of sample s of a source pixel in the f x f
- * cell that overview pixel (x, y) covers.  Nearest resampling takes the
- * top-left pixel of the cell when the cell lies within one source block;
- * a cell split across source strips or tiles takes a pixel from the last
- * block it overlaps instead, so any pixel of the cell is accepted. */
-bool inCell(unsigned char v, uint32_t x, uint32_t y, uint32_t s, uint32_t f,
-            const Layout &l)
+enum class Resampling
 {
+    nearest,
+    average
+};
+
+/* The expected value of sample s of overview pixel (x, y) at factor f.
+ * Nearest resampling takes the top-left source pixel of the f x f cell
+ * that the overview pixel covers.  Average resampling takes the mean of
+ * the cell's source pixels that lie within the image, truncated.  Both
+ * hold whether or not the cell spans several source strips or tiles
+ * (issue #1054). */
+unsigned char expectedValue(uint32_t x, uint32_t y, uint32_t s, uint32_t f,
+                            const Layout &l, Resampling r)
+{
+    if (r == Resampling::nearest)
+    {
+        return sourceValue(x * f, y * f, s);
+    }
+    unsigned sum = 0;
+    unsigned count = 0;
     for (uint32_t sy = y * f; sy < (y + 1) * f && sy < l.height; sy++)
     {
         for (uint32_t sx = x * f; sx < (x + 1) * f && sx < l.width; sx++)
         {
-            if (sourceValue(sx, sy, s) == v)
-            {
-                return true;
-            }
+            sum += sourceValue(sx, sy, s);
+            count++;
         }
     }
-    return false;
+    return static_cast<unsigned char>(sum / count);
 }
 
 /* Check that path holds the full-resolution image described by l,
- * unchanged, followed by one overview directory per factor, with nearest
- * resampled pixels (see inCell()). */
+ * unchanged, followed by one overview directory per factor, with the
+ * pixels that resampling r gives (see expectedValue()). */
 testing::AssertionResult hasOverviews(const std::string &path, const Layout &l,
-                                      const std::vector<uint32_t> &factors)
+                                      const std::vector<uint32_t> &factors,
+                                      Resampling r = Resampling::nearest)
 {
     const unsigned dirs = directoryCount(path);
     if (dirs != factors.size() + 1)
@@ -324,16 +337,16 @@ testing::AssertionResult hasOverviews(const std::string &path, const Layout &l,
             {
                 for (uint32_t x = 0; x < got.width; x++)
                 {
-                    if (!inCell(got.at(x, y, s), x, y, s, f, l))
+                    const unsigned char want = expectedValue(
+                        x, y, s, f, l, i == 0 ? Resampling::nearest : r);
+                    if (got.at(x, y, s) != want)
                     {
                         TIFFClose(tif);
                         return testing::AssertionFailure()
                                << "directory " << i << " (factor " << f
                                << ") sample " << s << " at (" << x << "," << y
                                << ") is " << int(got.at(x, y, s))
-                               << ", which is not a value of its source cell"
-                               << " (top-left value "
-                               << int(sourceValue(x * f, y * f, s)) << ")";
+                               << ", expected " << int(want);
                     }
                 }
             }
@@ -354,19 +367,27 @@ std::vector<std::string> overviewArgs(const std::string &path,
     return args;
 }
 
-/* Write an image with layout l, add overviews at the given factors,
- * and check the result. */
+/* Write an image with layout l, add overviews at the given factors with
+ * resampling r, and check the result. */
 void expectOverviews(const char *name, const Layout &l,
-                     const std::vector<uint32_t> &factors)
+                     const std::vector<uint32_t> &factors,
+                     Resampling r = Resampling::nearest)
 {
     const std::string path = std::string("tool_addtiffo_") + name + ".tif";
     ASSERT_TRUE(writeInput(path, l));
 
-    ToolResult result = runTool("addtiffo", overviewArgs(path, factors));
+    std::vector<std::string> args;
+    if (r == Resampling::average)
+    {
+        args = {"-r", "average"};
+    }
+    const std::vector<std::string> rest = overviewArgs(path, factors);
+    args.insert(args.end(), rest.begin(), rest.end());
+    ToolResult result = runTool("addtiffo", args);
     EXPECT_EQ(result.exitCode, 0) << "addtiffo failed; stderr:\n"
                                   << result.errors;
     EXPECT_FALSE(result.signalled);
-    EXPECT_TRUE(hasOverviews(path, l, factors));
+    EXPECT_TRUE(hasOverviews(path, l, factors, r));
 
     std::remove(path.c_str());
 }
@@ -380,13 +401,81 @@ TEST(AddtiffoOverviews, StripGray)
 TEST(AddtiffoOverviews, StripGrayOddSize)
 {
     /* Dimensions that are not multiples of the factors or the strip
-     * height give partial overview pixels and a partial last strip.  The
-     * strip height stays a multiple of every factor: addtiffo does not
-     * yet handle a factor cell that spans two source strips correctly. */
+     * height give partial overview pixels and a partial last strip.  With
+     * 7-row strips, factor cells span two source strips; they used to be
+     * sampled from the wrong rows, and the last overview rows were left
+     * unwritten (issue #1054). */
     Layout l;
     l.width = 67;
     l.height = 45;
+    l.rowsPerStrip = 7;
     expectOverviews("strip_gray_odd", l, {2, 4, 8});
+}
+
+/* Issue #1054: the reproducer, 67x45 with 7-row strips, checked against
+ * exact pixel values.  Before the fix, factor 2 row 3 held source row 7
+ * rather than 6, and factor 4 row 11 held a value of source row 39. */
+TEST(AddtiffoOverviews, StripCellsSpanStripsExactPixels)
+{
+    Layout l;
+    l.width = 67;
+    l.height = 45;
+    l.rowsPerStrip = 7;
+    const std::string path = "tool_addtiffo_span_exact.tif";
+    ASSERT_TRUE(writeInput(path, l));
+    ToolResult result = runTool("addtiffo", {path, "2", "4", "8"});
+    ASSERT_EQ(result.exitCode, 0) << "stderr:\n" << result.errors;
+
+    TIFF *tif = TIFFOpen(path.c_str(), "r");
+    ASSERT_NE(tif, nullptr);
+    Samples got;
+    ASSERT_TRUE(TIFFSetDirectory(tif, 1));
+    ASSERT_TRUE(readSamples(tif, got));
+    EXPECT_EQ(got.at(0, 3, 0), sourceValue(0, 6, 0));
+    EXPECT_EQ(got.at(5, 22, 0), sourceValue(10, 44, 0));
+    ASSERT_TRUE(TIFFSetDirectory(tif, 2));
+    ASSERT_TRUE(readSamples(tif, got));
+    EXPECT_EQ(got.height, 12u);
+    EXPECT_EQ(got.at(0, 11, 0), sourceValue(0, 44, 0));
+    EXPECT_EQ(got.at(16, 11, 0), sourceValue(64, 44, 0));
+    ASSERT_TRUE(TIFFSetDirectory(tif, 3));
+    ASSERT_TRUE(readSamples(tif, got));
+    EXPECT_EQ(got.at(8, 5, 0), sourceValue(64, 40, 0));
+    TIFFClose(tif);
+    std::remove(path.c_str());
+}
+
+TEST(AddtiffoOverviews, StripCellsSpanStripsAverage)
+{
+    Layout l;
+    l.width = 67;
+    l.height = 45;
+    l.rowsPerStrip = 7;
+    expectOverviews("strip_span_avg", l, {2, 4, 8}, Resampling::average);
+}
+
+TEST(AddtiffoOverviews, StripCellsSpanStripsRgbSeparate)
+{
+    Layout l;
+    l.width = 67;
+    l.height = 45;
+    l.rowsPerStrip = 7;
+    l.spp = 3;
+    l.planar = PLANARCONFIG_SEPARATE;
+    expectOverviews("strip_span_rgb_sep", l, {3, 5});
+    expectOverviews("strip_span_rgb_sep_avg", l, {3, 5}, Resampling::average);
+}
+
+TEST(AddtiffoOverviews, StripFactorLargerThanStrip)
+{
+    /* Cells taller than a strip, and a factor larger than the image. */
+    Layout l;
+    l.width = 37;
+    l.height = 29;
+    l.rowsPerStrip = 3;
+    expectOverviews("strip_tall_cells", l, {5, 16, 64});
+    expectOverviews("strip_tall_cells_avg", l, {5, 16, 64},
+                    Resampling::average);
 }
 
 TEST(AddtiffoOverviews, StripSingleStrip)
@@ -410,6 +499,31 @@ TEST(AddtiffoOverviews, TiledGrayOddSize)
     l.width = 75;
     l.height = 53;
     expectOverviews("tiled_gray_odd", l, {2, 4, 8});
+}
+
+/* Issue #1054: with factors that do not divide the 16x16 tile size, cells
+ * span tiles horizontally and vertically. */
+TEST(AddtiffoOverviews, TiledCellsSpanTiles)
+{
+    Layout l;
+    l.tiled = true;
+    l.width = 75;
+    l.height = 53;
+    expectOverviews("tiled_span", l, {3, 5, 6, 24});
+    expectOverviews("tiled_span_avg", l, {3, 5, 6, 24}, Resampling::average);
+}
+
+TEST(AddtiffoOverviews, TiledCellsSpanTilesRgb)
+{
+    Layout l;
+    l.tiled = true;
+    l.width = 75;
+    l.height = 53;
+    l.spp = 3;
+    expectOverviews("tiled_span_rgb", l, {3, 5});
+    expectOverviews("tiled_span_rgb_avg", l, {3, 5}, Resampling::average);
+    l.planar = PLANARCONFIG_SEPARATE;
+    expectOverviews("tiled_span_rgb_sep", l, {3, 5});
 }
 
 TEST(AddtiffoOverviews, StripRgbContig)
