@@ -28,7 +28,9 @@
 #include <fcntl.h>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -42,6 +44,7 @@ namespace
 
 using tifftest::GlobalDiagnostics;
 using tifftest::isDiag;
+using tifftest::MemoryTiff;
 
 /* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
 using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
@@ -303,15 +306,13 @@ TEST(StreamWrite, NonZeroStartPreservesPrefix)
     /* The strip data follows the header, at base-relative offset 8. */
     EXPECT_EQ(bytes.substr(kPrefix + kHeaderSize, kWidth),
               std::string(kWidth, '\x33'));
-    /* Surprise: closing the handle fails to write the directory (see
-     * NonZeroStartFailsToWriteDirectory), so writing at a non-zero base
-     * is not usable even though the header and strip data land at the
-     * right place. */
-    EXPECT_TRUE(GlobalDiagnostics::errorsContain(
-        "IO error writing directory at seek to offset"));
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
 }
 
-TEST(StreamWrite, NonZeroStartFailsToWriteDirectory)
+/* Regression test for issue #1032: the ostream seek procedure returned
+ * absolute positions, so a TIFF written at a non-zero base recorded
+ * base-shifted offsets and failed to write its directory. */
+TEST(StreamWrite, NonZeroStartRoundTrips)
 {
     GlobalDiagnostics diag;
     const std::string plain = writeTiffToString(0x33);
@@ -324,39 +325,26 @@ TEST(StreamWrite, NonZeroStartFailsToWriteDirectory)
     ASSERT_NE(tif, nullptr);
     writeImage(tif, 0x33);
     TIFFClose(tif);
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
     const std::string bytes = os.str();
 
-    /* Surprise: the ostream seek procedure interprets SEEK_SET offsets
-     * relative to the initial stream position, but reports the resulting
-     * position absolutely.  Offsets which libtiff obtains from a seek
-     * (strip offsets and the directory offset, found via SEEK_END)
-     * therefore include the 64-byte base: the IFD offset stored in the
-     * header is the base-relative value plus the base... */
-    EXPECT_EQ(headerIfdOffset(bytes, kPrefix), plainDir + kPrefix);
+    /* Offsets are relative to the base, so the file written after the
+     * prefix is byte for byte the file written at the start of a stream. */
+    EXPECT_EQ(headerIfdOffset(bytes, kPrefix), plainDir);
+    EXPECT_EQ(bytes.substr(0, kPrefix), std::string(kPrefix, 'X'));
+    EXPECT_EQ(bytes.substr(kPrefix), plain);
 
-    /* ...and seeking to that offset to write the directory body fails,
-     * because the absolute position the seek procedure returns does not
-     * match the offset requested.  The close reports the failure and the
-     * directory is never written: the stream beyond the strip data holds
-     * only the NUL padding of the failed seek-past-end. */
-    EXPECT_TRUE(GlobalDiagnostics::errorsContain(
-        "IO error writing directory at seek to offset"));
-    EXPECT_EQ(bytes.find_first_not_of('\0', kPrefix + plainDir),
-              std::string::npos);
-
-    /* A file written at a non-zero base therefore cannot be read back
-     * through TIFFStreamOpen() positioned at that base. */
+    /* It reads back through TIFFStreamOpen() positioned at the base. */
     std::istringstream is(bytes);
     is.seekg(kPrefix);
-    TIFF *rd = TIFFStreamOpen("offset-read.tif", &is);
-    EXPECT_EQ(rd, nullptr);
-    if (rd)
-    {
-        TIFFClose(rd);
-    }
+    TiffPtr rd = adopt(TIFFStreamOpen("offset-read.tif", &is));
+    ASSERT_NE(rd, nullptr);
+    EXPECT_EQ(TIFFCurrentDirOffset(rd.get()), plainDir);
+    EXPECT_EQ(readRow(rd.get()), std::vector<uint8_t>(kWidth, 0x33));
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
 }
 
-TEST(StreamWrite, SeekProcReturnsAbsolutePositions)
+TEST(StreamWrite, SeekProcReturnsBaseRelativePositions)
 {
     GlobalDiagnostics diag;
     std::ostringstream os;
@@ -368,20 +356,23 @@ TEST(StreamWrite, SeekProcReturnsAbsolutePositions)
     ASSERT_NE(seek, nullptr);
     thandle_t fd = TIFFClientdata(tif.get());
 
-    /* Surprise: a SEEK_SET offset is taken relative to the base, but the
-     * returned position is absolute (base included), unlike the istream
-     * seek procedure, which returns base-relative positions.  This is
-     * what makes the offsets recorded by a non-zero-base write absolute
-     * (see NonZeroStartFailsToWriteDirectory). */
-    EXPECT_EQ(seek(fd, 0, SEEK_SET), kPrefix);
-    EXPECT_EQ(seek(fd, 8, SEEK_SET), kPrefix + 8);
-    /* Only the header has been written: the absolute end is at 72. */
-    EXPECT_EQ(seek(fd, 0, SEEK_END), kPrefix + kHeaderSize);
-    EXPECT_EQ(seek(fd, 0, SEEK_CUR), kPrefix + kHeaderSize);
+    /* As for the istream seek procedure, SEEK_SET offsets are taken
+     * relative to the base and the returned positions are relative to it
+     * too.  Only the header has been written, so the end is at 8. */
+    EXPECT_EQ(seek(fd, 0, SEEK_SET), 0u);
+    EXPECT_EQ(static_cast<std::streamoff>(os.tellp()),
+              static_cast<std::streamoff>(kPrefix));
+    EXPECT_EQ(seek(fd, 4, SEEK_SET), 4u);
+    EXPECT_EQ(seek(fd, 0, SEEK_END), kHeaderSize);
+    EXPECT_EQ(seek(fd, 0, SEEK_CUR), kHeaderSize);
+
+    /* Seeking past the end NUL-pads the stream from the base. */
+    EXPECT_EQ(seek(fd, 100, SEEK_SET), 100u);
+    EXPECT_EQ(os.str().size(), kPrefix + 100);
     EXPECT_TRUE(GlobalDiagnostics::errors().empty());
 }
 
-TEST(StreamWrite, SizeProcReportsAbsoluteSize)
+TEST(StreamWrite, SizeProcReportsBaseRelativeSize)
 {
     GlobalDiagnostics diag;
     std::ostringstream os;
@@ -389,13 +380,12 @@ TEST(StreamWrite, SizeProcReportsAbsoluteSize)
     TiffPtr tif = adopt(TIFFStreamOpen("size-w.tif", &os));
     ASSERT_NE(tif, nullptr);
 
-    /* Surprise: the size procedure reports the absolute stream length,
-     * prefix included, not the length relative to the base, although file
-     * offsets are base-relative.  Size-derived bounds checks therefore
-     * overestimate the file size by the base. */
+    /* The size procedure reports the size of the TIFF file, measured from
+     * the base like every other file offset, not the length of the whole
+     * stream; the prefix is excluded. */
     TIFFSizeProc size = TIFFGetSizeProc(tif.get());
     ASSERT_NE(size, nullptr);
-    EXPECT_EQ(size(TIFFClientdata(tif.get())), kPrefix + kHeaderSize);
+    EXPECT_EQ(size(TIFFClientdata(tif.get())), kHeaderSize);
     EXPECT_TRUE(GlobalDiagnostics::errors().empty());
 }
 
@@ -571,14 +561,168 @@ TEST(StreamRead, TransientFailureIsRecoverableAfterClear)
               static_cast<tmsize_t>(-1));
     EXPECT_FALSE(GlobalDiagnostics::errors().empty());
 
-    /* The stream procedures never clear() the stream themselves (they
-     * only clear temporarily inside the size and ostream-seek
-     * workarounds), so recovery is the caller's: after clearing the
-     * state externally, the same handle works again. */
+    /* The stream procedures do not clear a failure set by the caller (the
+     * read procedure only clears the eofbit and failbit set by its own
+     * short read, see ShortReadLeavesHandleUsable), so recovery is the
+     * caller's: after clearing the state externally, the same handle works
+     * again. */
     is.clear();
     EXPECT_EQ(TIFFReadRawStrip(tif.get(), 0, buf.data(), kWidth),
               static_cast<tmsize_t>(kWidth));
     EXPECT_EQ(buf, std::vector<uint8_t>(kWidth, 0x2A));
+}
+
+/* Regression test for issue #1000: a short read at the end of the stream set
+ * eofbit and failbit and left them set, so every later seek failed and the
+ * handle became unusable.  A failed EXIF directory read at the last byte of
+ * the file must leave the main IFDs reachable, as with TIFFOpen(). */
+TEST(StreamRead, ShortReadLeavesHandleUsable)
+{
+    GlobalDiagnostics diag;
+    /* The ostream adapter cannot read back the first directory to link
+     * the second one, so write the two-directory file in memory. */
+    MemoryTiff mem;
+    {
+        TiffPtr wr = adopt(mem.open("w"));
+        ASSERT_NE(wr, nullptr);
+        writeImage(wr.get(), 0x10);
+        ASSERT_EQ(TIFFWriteDirectory(wr.get()), 1);
+        writeImage(wr.get(), 0x20);
+    }
+    const std::string bytes(mem.data().begin(), mem.data().end());
+    ASSERT_TRUE(GlobalDiagnostics::errors().empty());
+
+    std::istringstream is(bytes);
+    TiffPtr tif = adopt(TIFFStreamOpen("short-read.tif", &is));
+    ASSERT_NE(tif, nullptr);
+
+    /* The directory count at the last byte cannot be read in full. */
+    EXPECT_EQ(TIFFReadEXIFDirectory(tif.get(), bytes.size() - 1), 0);
+    EXPECT_TRUE(
+        GlobalDiagnostics::errorsContain("Can not read TIFF directory count"));
+    /* The short read is reported to libtiff, not left in the stream. */
+    EXPECT_TRUE(is.good());
+
+    GlobalDiagnostics::errors().clear();
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 0), 1);
+    EXPECT_EQ(readRow(tif.get()), std::vector<uint8_t>(kWidth, 0x10));
+    ASSERT_EQ(TIFFSetDirectory(tif.get(), 1), 1);
+    EXPECT_EQ(readRow(tif.get()), std::vector<uint8_t>(kWidth, 0x20));
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
+}
+
+TEST(StreamRead, ReadProcReportsShortCountAtEnd)
+{
+    GlobalDiagnostics diag;
+    const std::string bytes = writeTiffToString(0x30);
+    std::istringstream is(bytes);
+    TiffPtr tif = adopt(TIFFStreamOpen("short-count.tif", &is));
+    ASSERT_NE(tif, nullptr);
+
+    TIFFReadWriteProc readProc = TIFFGetReadProc(tif.get());
+    TIFFSeekProc seek = TIFFGetSeekProc(tif.get());
+    thandle_t fd = TIFFClientdata(tif.get());
+
+    /* Like read(2): the short count is returned, the stream stays usable,
+     * and a read at the end returns zero. */
+    char buf[16];
+    ASSERT_EQ(seek(fd, bytes.size() - 2, SEEK_SET), bytes.size() - 2);
+    EXPECT_EQ(readProc(fd, buf, sizeof(buf)), 2);
+    EXPECT_TRUE(is.good());
+    EXPECT_EQ(readProc(fd, buf, sizeof(buf)), 0);
+    EXPECT_TRUE(is.good());
+    EXPECT_EQ(seek(fd, 0, SEEK_SET), 0u);
+    EXPECT_EQ(readProc(fd, buf, 2), 2);
+    EXPECT_EQ(std::string(buf, 2), bytes.substr(0, 2));
+    EXPECT_TRUE(GlobalDiagnostics::errors().empty());
+}
+
+TEST(StreamRead, ReadProcKeepsCallerFailure)
+{
+    GlobalDiagnostics diag;
+    const std::string bytes = writeTiffToString(0x31);
+    std::istringstream is(bytes);
+    TiffPtr tif = adopt(TIFFStreamOpen("caller-fail.tif", &is));
+    ASSERT_NE(tif, nullptr);
+
+    /* A failure set by the caller before the read is not cleared by it. */
+    TIFFReadWriteProc readProc = TIFFGetReadProc(tif.get());
+    is.setstate(std::ios::failbit);
+    char buf[4];
+    EXPECT_EQ(readProc(TIFFClientdata(tif.get()), buf, sizeof(buf)), 0);
+    EXPECT_TRUE(is.fail());
+    EXPECT_FALSE(is.bad());
+}
+
+/* A read-only stream buffer over a string that reports an I/O error, by
+ * throwing, instead of end-of-file once its data is exhausted.  istream
+ * catches the exception and sets badbit. */
+class FailingBuf : public std::streambuf
+{
+  public:
+    explicit FailingBuf(std::string data) : data_(std::move(data))
+    {
+        setg(&data_[0], &data_[0], &data_[0] + data_.size());
+    }
+
+  protected:
+    int_type underflow() override { throw std::runtime_error("I/O error"); }
+
+    pos_type seekoff(off_type off, std::ios_base::seekdir dir,
+                     std::ios_base::openmode) override
+    {
+        off_type base = 0;
+        if (dir == std::ios_base::cur)
+        {
+            base = gptr() - eback();
+        }
+        else if (dir == std::ios_base::end)
+        {
+            base = static_cast<off_type>(data_.size());
+        }
+        return seekpos(pos_type(base + off), std::ios_base::in);
+    }
+
+    pos_type seekpos(pos_type pos, std::ios_base::openmode) override
+    {
+        const off_type p = pos;
+        if (p < 0 || p > static_cast<off_type>(data_.size()))
+        {
+            return pos_type(off_type(-1));
+        }
+        setg(eback(), eback() + p, egptr());
+        return pos;
+    }
+
+  private:
+    std::string data_;
+};
+
+TEST(StreamRead, ReadProcKeepsBadBit)
+{
+    GlobalDiagnostics diag;
+    const std::string bytes = writeTiffToString(0x32);
+    FailingBuf buf(bytes);
+    std::istream is(&buf);
+    TiffPtr tif = adopt(TIFFStreamOpen("bad.tif", &is));
+    ASSERT_NE(tif, nullptr);
+
+    TIFFReadWriteProc readProc = TIFFGetReadProc(tif.get());
+    TIFFSeekProc seek = TIFFGetSeekProc(tif.get());
+    thandle_t fd = TIFFClientdata(tif.get());
+
+    /* A read that runs into an I/O error sets badbit, which the read
+     * procedure keeps: unlike a short read at end-of-file, the handle
+     * stays failed. */
+    char out[16];
+    ASSERT_EQ(seek(fd, bytes.size() - 2, SEEK_SET), bytes.size() - 2);
+    /* How much of the data before the error is counted depends on the
+     * standard library. */
+    const tmsize_t n = readProc(fd, out, sizeof(out));
+    EXPECT_GE(n, 0);
+    EXPECT_LE(n, 2);
+    EXPECT_TRUE(is.bad());
+    EXPECT_EQ(seek(fd, 0, SEEK_SET), static_cast<uint64_t>(-1));
 }
 
 TEST(StreamRead, SeekProcReturnsBaseRelativePositions)
@@ -596,8 +740,7 @@ TEST(StreamRead, SeekProcReturnsBaseRelativePositions)
 
     /* The istream seek procedure is consistently base-relative: SEEK_SET
      * offsets are taken relative to the base and the returned positions
-     * are relative to it too (contrast with the ostream procedure, which
-     * returns absolute positions). */
+     * are relative to it too, as for the ostream procedure. */
     EXPECT_EQ(seek(fd, 0, SEEK_SET), 0u);
     EXPECT_EQ(seek(fd, 8, SEEK_SET), 8u);
     EXPECT_EQ(seek(fd, 0, SEEK_END), plain.size());
@@ -605,7 +748,7 @@ TEST(StreamRead, SeekProcReturnsBaseRelativePositions)
     EXPECT_TRUE(GlobalDiagnostics::errors().empty());
 }
 
-TEST(StreamRead, SizeProcReportsAbsoluteSize)
+TEST(StreamRead, SizeProcReportsBaseRelativeSize)
 {
     GlobalDiagnostics diag;
     const std::string plain = writeTiffToString(0x13);
@@ -614,14 +757,13 @@ TEST(StreamRead, SizeProcReportsAbsoluteSize)
     TiffPtr tif = adopt(TIFFStreamOpen("size-r.tif", &is));
     ASSERT_NE(tif, nullptr);
 
-    /* Surprise: as on the write side, the size procedure reports the
-     * absolute stream length, prefix included, although every file
-     * offset on this handle is base-relative.  Size-derived bounds
-     * checks therefore overestimate the file size by the base. */
+    /* As on the write side, the size procedure reports the size of the
+     * embedded TIFF file, measured from the base, not the length of the
+     * whole stream (issue #1032). */
     TIFFSizeProc size = TIFFGetSizeProc(tif.get());
     ASSERT_NE(size, nullptr);
     const std::streamoff before = static_cast<std::streamoff>(is.tellg());
-    EXPECT_EQ(size(TIFFClientdata(tif.get())), kPrefix + plain.size());
+    EXPECT_EQ(size(TIFFClientdata(tif.get())), plain.size());
     /* The size query restores the read position. */
     EXPECT_EQ(static_cast<std::streamoff>(is.tellg()), before);
     EXPECT_TRUE(GlobalDiagnostics::errors().empty());

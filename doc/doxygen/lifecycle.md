@@ -148,10 +148,11 @@ remains responsible for its final stream/device flush and close handling.
 ## C++ stream adapters
 
 @ref libtiff_public_streams supplies an input `rm` overload and an output `wm`
-overload. Pass a non-NULL seekable binary stream positioned at zero, and keep
-it alive until the handle/adapter is released. Input cannot write; output cannot
-read back data even if the underlying object supports both directions. Mapping
-is disabled. The output wrapper may write a dummy null byte to make an initially
+overload. Pass a non-NULL seekable binary stream, and keep it alive until the
+handle/adapter is released. The stream position at opening is the origin of the
+TIFF file; offsets, seek positions and the reported size are relative to it.
+Input cannot write; output cannot read back data even if the underlying object
+supports both directions. Mapping is disabled. The output wrapper may write a dummy null byte to make an initially
 empty string stream seekable before initialising the TIFF header.
 
 The adapters preserve caller ownership of the stream. Ordinary NULL-return
@@ -177,10 +178,6 @@ change it:
 - Both Windows wide-path implementations open an OS resource before allocating
   the diagnostic-name conversion buffer. That allocation's failure returns
   NULL without closing the newly opened resource.
-- Stream output seek returns absolute tellp() rather than subtracting the
-  recorded TIFF origin. Both stream-size callbacks report absolute end position.
-  Embedded TIFF data at a nonzero stream origin is therefore not reliably
-  supported by these adapters.
 - A failed output-stream tellp() is not independently checked when deriving a
   write count. A failed postencoding callback has already had its pending flag
   cleared. Neither path provides a general retry guarantee.

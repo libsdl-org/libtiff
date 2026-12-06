@@ -248,6 +248,13 @@ Bug fixes:
 * tif_stream: avoid casting failed C++ stream positions to unsigned values
   (:issue:`865`)
 
+* TIFFStreamOpen(std::istream): clear the end-of-file and fail state after a
+  short read, so that the handle remains usable (:issue:`1000`)
+
+* TIFFStreamOpen(): the seek and size procedures now report positions and sizes
+  relative to the initial stream position, so that a TIFF can be written to an
+  output stream after other data (:issue:`1032`)
+
 * Harden public raw multiplication overflow cases (:issue:`874`)
 
 * tif_extension: check allocation failures (:issue:`872`)
