@@ -137,7 +137,7 @@ already have been loaded before chopping declines to proceed.
 | Operation | Completion and retention | File placement and output |
 | --- | --- | --- |
 | TIFFWriteDirectory() | Finishes postencode/encoder close, flushes applicable raw bytes, releases old values and prepares defaults | Links/writes an image or pending SubIFD; can overwrite a fitting IFD or relocate when needed |
-| TIFFCheckpointDirectory() | Keeps values/codec state and does not perform final encoder/raw teardown | Writes image metadata then seeks to EOF/resets the image write offset even on failure |
+| TIFFCheckpointDirectory() | Keeps values/codec state and does not perform final encoder/raw teardown | Writes image metadata then seeks to EOF/resets the image write offset even on failure; a partly written strile is moved to EOF when continued |
 | TIFFWriteCustomDirectory() | Keeps custom values; no encoder finalisation | Reuses a fitting custom span or appends; caller must link its returned offset through a parent tag |
 | TIFFRewriteDirectory() | Finishes/resets like WriteDirectory | Detaches the old main-chain/header link before relocation; old bytes are not reclaimed |
 
@@ -230,7 +230,7 @@ input, narrows supported integer/IFD widths with range checks, swaps the copy,
 and overwrites a compatible payload or appends/replaces it and patches the
 entry. The original input stays unchanged. It can update deferred type/count
 bookkeeping before write success and does not reconcile arbitrary in-memory
-tag values. Some seeks are unchecked; the unsupported-conversion error path
+tag values. An absent tag is diagnosed without writing. Some seeks are unchecked; the unsupported-conversion error path
 leaks its temporary buffer. It is not a general rational/float conversion API
 merely because it can copy/swap equal-width bytes. File/cache effects have no
 rollback and no ownership is returned.

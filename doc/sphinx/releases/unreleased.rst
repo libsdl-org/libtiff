@@ -118,6 +118,23 @@ Bug fixes:
 * TIFFLinkDirectory(), TIFFWriteCustomDirectory(): fail if seeking to the end of
   the file fails (:issue:`944`)
 
+* TIFFCheckpointDirectory(), TIFFAppendToStrip(): fail if seeking to the end of
+  the file fails, without storing a bad strip offset (:issue:`1001`)
+
+* TIFFCheckpointDirectory(): a strip or tile partly written before the
+  checkpoint is moved to the end of the file when continued, instead of
+  overlapping the checkpointed directory (:issue:`979`)
+
+* TIFFAppendToStrip(): reject moving a strip or tile whose byte count runs past
+  the end of the file, which with an "r+" file made the file grow without end
+  (:issue:`1055`)
+
+* _TIFFRewriteField(): stop the search at the end of the directory, instead of
+  patching bytes after it when the tag is absent (:issue:`970`)
+
+* TIFFWriteCustomDirectory(): report a directory with no fields as such,
+  instead of as out of memory (:issue:`1003`)
+
 * tif_win32: return -1 from the seek procedure on failure, so that seek failures
   are detected on Windows
 

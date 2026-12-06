@@ -3171,7 +3171,8 @@ extern "C"
      * image/metadata parent; the caller must store the offset in the
      * appropriate parent tag. Can reuse a recorded fitting custom span or
      * append at EOF. Does not finalise encoder/raw-buffer state. Read-only mode
-     * returns one before assigning the output.
+     * returns one before assigning the output. A directory with no fields is
+     * diagnosed and rejected, since an IFD needs at least one entry.
      *
      * @param[in,out] tif Non-NULL live handle with matching schema/state;
      * serialise access externally.
@@ -3201,16 +3202,19 @@ extern "C"
      * Retains directory arrays/codec context for continued writing, although
      * in-place swapping can change array contents. Attempts strip setup without
      * checking its result first. Always seeks to EOF and resets the image write
-     * offset afterwards, even when the IFD write failed; that seek result is
-     * not checked. A checkpoint is not a guarantee that buffered pixel data is
-     * complete or decoder-ready. Read-only handling in the shared writer is a
-     * success no-op, but surrounding setup/seek can still run.
+     * offset afterwards, even when the IFD write failed; a failed seek is
+     * diagnosed and returns zero. A strip or tile partly written before the
+     * checkpoint is moved to EOF when more data is appended to it, so that it
+     * stays contiguous and does not overlap the checkpointed IFD. A checkpoint
+     * is not a guarantee that buffered pixel data is complete or
+     * decoder-ready. Read-only handling in the shared writer is a success
+     * no-op, but surrounding setup/seek can still run.
      *
      * @param[in,out] tif Non-NULL live handle with matching schema/state;
      * serialise access externally.
      * @return Shared writer result: one on completion/read-only no-op, zero on
-     * detected writer failure; EOF reposition/setup failures are not
-     * independently reflected.
+     * detected writer failure or a failed EOF seek; strip setup failures are
+     * not independently reflected.
      */
     extern int TIFFCheckpointDirectory(TIFF *tif);
     /**
@@ -4850,16 +4854,18 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * Assigns the cached continuation offset (tif_curoff) and clears the saved
      * reusable-extent boundary without seeking, validating file layout,
      * writing, allocating, or diagnosing. The offset only matters when further
-     * data is appended to a strile that already has an offset: it is then
-     * taken as the current write position for size and boundary bookkeeping,
-     * but no seek to it is performed. It does not choose the location of a new
-     * strile: for a strile with no offset, or after the offset is reset to
-     * zero, the next append reuses the strile's existing on-disk slot when the
-     * new data fits and otherwise appends at EOF, ignoring any nonzero value.
-     * TIFFWriteEncodedStrip() and TIFFWriteEncodedTile() reset the offset to
-     * zero on entry, and TIFFWriteScanline() and TIFFWriteRawStrip() reset it
-     * when the strip changes. Does not set IFD metadata offsets, prevent
-     * overlap, flush buffers, or transfer ownership.
+     * data is appended to a strile that already has an offset: if it equals
+     * the end of that strile's data it is taken as the current write position
+     * for size and boundary bookkeeping, but no seek to it is performed;
+     * otherwise the strile's data is first moved to EOF. It does not choose the
+     * location of a new strile: for a strile with no offset, or after the
+     * offset is reset to zero, the next append reuses the strile's existing
+     * on-disk slot when the new data fits and otherwise appends at EOF,
+     * ignoring any nonzero value. TIFFWriteEncodedStrip() and
+     * TIFFWriteEncodedTile() reset the offset to zero on entry, and
+     * TIFFWriteScanline() and TIFFWriteRawStrip() reset it when the strip
+     * changes. Does not set IFD metadata offsets, prevent overlap, flush
+     * buffers, or transfer ownership.
      *
      * @param[in,out] tif Non-NULL live handle; serialise access externally.
      * @param[in] off Continuation offset in file bytes for the strile being
