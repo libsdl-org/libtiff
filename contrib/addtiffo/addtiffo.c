@@ -156,8 +156,13 @@ int main(int argc, char **argv)
         return (1);
     }
 
-    TIFFBuildOverviews(hTIFF, nOverviewCount, anOverviews, bUseSubIFD,
-                       pszResampling, NULL, NULL);
+    if (!TIFFBuildOverviews(hTIFF, nOverviewCount, anOverviews, bUseSubIFD,
+                            pszResampling, NULL, NULL))
+    {
+        fprintf(stderr, "Building overviews of %s failed.\n", argv[1]);
+        TIFFClose(hTIFF);
+        return (1);
+    }
 
     TIFFClose(hTIFF);
 

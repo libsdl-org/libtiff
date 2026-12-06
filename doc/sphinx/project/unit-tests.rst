@@ -253,7 +253,9 @@ standard error (text mode folds CRLF, ``runToolRaw()`` keeps the bytes);
 The tool suites therefore require the tools to be built (CMake
 ``tiff-tools``, Automake ``TIFF_TOOLS``), and their build-file entries
 differ from the plain black-box pattern: follow an existing
-``unit_tool_*`` entry when adding one.
+``unit_tool_*`` entry when adding one.  The ``unit_tool_addtiffo`` suite
+drives the contrib ``addtiffo`` tool instead, so it requires contrib to be
+built (CMake ``tiff-contrib``, Automake ``TIFF_CONTRIB``).
 
 ``test/unit/tiff_image_compare.h`` supports these suites with the image
 corpus and output checks: ``imagePath()`` and ``refPath()`` locate the

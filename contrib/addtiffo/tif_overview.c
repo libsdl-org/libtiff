@@ -238,7 +238,7 @@ static int TIFFOverviewHowMany64(uint64_t value, uint64_t divisor,
 /*      Create a new directory, without any image data for an overview. */
 /*      Returns offset of newly created overview directory, but the     */
 /*      current directory is reset to be the one in used when this      */
-/*      function is called.                                             */
+/*      function is called.  Returns 0 on failure.                      */
 /************************************************************************/
 
 uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
@@ -341,7 +341,13 @@ uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
         return 0;
     }
 
-    TIFFSetSubDirectory(hTIFF, nBaseDirOffset);
+    if (!TIFFSetSubDirectory(hTIFF, nBaseDirOffset))
+    {
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFF_WriteOverview",
+                     "Can't restore the base directory of `%s'.",
+                     TIFFFileName(hTIFF));
+        return 0;
+    }
 
     return (uint32_t)nOffset;
 }
@@ -1081,17 +1087,17 @@ static void TIFF_DownSample_Subsampled(
 /*                      TIFF_ProcessFullResBlock()                      */
 /*                                                                      */
 /*      Process one block of full res data, downsampling into each      */
-/*      of the overviews.                                               */
+/*      of the overviews.  Returns 1 on success, 0 on failure.          */
 /************************************************************************/
 
-void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
-                              int nHorSubsampling, int nVerSubsampling,
-                              int nOverviews, int *panOvList, int nBitsPerPixel,
-                              int nSamples, TIFFOvrCache **papoRawBIs,
-                              uint32_t nSXOff, uint32_t nSYOff,
-                              unsigned char *pabySrcTile, uint32_t nBlockXSize,
-                              uint32_t nBlockYSize, int nSampleFormat,
-                              const char *pszResampling)
+int TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
+                             int nHorSubsampling, int nVerSubsampling,
+                             int nOverviews, int *panOvList, int nBitsPerPixel,
+                             int nSamples, TIFFOvrCache **papoRawBIs,
+                             uint32_t nSXOff, uint32_t nSYOff,
+                             unsigned char *pabySrcTile, uint32_t nBlockXSize,
+                             uint32_t nBlockYSize, int nSampleFormat,
+                             const char *pszResampling)
 
 {
     int iOverview, iSample;
@@ -1110,24 +1116,31 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
                 tmsize_t nTileSize = TIFFTileSize(hTIFF);
                 if (nTileSize <= 0)
                 {
-                    return;
+                    return 0;
                 }
-                TIFFReadEncodedTile(hTIFF,
-                                    TIFFComputeTile(hTIFF, nSXOff, nSYOff, 0,
-                                                    (tsample_t)iSample),
-                                    pabySrcTile, nTileSize);
+                if (TIFFReadEncodedTile(hTIFF,
+                                        TIFFComputeTile(hTIFF, nSXOff, nSYOff,
+                                                        0, (tsample_t)iSample),
+                                        pabySrcTile, nTileSize) < 0)
+                {
+                    return 0;
+                }
             }
             else
             {
                 tmsize_t nStripSize = TIFFStripSize(hTIFF);
                 if (nStripSize <= 0)
                 {
-                    return;
+                    return 0;
                 }
 
-                TIFFReadEncodedStrip(
-                    hTIFF, TIFFComputeStrip(hTIFF, nSYOff, (tsample_t)iSample),
-                    pabySrcTile, nStripSize);
+                if (TIFFReadEncodedStrip(
+                        hTIFF,
+                        TIFFComputeStrip(hTIFF, nSYOff, (tsample_t)iSample),
+                        pabySrcTile, nStripSize) < 0)
+                {
+                    return 0;
+                }
             }
         }
 
@@ -1149,7 +1162,7 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
             nOMult = (uint32_t)panOvList[iOverview];
             if (nOMult == 0 || nOBlockXSize == 0 || nOBlockYSize == 0)
             {
-                return;
+                return 0;
             }
             nOXOff = (nSXOff / nOMult) / nOBlockXSize;
             nOYOff = (nSYOff / nOMult) / nOBlockYSize;
@@ -1158,13 +1171,17 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
                 !TIFFOverviewTileOffset(nSYOff, nOYOff, nOMult, nOBlockYSize,
                                         &nTYOff))
             {
-                return;
+                return 0;
             }
 
             if (bSubsampled)
             {
                 pabyOTile =
                     TIFFGetOvrBlock_Subsampled(poRBI, (int)nOXOff, (int)nOYOff);
+                if (pabyOTile == NULL)
+                {
+                    return 0;
+                }
 
                 /*
                  * Establish the offset into this tile at which we should
@@ -1188,6 +1205,10 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
 
                 pabyOTile =
                     TIFFGetOvrBlock(poRBI, (int)nOXOff, (int)nOYOff, iSample);
+                if (pabyOTile == NULL)
+                {
+                    return 0;
+                }
 
                 /*
                  * Establish the offset into this tile at which we should
@@ -1218,7 +1239,7 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
                                            &nSampleByteOffset64) ||
                         nSampleByteOffset64 > INT_MAX)
                     {
-                        return;
+                        return 0;
                     }
                     nSkewBits = (int)nSkewBits64;
                     nSampleByteOffset = (int)nSampleByteOffset64;
@@ -1241,6 +1262,8 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
             }
         }
     }
+
+    return 1;
 }
 
 /************************************************************************/
@@ -1250,14 +1273,15 @@ void TIFF_ProcessFullResBlock(TIFF *hTIFF, int nPlanarConfig, int bSubsampled,
 /*      maintained in a bunch of temporary files and then these are     */
 /*      written back to the TIFF file.  Only one pass through the       */
 /*      source TIFF file is made for any number of output               */
-/*      overviews.                                                      */
+/*      overviews.  Returns 1 on success, 0 on failure.                 */
 /************************************************************************/
 
-void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
-                        int bUseSubIFDs, const char *pszResampleMethod,
-                        int (*pfnProgress)(double, void *), void *pProgressData)
+int TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
+                       int bUseSubIFDs, const char *pszResampleMethod,
+                       int (*pfnProgress)(double, void *), void *pProgressData)
 
 {
+    int bRet = FALSE;
     TIFFOvrCache **papoRawBIs = NULL;
     uint32_t nXSize, nYSize, nBlockXSize, nBlockYSize;
     uint16_t nBitsPerPixel, nPhotometric, nCompressFlag, nSamples,
@@ -1506,6 +1530,10 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
             (int)nOBlockXSize, (int)nOBlockYSize, bTiled, nCompressFlag,
             nPhotometric, nSampleFormat, panRedMap, panGreenMap, panBlueMap,
             bUseSubIFDs, nHorSubsampling, nVerSubsampling);
+        if (nDirOffset == 0)
+        {
+            goto cleanup;
+        }
 
         papoRawBIs[i] = TIFFCreateOvrCache(hTIFF, nDirOffset);
         if (papoRawBIs[i] == NULL)
@@ -1552,11 +1580,14 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
              * Read and resample into the various overview images.
              */
 
-            TIFF_ProcessFullResBlock(
-                hTIFF, nPlanarConfig, bSubsampled, nHorSubsampling,
-                nVerSubsampling, nOverviews, panOvList, nBitsPerPixel, nSamples,
-                papoRawBIs, nSXOff, nSYOff, pabySrcTile, nBlockXSize,
-                nBlockYSize, nSampleFormat, pszResampleMethod);
+            if (!TIFF_ProcessFullResBlock(
+                    hTIFF, nPlanarConfig, bSubsampled, nHorSubsampling,
+                    nVerSubsampling, nOverviews, panOvList, nBitsPerPixel,
+                    nSamples, papoRawBIs, nSXOff, nSYOff, pabySrcTile,
+                    nBlockXSize, nBlockYSize, nSampleFormat, pszResampleMethod))
+            {
+                goto cleanup;
+            }
             if (nXSize - nSXOff <= nBlockXSize)
             {
                 break;
@@ -1567,6 +1598,7 @@ void TIFFBuildOverviews(TIFF *hTIFF, int nOverviews, int *panOvList,
             break;
         }
     }
+    bRet = TRUE;
 
 cleanup:
     _TIFFfree(pabySrcTile);
@@ -1594,4 +1626,6 @@ cleanup:
     {
         TIFFSetWarningHandler(pfnWarning);
     }
+
+    return bRet;
 }

@@ -75,13 +75,13 @@ extern "C"
                                               int iTileY);
     void TIFFDestroyOvrCache(TIFFOvrCache *);
 
-    void TIFFBuildOverviews(TIFF *, int, int *, int, const char *,
-                            int (*)(double, void *), void *);
+    int TIFFBuildOverviews(TIFF *, int, int *, int, const char *,
+                           int (*)(double, void *), void *);
 
-    void TIFF_ProcessFullResBlock(TIFF *, int, int, int, int, int, int *, int,
-                                  int, TIFFOvrCache **, uint32_t, uint32_t,
-                                  unsigned char *, uint32_t, uint32_t, int,
-                                  const char *);
+    int TIFF_ProcessFullResBlock(TIFF *, int, int, int, int, int, int *, int,
+                                 int, TIFFOvrCache **, uint32_t, uint32_t,
+                                 unsigned char *, uint32_t, uint32_t, int,
+                                 const char *);
 
     uint32_t TIFF_WriteOverview(TIFF *, uint32_t, uint32_t, int, int, int, int,
                                 int, int, int, int, int, unsigned short *,
