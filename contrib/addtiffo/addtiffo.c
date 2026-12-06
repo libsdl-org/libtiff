@@ -92,7 +92,7 @@ int main(int argc, char **argv)
         return (1);
     }
 
-    while (argv[1][0] == '-')
+    while (argc > 1 && argv[1][0] == '-')
     {
         if (strcmp(argv[1], "-subifd") == 0)
         {
@@ -102,6 +102,11 @@ int main(int argc, char **argv)
         }
         else if (strcmp(argv[1], "-r") == 0)
         {
+            if (argc < 3)
+            {
+                fprintf(stderr, "Option -r requires a resampling method\n");
+                return (1);
+            }
             argv += 2;
             argc -= 2;
             pszResampling = *argv;
@@ -111,6 +116,12 @@ int main(int argc, char **argv)
             fprintf(stderr, "Incorrect parameters\n");
             return (1);
         }
+    }
+
+    if (argc < 2)
+    {
+        fprintf(stderr, "No TIFF file name given\n");
+        return (1);
     }
 
     /* TODO: resampling mode parameter needs to be encoded in an integer from

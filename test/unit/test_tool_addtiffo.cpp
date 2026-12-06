@@ -682,6 +682,32 @@ void expectRefused(const char *name, const std::vector<std::string> &before,
 
 TEST(AddtiffoErrors, UnknownOption) { expectRefused("badopt", {"-x"}, {"2"}); }
 
+/* Issue #1054: options with nothing after them read past the end of argv
+ * (a crash, or an environment string used as the file name). */
+void expectArgvRefused(const std::vector<std::string> &args)
+{
+    ToolResult result = runTool("addtiffo", args);
+    EXPECT_NE(result.exitCode, 0) << "stderr:\n" << result.errors;
+    EXPECT_FALSE(result.signalled);
+    EXPECT_EQ(result.errors.find("TIFFOpen"), std::string::npos)
+        << "stderr:\n"
+        << result.errors;
+}
+
+TEST(AddtiffoErrors, SubifdWithoutFile) { expectArgvRefused({"-subifd"}); }
+
+TEST(AddtiffoErrors, ResamplingWithoutMethod) { expectArgvRefused({"-r"}); }
+
+TEST(AddtiffoErrors, ResamplingWithoutFile)
+{
+    expectArgvRefused({"-r", "nearest"});
+}
+
+TEST(AddtiffoErrors, SubifdAndResamplingWithoutFile)
+{
+    expectArgvRefused({"-subifd", "-r", "average"});
+}
+
 TEST(AddtiffoErrors, ZeroFactor) { expectRefused("zero", {}, {"2", "0"}); }
 
 TEST(AddtiffoErrors, NegativeFactor) { expectRefused("negative", {}, {"-2"}); }

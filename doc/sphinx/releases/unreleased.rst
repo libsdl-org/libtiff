@@ -451,5 +451,8 @@ Changes to contributed and unsupported tools
   right source rows and columns, and write every overview row, when the strip
   or tile size is not a multiple of the reduction factor (:issue:`1054`)
 
+* addtiffo: reject ``-r`` without a method and options without a file name,
+  which read past the end of the argument list (:issue:`1054`)
+
 * oss-fuzz: add fuzzers for TIFF decoding and the PackBits decoder, and update
   the decode and read_rgba fuzzers
