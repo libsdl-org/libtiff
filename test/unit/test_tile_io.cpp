@@ -615,6 +615,55 @@ TEST(TileIOCoordinates, OutOfRangeCoordinatesFail)
 }
 
 /* ===================================================================
+ * Encoder failures
+ * =================================================================== */
+
+/*
+ * A compression scheme with no registered codec is accepted by
+ * TIFFSetField(), but has no encoder.  TIFFWriteEncodedTile() and
+ * TIFFWriteTile() fail with -1 rather than returning the input byte count
+ * with nothing stored (issue #974).
+ */
+TEST(TileIOEncoderFailure, UnregisteredSchemeFails)
+{
+    const uint16_t scheme = 65000;
+    ASSERT_EQ(TIFFFindCODEC(scheme), nullptr);
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, 32), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(
+        TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+        1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_TILELENGTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION, scheme), 1);
+
+    std::vector<uint8_t> buf(static_cast<size_t>(TIFFTileSize(tif.get())),
+                             0x5A);
+    ASSERT_EQ(buf.size(), 256u);
+    size_t before = cap.errors().size();
+    EXPECT_EQ(TIFFWriteEncodedTile(tif.get(), 0, buf.data(),
+                                   static_cast<tmsize_t>(buf.size())),
+              -1);
+    ASSERT_GT(cap.errors().size(), before);
+    EXPECT_NE(cap.errors().back().find("tile encoding is not implemented"),
+              std::string::npos);
+    EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 0), 0u);
+
+    before = cap.errors().size();
+    EXPECT_EQ(TIFFWriteTile(tif.get(), buf.data(), 16, 0, 0, 0), -1);
+    ASSERT_GT(cap.errors().size(), before);
+    EXPECT_NE(cap.errors().back().find("tile encoding is not implemented"),
+              std::string::npos);
+    EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 1), 0u);
+}
+
+/* ===================================================================
  * TIFFReadEncodedTile size handling and range
  * =================================================================== */
 

@@ -235,8 +235,15 @@ typedef int (*TIFFPreMethod)(TIFF *tif, uint16_t sample);
  * installed method role.
  * @param[in] size Nonnegative valid byte extent.
  * @param[in] sample Selected sample plane.
- * @return One on success, zero on failure; negative values are not
- * uniformly rejected by all dispatchers.
+ * Encoder return contract: an encode method (tif_encoderow,
+ * tif_encodestrip, tif_encodetile) returns 1 on success and 0 on failure,
+ * after reporting the failure through TIFFErrorExtR(). Built-in encoders
+ * never return a negative value. For compatibility with externally
+ * registered codecs, TIFFWriteScanline(), TIFFWriteEncodedStrip() and
+ * TIFFWriteEncodedTile() treat any value less than or equal to zero as
+ * failure; new code must not rely on this and should return 0.
+ *
+ * @return One on success, zero on failure.
  */
 typedef int (*TIFFCodeMethod)(TIFF *tif, uint8_t *buf, tmsize_t size,
                               uint16_t sample);
@@ -1551,7 +1558,7 @@ extern "C"
      * codec operation.
      * @param[in] s Unused compatibility argument; does not select a working
      * codec operation.
-     * @return Minus one unconditionally.
+     * @return Zero unconditionally, the encoder failure value.
      */
     extern int _TIFFNoRowEncode(TIFF *tif, uint8_t *pp, tmsize_t cc,
                                 uint16_t s);
@@ -1570,7 +1577,7 @@ extern "C"
      * codec operation.
      * @param[in] s Unused compatibility argument; does not select a working
      * codec operation.
-     * @return Minus one unconditionally.
+     * @return Zero unconditionally, the encoder failure value.
      */
     extern int _TIFFNoStripEncode(TIFF *tif, uint8_t *pp, tmsize_t cc,
                                   uint16_t s);
@@ -1589,7 +1596,7 @@ extern "C"
      * codec operation.
      * @param[in] s Unused compatibility argument; does not select a working
      * codec operation.
-     * @return Minus one unconditionally.
+     * @return Zero unconditionally, the encoder failure value.
      */
     extern int _TIFFNoTileEncode(TIFF *tif, uint8_t *pp, tmsize_t cc,
                                  uint16_t s);
@@ -2402,10 +2409,12 @@ extern "C"
      * @brief Check and multiply two signed-size operands.
      * @ingroup libtiff_private_arithmetic
      *
-     * Both operands must be positive; zero and negatives are rejected. A
-     * rejection emits an error only when both tif and where are non-NULL;
-     * otherwise it returns zero silently. Uses bounds checks before the
-     * arithmetic operation. Does not allocate or change handle fields;
+     * Both operands must be positive. A zero operand returns zero without a
+     * diagnostic, as _TIFFMultiply32() and _TIFFMultiply64() do, since it is
+     * usually a size that has already failed and been reported. A negative
+     * operand or an overflow emits an error only when both tif and where are
+     * non-NULL; otherwise it returns zero silently. Uses bounds checks before
+     * the arithmetic operation. Does not allocate or change handle fields;
      * diagnostics can have callback-defined effects.
      *
      * @param[in] tif Optional diagnostic handle.

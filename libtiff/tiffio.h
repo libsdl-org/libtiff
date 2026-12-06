@@ -1123,9 +1123,10 @@ extern "C"
      * remain, and registered entries are copied even if their callback is NULL.
      * The sentinel record has all fields zero. Caller frees the array with
      * _TIFFfree(); names and callback pointers are shallow borrowed copies.
-     * Registration removal invalidates names in earlier snapshots. Reallocation
-     * failure frees partial output and returns NULL; no explicit diagnostic is
-     * emitted here. The process-global registry is unsynchronised; serialise
+     * Registration removal invalidates names in earlier snapshots. The array
+     * is allocated once; allocation failure returns NULL with no explicit
+     * diagnostic, and an entry count too large to allocate returns NULL with
+     * an error. The process-global registry is unsynchronised; serialise
      * queries and modifications externally. No registry operation manages
      * active codec state or unloads callback code.
      *
@@ -3402,8 +3403,9 @@ extern int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row,
  * ImageLength extends it to row+1.
  * @param[in] sample Separate sample plane; ordinary contiguous access uses
  * zero.
- * @return Encoder callback status (normally one/zero), or minus one for
- * setup, seek, or postdecode-length rejection; zero is also failure.
+ * @return One on success; minus one on any failure, including setup, seek,
+ * or postdecode-length rejection and an encoder or flush failure. Never
+ * zero.
  */
 extern int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row,
                              uint16_t sample);
@@ -4456,10 +4458,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * can already have changed, and data already written is not removed. No
      * errno, rollback, or durability guarantee. See @ref image_transfers.
      *
-     * The delegated TIFFWriteEncodedTile() tests encode callbacks for
-     * nonzero; negative callback errors, such as the fallback encoder used for
-     * unknown schemes, can therefore be accepted as success. A positive public
-     * status can accompany error diagnostics with no data stored.
+     * The delegated TIFFWriteEncodedTile() reports any encoder failure,
+     * including an unknown or unconfigured compression scheme, as failure.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.
@@ -4708,10 +4708,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * written is not removed. No errno, rollback, or durability guarantee. See
      * @ref image_transfers.
      *
-     * Codec encode callbacks are tested for nonzero here; negative callback
-     * errors, such as the fallback encoder used for unknown schemes, can
-     * therefore be accepted as success. A positive public status can
-     * accompany error diagnostics with no data stored.
+     * Any encoder failure, including an unknown or unconfigured compression
+     * scheme, is reported as minus one.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.
@@ -4776,10 +4774,8 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * can already have changed, and data already written is not removed. No
      * errno, rollback, or durability guarantee. See @ref image_transfers.
      *
-     * Codec encode callbacks are tested for nonzero here; negative callback
-     * errors, such as the fallback encoder used for unknown schemes, can
-     * therefore be accepted as success. A positive public status can
-     * accompany error diagnostics with no data stored.
+     * Any encoder failure, including an unknown or unconfigured compression
+     * scheme, is reported as minus one.
      *
      * @param[in,out] tif Non-NULL live handle with matching current geometry
      * and codec methods; serialise access externally.

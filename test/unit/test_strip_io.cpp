@@ -320,6 +320,43 @@ INSTANTIATE_TEST_SUITE_P(
     });
 
 /* ===================================================================
+ * Encoder failures
+ * =================================================================== */
+
+/*
+ * A compression scheme with no registered codec is accepted by
+ * TIFFSetField(), but has no encoder.  The write fails with -1 rather than
+ * returning the input byte count with nothing stored (issue #974).
+ */
+TEST(StripIOEncoderFailure, UnregisteredSchemeFails)
+{
+    const uint16_t scheme = 65000;
+    ASSERT_EQ(TIFFFindCODEC(scheme), nullptr);
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGELENGTH, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(
+        TIFFSetField(tif.get(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+        1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_ROWSPERSTRIP, 16), 1);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_COMPRESSION, scheme), 1);
+
+    std::vector<uint8_t> buf(256, 0x5A);
+    const Mark m = mark(cap);
+    EXPECT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, buf.data(),
+                                    static_cast<tmsize_t>(buf.size())),
+              -1);
+    EXPECT_TRUE(
+        anyContains(errorsSince(cap, m), "strip encoding is not implemented"));
+    EXPECT_EQ(TIFFGetStrileByteCount(tif.get(), 0), 0u);
+}
+
+/* ===================================================================
  * TIFFReadEncodedStrip size handling
  * =================================================================== */
 

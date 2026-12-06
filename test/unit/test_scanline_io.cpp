@@ -578,6 +578,43 @@ TEST(ScanlineIOWrite, SeparateWritePastImageLengthFails)
 }
 
 /* ===================================================================
+ * Encoder failures
+ * =================================================================== */
+
+/*
+ * A failure inside the codec is reported as -1, like every other
+ * TIFFWriteScanline() error (issue #1004; it used to be returned as 0).
+ * A raw buffer of exactly one row makes DumpModeEncode() flush each row
+ * as it is encoded, so a failing client write fails the encoder.
+ */
+TEST(ScanlineIOWrite, EncoderFlushFailureReturnsMinusOne)
+{
+    const Config c = {"Grey8", 16, 4, 1, 8, PLANARCONFIG_CONTIG, 4};
+    MemoryTiff mt;
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(setImage(tif.get(), c));
+    ASSERT_EQ(TIFFWriteBufferSetup(tif.get(), nullptr,
+                                   static_cast<tmsize_t>(scanlineBytes(c))),
+              1);
+    auto row0 = expectedRow(c, 0, 0);
+    ASSERT_EQ(TIFFWriteScanline(tif.get(), row0.data(), 0, 0), 1);
+
+    mt.failWritesAfter(0);
+    for (uint32_t row = 1; row < c.length; row++)
+    {
+        auto buf = expectedRow(c, row, 0);
+        const Mark m = mark(cap);
+        EXPECT_EQ(TIFFWriteScanline(tif.get(), buf.data(), row, 0), -1)
+            << "row " << row;
+        EXPECT_TRUE(anyContains(errorsSince(cap, m), "Write error"))
+            << "row " << row;
+    }
+    mt.resetFaults();
+}
+
+/* ===================================================================
  * Wrong-mode handles
  * =================================================================== */
 

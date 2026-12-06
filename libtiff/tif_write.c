@@ -289,7 +289,8 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
 
     /* we are now poised at the beginning of the next row */
     tif->tif_dir.td_row = row + 1;
-    return (status);
+    /* Report every encoder failure as -1, like the earlier checks. */
+    return (status > 0 ? 1 : -1);
 }
 /**
  * @brief Reserve raw output capacity for a possible strile rewrite.
@@ -487,7 +488,9 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
     }
     tif->tif_postdecode(tif, (uint8_t *)data, cc);
 
-    if (!(*tif->tif_encodestrip)(tif, (uint8_t *)data, cc, sample))
+    /* Encoders return 1 on success and 0 on failure; also treat a negative
+     * value from an externally registered codec as failure. */
+    if ((*tif->tif_encodestrip)(tif, (uint8_t *)data, cc, sample) <= 0)
     {
         return ((tmsize_t)-1);
     }
@@ -759,7 +762,9 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
     }
     tif->tif_postdecode(tif, (uint8_t *)data, cc);
 
-    if (!(*tif->tif_encodetile)(tif, (uint8_t *)data, cc, sample))
+    /* Encoders return 1 on success and 0 on failure; also treat a negative
+     * value from an externally registered codec as failure. */
+    if ((*tif->tif_encodetile)(tif, (uint8_t *)data, cc, sample) <= 0)
     {
         return ((tmsize_t)-1);
     }

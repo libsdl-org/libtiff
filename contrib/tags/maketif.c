@@ -65,7 +65,7 @@ void WriteImage(TIFF *tif)
     memset(buffer, 0, sizeof(buffer));
     for (i = 0; i < HEIGHT; i++)
     {
-        if (!TIFFWriteScanline(tif, buffer, i, 0))
+        if (TIFFWriteScanline(tif, buffer, i, 0) < 0)
         {
             TIFFErrorExtR(tif, "WriteImage", "failure in WriteScanline\n");
         }

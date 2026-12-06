@@ -103,7 +103,13 @@ uint64_t _TIFFAdd64(TIFF *tif, uint64_t first, uint64_t second,
 tmsize_t _TIFFMultiplySSize(TIFF *tif, tmsize_t first, tmsize_t second,
                             const char *where)
 {
-    if (first <= 0 || second <= 0)
+    /* A zero operand is usually a size that has already failed and been
+     * reported, so return 0 silently, as _TIFFMultiply32/64() do. */
+    if (first == 0 || second == 0)
+    {
+        return 0;
+    }
+    if (first < 0 || second < 0)
     {
         if (tif != NULL && where != NULL)
         {

@@ -239,13 +239,31 @@ TEST_F(AuxTest, MultiplySSizeNormal)
 
 TEST_F(AuxTest, MultiplySSizeZeroAndNegativeRejected)
 {
+    /* A zero operand is rejected silently, as by _TIFFMultiply32/64():
+     * it is usually a size that has already failed and been reported
+     * (issue #1011).  Only negative operands are reported. */
     EXPECT_EQ(_TIFFMultiplySSize(tif_, 0, 5, "SSizeMod"), 0);
+    EXPECT_EQ(_TIFFMultiplySSize(tif_, 5, 0, "SSizeMod"), 0);
+    EXPECT_EQ(_TIFFMultiplySSize(tif_, 0, 0, "SSizeMod"), 0);
+    EXPECT_EQ(_TIFFMultiplySSize(tif_, 0, -1, "SSizeMod"), 0);
+    EXPECT_TRUE(capture_.errors().empty());
+    EXPECT_EQ(_TIFFMultiplySSize(tif_, -1, 5, "SSizeMod"), 0);
     EXPECT_TRUE(capture_.errorsContain("Invalid argument"));
     EXPECT_TRUE(capture_.errorsContain("SSizeMod"));
-    EXPECT_EQ(_TIFFMultiplySSize(tif_, 5, 0, "SSizeMod"), 0);
-    EXPECT_EQ(_TIFFMultiplySSize(tif_, -1, 5, "SSizeMod"), 0);
     EXPECT_EQ(_TIFFMultiplySSize(tif_, 5, -1, "SSizeMod"), 0);
-    EXPECT_EQ(capture_.errors().size(), 4u);
+    EXPECT_EQ(capture_.errors().size(), 2u);
+}
+
+TEST_F(AuxTest, MultiplySSizeChainedFailureReportsOnce)
+{
+    /* An overflow fed into a second multiplication is reported once,
+     * not again as an invalid argument (issue #1011). */
+    const tmsize_t first =
+        _TIFFMultiplySSize(tif_, TIFF_TMSIZE_T_MAX, 2, "SSizeMod");
+    EXPECT_EQ(first, 0);
+    EXPECT_EQ(_TIFFMultiplySSize(tif_, first, 4, "SSizeMod"), 0);
+    ASSERT_EQ(capture_.errors().size(), 1u);
+    EXPECT_TRUE(capture_.errorsContain("Integer overflow"));
 }
 
 TEST_F(AuxTest, MultiplySSizeOverflow)
@@ -386,12 +404,15 @@ TEST_F(AuxTest, ComputeRowOffset)
 
 TEST_F(AuxTest, ComputeRowOffsetRejected)
 {
+    /* A zero stride (an already-failed scanline size) is rejected
+     * silently, as by _TIFFMultiplySSize() (issue #1011). */
     EXPECT_EQ(_TIFFComputeRowOffset(tif_, 0, 3, "RowMod"), 0);
+    EXPECT_TRUE(capture_.errors().empty());
     EXPECT_EQ(_TIFFComputeRowOffset(tif_, -1, 3, "RowMod"), 0);
     EXPECT_TRUE(capture_.errorsContain("Invalid argument"));
     EXPECT_EQ(_TIFFComputeRowOffset(tif_, TIFF_TMSIZE_T_MAX, 2, "RowMod"), 0);
     EXPECT_TRUE(capture_.errorsContain("Integer overflow"));
-    EXPECT_EQ(capture_.errors().size(), 3u);
+    EXPECT_EQ(capture_.errors().size(), 2u);
 }
 
 /* ---- _TIFFComputeBitOffset ------------------------------------------- */

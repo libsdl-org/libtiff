@@ -269,6 +269,16 @@ Bug fixes:
   LIBTIFF_JPEGMAXALLOWEDSCANNUMBER environment variables strictly, rejecting
   malformed and negative values
 
+* TIFFWriteScanline(): return -1, as documented, when the codec fails to encode
+  the row or to write buffered data, instead of 0. Callers that test for a
+  negative result, as the manual and most tools do, now see these errors;
+  callers that tested for 0 must test for a negative result instead. pal2rgb
+  now detects write errors reported as -1 (:issue:`1004`)
+
+* TIFFWriteEncodedStrip(), TIFFWriteEncodedTile(), TIFFWriteTile(): return -1
+  when the compression scheme has no encoder (an unknown or unconfigured scheme)
+  instead of the input byte count with nothing stored (:issue:`974`)
+
 Other changes:
 
 * The memory used to track directories now counts against the per-handle memory
