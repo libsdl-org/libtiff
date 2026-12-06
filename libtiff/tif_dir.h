@@ -1065,33 +1065,6 @@ extern "C"
     extern int _TIFFMergeFields(TIFF *tif, const TIFFField info[], uint32_t n);
 
     /**
-     * @brief Find a typed field or register an anonymous replacement.
-     * @ingroup libtiff_private_fields
-     *
-     * Existing matches remain borrowed. If absent, allocates an anonymous
-     * descriptor/name and merges it into the handle table, which owns it on
-     * success. On merge failure the newly allocated descriptor/name is freed
-     * with _TIFFFreeAnonField(); table state follows _TIFFMergeFields(). No
-     * new ownership is returned on failure. Diagnostics
-     * follow the allocation/merge helpers. Existing tag numbers prevent a
-     * different type from actually being added, so use only for genuinely
-     * unknown tags or matching registered types (see @return).
-     *
-     * @param[in,out] tif Non-NULL live TIFF handle; accessed without internal
-     * locking.
-     * @param[in] tag Tag number to find/register.
-     * @param[in] dt Required on-disk type.
-     * @return Borrowed descriptor on success, or NULL on allocation/merge
-     * failure; valid until relevant table/handle cleanup. If the tag is
-     * already registered with a different type, the returned descriptor is a
-     * new anonymous descriptor that was not added to the table; it is not
-     * released by field-table or handle cleanup (it leaks), and later lookups
-     * return the existing descriptor.
-     */
-    extern const TIFFField *_TIFFFindOrRegisterField(TIFF *tif, uint32_t tag,
-                                                     TIFFDataType dt);
-
-    /**
      * @brief Allocate a counted anonymous field descriptor.
      * @ingroup libtiff_private_fields
      *
