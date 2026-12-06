@@ -355,6 +355,11 @@ Bug fixes:
   Fax3 files) or reports "not supported by codec" errors; TIFFGetField() reports
   a codec tag of another compression scheme as not set (:issue:`992`)
 
+* TIFFFillTile(): report a read error when a memory-mapped tile runs past the
+  end of the file, as TIFFFillStrip() does for strips, instead of failing
+  silently; both now report 0 bytes rather than a wrapped count when the data
+  offset is past the end of the file (:issue:`1049`)
+
 Other changes:
 
 * The memory used to track directories now counts against the per-handle memory

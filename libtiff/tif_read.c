@@ -1107,20 +1107,22 @@ tmsize_t TIFFReadRawStrip(TIFF *tif, uint32_t strip, void *buf, tmsize_t size)
     return (TIFFReadRawStrip1(tif, strip, buf, bytecountm, module));
 }
 /**
- * @brief Subtract unsigned offsets with intentional modular arithmetic.
+ * @brief Count the mapped bytes available from a file offset.
  * @ingroup libtiff_private_image_transfers
  *
- * Pure modulo-2^64 subtraction, without overflow rejection, diagnostics,
- * allocation, state, or ownership effects; unsigned-overflow
- * instrumentation is disabled for this helper.
+ * Used for the "Read error" diagnostic when a strip or tile does not fit
+ * in the memory mapping. Pure; no diagnostics, allocation or state changes.
  *
- * @param[in] a Unsigned minuend.
- * @param[in] b Unsigned subtrahend.
- * @return Wrapped unsigned difference.
+ * @param[in] tif Non-NULL TIFF handle with a current mapping size.
+ * @param[in] offset File offset of the strip or tile.
+ * @return Bytes between offset and the end of the mapping, or 0 when
+ * offset is at or past the end.
  */
-
-TIFF_NOSANITIZE_UNSIGNED_INT_OVERFLOW
-static uint64_t NoSanitizeSubUInt64(uint64_t a, uint64_t b) { return a - b; }
+static uint64_t MappedBytesAvailable(const TIFF *tif, uint64_t offset)
+{
+    return offset < (uint64_t)tif->tif_size ? (uint64_t)tif->tif_size - offset
+                                            : 0;
+}
 /**
  * @brief Load raw strip bytes and initialise codec decoding.
  * @ingroup libtiff_private_image_transfers
@@ -1238,8 +1240,7 @@ int TIFFFillStrip(TIFF *tif, uint32_t strip)
                     "Read error on strip %" PRIu32 "; "
                     "got %" PRIu64 " bytes, expected %" PRIu64,
                     strip,
-                    NoSanitizeSubUInt64((uint64_t)tif->tif_size,
-                                        TIFFGetStrileOffset(tif, strip)),
+                    MappedBytesAvailable(tif, TIFFGetStrileOffset(tif, strip)),
                     bytecount);
                 tif->tif_dir.td_curstrip = NOSTRIP;
                 return (0);
@@ -1847,6 +1848,18 @@ int TIFFFillTile(TIFF *tif, uint32_t tile)
                 TIFFGetStrileOffset(tif, tile) >
                     (uint64_t)tif->tif_size - bytecount)
             {
+                /*
+                 * This error message might seem strange, but
+                 * it's what would happen if a read were done
+                 * instead.
+                 */
+                TIFFErrorExtR(
+                    tif, module,
+                    "Read error on tile %" PRIu32 "; "
+                    "got %" PRIu64 " bytes, expected %" PRIu64,
+                    tile,
+                    MappedBytesAvailable(tif, TIFFGetStrileOffset(tif, tile)),
+                    bytecount);
                 tif->tif_dir.td_curtile = NOTILE;
                 return (0);
             }
