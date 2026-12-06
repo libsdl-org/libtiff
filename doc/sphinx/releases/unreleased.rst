@@ -410,6 +410,11 @@ Bug fixes:
 
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
 
+* tiffgt: accept the documented -c and -r options, and document them and -f as
+  having no effect, since tiffgt always uses a full colour window and runs in
+  the foreground; remove the unimplemented c and r keys from the manual page
+  (:issue:`1053`)
+
 * tiff2bw, tiff2ps, tiffcrop: harden multiplication overflow cases (:issue:`874`)
 
 * pal2rgb, raw2tiff, tiffmedian: check allocation failures (:issue:`872`)
