@@ -539,14 +539,15 @@ TEST(YCbCrFormats, OddSizedStripReadsCompletely)
 /*
  * A subsampling without a dedicated put routine.  (2, 4) is accepted by
  * the size computations (both factors are in {1, 2, 4}) but has no entry
- * in PickContigCase's switch, and there is no generic fallback routine.
+ * in the contiguous put routine table, and there is no generic fallback
+ * routine.
  *
- * Surprise: TIFFRGBAImageOK answers 1 for this image (its YCBCR case
- * checks nothing), yet TIFFRGBAImageBegin fails with "Sorry, can not
- * handle image" (PickContigCase, tif_getimage.c) and TIFFReadRGBAImage
- * returns 0 without writing the raster.  OK and Begin disagree.
+ * Regression test for #1029: TIFFRGBAImageOK used to answer 1 for this
+ * image (its YCbCr case checked nothing) while TIFFRGBAImageBegin failed.
+ * Both now reject it with the same specific message, and
+ * TIFFReadRGBAImage reports that message without writing the raster.
  */
-TEST(YCbCrFormats, UnsupportedSubsamplingOkButBeginFails)
+TEST(YCbCrFormats, UnsupportedSubsamplingRejectedByOkAndBegin)
 {
     const uint16_t hor = 2, ver = 4;
     const uint32_t w = 4, h = 4;
@@ -557,22 +558,219 @@ TEST(YCbCrFormats, UnsupportedSubsamplingOkButBeginFails)
     auto tif = adopt(mt.open("r", cap.options()));
     ASSERT_NE(tif, nullptr);
 
+    const char *const kMsg = "Sorry, can not handle YCbCr image with "
+                             "subsampling (2,4) and Planarconfiguration=1";
     char emsg[kEmsgSize] = "";
-    EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 1);
-    EXPECT_STREQ(emsg, "");
+    EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 0);
+    EXPECT_STREQ(emsg, kMsg);
 
     char bmsg[kEmsgSize] = "";
     TIFFRGBAImage img;
     EXPECT_EQ(TIFFRGBAImageBegin(&img, tif.get(), 0, bmsg), 0);
-    EXPECT_STREQ(bmsg, "Sorry, can not handle image");
+    EXPECT_STREQ(bmsg, kMsg);
+    EXPECT_TRUE(cap.errors().empty());
 
     std::vector<uint32_t> raster(size_t{w} * h, kPoison);
     EXPECT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 0), 0);
     EXPECT_EQ(raster, std::vector<uint32_t>(size_t{w} * h, kPoison));
     ASSERT_EQ(cap.errors().size(), 1u);
-    EXPECT_TRUE(
-        isDiag(cap.errors()[0], "memory.tif", {"can not handle image"}));
+    EXPECT_TRUE(isDiag(cap.errors()[0], "memory.tif", {kMsg}));
     EXPECT_TRUE(cap.warnings().empty());
+}
+
+/*
+ * Open the image and require TIFFRGBAImageOK, TIFFRGBAImageBegin and
+ * TIFFReadRGBAImage to agree on whether it can be read (#1029).  When it
+ * cannot, OK and Begin must give the same reason, containing `reason`.
+ */
+void expectOkAndBeginAgree(MemoryTiff &mt, uint32_t w, uint32_t h,
+                           bool supported, const char *reason)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+
+    char emsg[kEmsgSize] = "";
+    EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), supported ? 1 : 0) << emsg;
+
+    char bmsg[kEmsgSize] = "";
+    TIFFRGBAImage img;
+    const int begun = TIFFRGBAImageBegin(&img, tif.get(), 0, bmsg);
+    EXPECT_EQ(begun, supported ? 1 : 0) << bmsg;
+    if (begun)
+    {
+        TIFFRGBAImageEnd(&img);
+    }
+    if (supported)
+    {
+        EXPECT_STREQ(emsg, "");
+        EXPECT_STREQ(bmsg, "");
+    }
+    else
+    {
+        EXPECT_STREQ(emsg, bmsg);
+        EXPECT_NE(std::strstr(emsg, reason), nullptr) << emsg;
+    }
+
+    std::vector<uint32_t> raster(size_t{w} * h, kPoison);
+    EXPECT_EQ(TIFFReadRGBAImage(tif.get(), w, h, raster.data(), 1),
+              supported ? 1 : 0);
+    if (supported)
+    {
+        EXPECT_TRUE(cap.errors().empty());
+    }
+    else
+    {
+        EXPECT_EQ(raster, std::vector<uint32_t>(size_t{w} * h, kPoison));
+        ASSERT_EQ(cap.errors().size(), 1u);
+        EXPECT_TRUE(isDiag(cap.errors()[0], "memory.tif", {reason}));
+    }
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+/*
+ * Every pair of subsampling factors in {1, 2, 4} on contiguous data.  The
+ * pairs with a put routine (all except those whose vertical factor exceeds
+ * the horizontal one, other than (1, 2)) are accepted and read; (1, 4) and
+ * (2, 4) are rejected by both OK and Begin.
+ */
+TEST(YCbCrFormats, OkAndBeginAgreeOnContigSubsampling)
+{
+    for (uint16_t hor : {uint16_t{1}, uint16_t{2}, uint16_t{4}})
+    {
+        for (uint16_t ver : {uint16_t{1}, uint16_t{2}, uint16_t{4}})
+        {
+            SCOPED_TRACE(testing::Message() << hor << "x" << ver);
+            const bool supported = !(ver == 4 && hor < 4);
+            const uint32_t w = 8, h = 8;
+            const YCbCrPlan plan = standardPlan(hor, ver);
+            MemoryTiff mt;
+            ASSERT_NO_FATAL_FAILURE(
+                buildYCbCrStripFile(mt, plan, w, h, hor, ver, h));
+            ASSERT_NO_FATAL_FAILURE(expectOkAndBeginAgree(
+                mt, w, h, supported, "can not handle YCbCr image"));
+            if (supported)
+            {
+                ASSERT_NO_FATAL_FAILURE(
+                    expectWholeImageMatchesPlan(mt, plan, w, h));
+            }
+        }
+    }
+}
+
+/*
+ * A supported contiguous subsampling on an image smaller than one block in
+ * either direction is rejected by both OK and Begin (the put routines
+ * assume at least one whole block); images at least one block in size are
+ * accepted.
+ */
+TEST(YCbCrFormats, OkAndBeginAgreeOnImageSmallerThanBlock)
+{
+    struct Case
+    {
+        uint16_t hor;
+        uint16_t ver;
+    };
+    for (const Case &c : {Case{4, 4}, Case{4, 2}, Case{4, 1}, Case{2, 2},
+                          Case{2, 1}, Case{1, 2}, Case{1, 1}})
+    {
+        for (uint32_t w = 1; w <= 4; w++)
+        {
+            for (uint32_t h = 1; h <= 4; h++)
+            {
+                SCOPED_TRACE(testing::Message() << c.hor << "x" << c.ver
+                                                << " on " << w << "x" << h);
+                const bool supported = w >= c.hor && h >= c.ver;
+                const YCbCrPlan plan = standardPlan(c.hor, c.ver);
+                MemoryTiff mt;
+                ASSERT_NO_FATAL_FAILURE(
+                    buildYCbCrStripFile(mt, plan, w, h, c.hor, c.ver, h));
+                ASSERT_NO_FATAL_FAILURE(expectOkAndBeginAgree(
+                    mt, w, h, supported, "incompatible with image size"));
+            }
+        }
+    }
+}
+
+/*
+ * Write a separate-planar 8-bit YCbCr image of zero samples with the given
+ * subsampling tag, through the ordinary writer.
+ */
+void writeSeparateYCbCr(MemoryTiff &mt, uint32_t w, uint32_t h, uint16_t hor,
+                        uint16_t ver)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("wl", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_NO_FATAL_FAILURE(
+        setTags(tif.get(),
+                Spec{w, h, 3, 8, PHOTOMETRIC_YCBCR, 0, PLANARCONFIG_SEPARATE}));
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_YCBCRSUBSAMPLING, hor, ver), 1);
+    const tmsize_t size = TIFFStripSize(tif.get());
+    ASSERT_GT(size, 0);
+    std::vector<uint8_t> zeros(static_cast<size_t>(size), 0);
+    for (uint32_t strip = 0; strip < TIFFNumberOfStrips(tif.get()); strip++)
+    {
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), strip, zeros.data(), size),
+                  size)
+            << "strip " << strip;
+    }
+    tif.reset();
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_TRUE(cap.warnings().empty());
+}
+
+/*
+ * Separate-planar YCbCr has a put routine only for (1, 1); every other
+ * subsampling is rejected by both OK and Begin.
+ */
+TEST(YCbCrFormats, OkAndBeginAgreeOnSeparateSubsampling)
+{
+    for (uint16_t hor : {uint16_t{1}, uint16_t{2}, uint16_t{4}})
+    {
+        for (uint16_t ver : {uint16_t{1}, uint16_t{2}, uint16_t{4}})
+        {
+            SCOPED_TRACE(testing::Message() << hor << "x" << ver);
+            const bool supported = hor == 1 && ver == 1;
+            const uint32_t w = 8, h = 8;
+            MemoryTiff mt;
+            ASSERT_NO_FATAL_FAILURE(writeSeparateYCbCr(mt, w, h, hor, ver));
+            ASSERT_NO_FATAL_FAILURE(expectOkAndBeginAgree(
+                mt, w, h, supported, "Planarconfiguration=2"));
+        }
+    }
+}
+
+/*
+ * YCbCr conversion needs 8-bit samples; other depths are rejected by both
+ * OK and Begin.  (Contiguous YCbCr with other than three samples per pixel
+ * has no valid strip size, so the library cannot write or read it.)
+ */
+TEST(YCbCrFormats, OkAndBeginAgreeOnSampleDepth)
+{
+    for (uint16_t bps : {uint16_t{4}, uint16_t{16}})
+    {
+        SCOPED_TRACE(testing::Message() << "bps " << bps);
+        const uint32_t w = 2, h = 2;
+        const Spec spec{w, h, 3, bps, PHOTOMETRIC_YCBCR, 0};
+        MemoryTiff mt;
+        {
+            ErrorCapture cap;
+            auto tif = adopt(mt.open("wl", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_NO_FATAL_FAILURE(setTags(tif.get(), spec));
+            ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_YCBCRSUBSAMPLING,
+                                   uint16_t{1}, uint16_t{1}),
+                      1);
+            const tmsize_t size = TIFFStripSize(tif.get());
+            ASSERT_GT(size, 0);
+            std::vector<uint8_t> zeros(static_cast<size_t>(size), 0);
+            ASSERT_EQ(TIFFWriteEncodedStrip(tif.get(), 0, zeros.data(), size),
+                      size);
+        }
+        ASSERT_NO_FATAL_FAILURE(
+            expectOkAndBeginAgree(mt, w, h, false, "Bits/sample"));
+    }
 }
 
 /*

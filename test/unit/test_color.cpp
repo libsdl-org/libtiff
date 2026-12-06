@@ -257,10 +257,10 @@ TEST_F(CIELabSRGB, InitCopiesDisplayAndWhitePoint)
     EXPECT_EQ(cielab_.display.d_Vrwr, 255u);
     EXPECT_EQ(cielab_.display.d_gammaB, 2.4F);
     EXPECT_EQ(cielab_.display.d_mat[0][0], 3.2410F);
-    /* (d_YCR - d_Y0R) / range = 99 / 1500.  Note that the current code
-     * computes gstep and bstep from the red-gun d_YCR/d_Y0R as well; with
-     * the sRGB display all three guns are equal, so this is not visible
-     * here. */
+    /* Each step is that gun's (d_YC - d_Y0) / range = 99 / 1500.  The sRGB
+     * display has equal ranges for all three guns, so the steps are equal;
+     * CIELabCustomDisplay.PerChannelStepsUseOwnLuminanceRange covers
+     * unequal ranges (#972). */
     EXPECT_NEAR(cielab_.rstep, 0.066F, 1e-6F);
     EXPECT_NEAR(cielab_.gstep, 0.066F, 1e-6F);
     EXPECT_NEAR(cielab_.bstep, 0.066F, 1e-6F);
@@ -328,6 +328,51 @@ TEST_F(CIELabSRGB, SaturatedXYZAndChroma)
     XYZ na = labToXYZ(255, -128, 0);
     EXPECT_NEAR(na.X, 39.1433F, 1e-3F);
     expectRGB(xyzToRGB(na.X, na.Y, na.Z), 0, 255, 252);
+}
+
+/*
+ * A display whose three guns have different luminance ranges (#972).  Each
+ * table step must come from its own gun's d_YC/d_Y0 values; previously all
+ * three were computed from red, so green and blue were mis-indexed.
+ */
+TEST(CIELabCustomDisplay, PerChannelStepsUseOwnLuminanceRange)
+{
+    TIFFDisplay display = display_sRGB;
+    display.d_YCR = 100.0F;
+    display.d_YCG = 50.0F;
+    display.d_YCB = 25.0F;
+    display.d_Y0R = 0.0F;
+    display.d_Y0G = 10.0F;
+    display.d_Y0B = 20.0F;
+    display.d_gammaR = 1.0F;
+    display.d_gammaG = 1.0F;
+    display.d_gammaB = 1.0F;
+    float refWhite[3] = {kD65X, kD65Y, kD65Z};
+    TIFFCIELabToRGB cielab;
+    ASSERT_EQ(TIFFCIELabToRGBInit(&cielab, &display, refWhite), 0);
+
+    const float range = static_cast<float>(CIELABTORGB_TABLE_RANGE);
+    EXPECT_NEAR(cielab.rstep, 100.0F / range, 1e-6F);
+    EXPECT_NEAR(cielab.gstep, 40.0F / range, 1e-6F);
+    EXPECT_NEAR(cielab.bstep, 5.0F / range, 1e-6F);
+
+    /* With unit gamma each output is 255 * (Y - Y0) / (YC - Y0) for that
+     * gun's luminance Y = d_mat[gun] . XYZ.  For XYZ (20, 21, 23):
+     *   Yr = 21.0668 -> 255 * 21.0668 / 100 = 53.7 -> 54;
+     *   Yg = 20.9688 -> 255 * 10.9688 / 40 = 69.9 -> 70;
+     *   Yb = 21.1390 -> 255 *  1.1390 /  5 = 58.1 -> 58.
+     * With the red step used for green and blue this gave (54, 28, 3). */
+    uint32_t r = 0xDEADBEEFu, g = 0xDEADBEEFu, b = 0xDEADBEEFu;
+    TIFFXYZToRGB(&cielab, 20.0F, 21.0F, 23.0F, &r, &g, &b);
+    EXPECT_EQ(r, 54u);
+    EXPECT_EQ(g, 70u);
+    EXPECT_EQ(b, 58u);
+
+    /* Luminance below each gun's own d_Y0 clamps to zero output. */
+    TIFFXYZToRGB(&cielab, 0.0F, 0.0F, 0.0F, &r, &g, &b);
+    EXPECT_EQ(r, 0u);
+    EXPECT_EQ(g, 0u);
+    EXPECT_EQ(b, 0u);
 }
 
 } // namespace

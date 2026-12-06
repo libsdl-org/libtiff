@@ -636,14 +636,14 @@ TEST(GetImageOK, YCbCrSubsamplingFactorThreeFailsToOpen)
 }
 
 /*
- * The pinned asymmetry between TIFFRGBAImageOK and the read path: OK does
- * not examine YCbCr subsampling at all, so an openable subsampling without
- * a put routine (2x4, 1x4: valid factors, but vertical exceeds horizontal)
- * passes TIFFRGBAImageOK but fails TIFFRGBAImageBegin with the generic
- * message, and TIFFReadRGBAImage reports it as an error without writing
- * the raster.
+ * An openable subsampling without a put routine (2x4, 1x4: valid factors,
+ * but vertical exceeds horizontal).  Regression test for #1029:
+ * TIFFRGBAImageOK used to pass these, since it did not examine YCbCr
+ * subsampling, while TIFFRGBAImageBegin failed.  Both now reject them with
+ * the same message, and TIFFReadRGBAImage reports it as an error without
+ * writing the raster.
  */
-TEST(GetImageOK, YCbCrUnsupportedSubsamplingPassesOkButFailsBegin)
+TEST(GetImageOK, YCbCrUnsupportedSubsamplingFailsOkAndBegin)
 {
     struct Case
     {
@@ -663,15 +663,19 @@ TEST(GetImageOK, YCbCrUnsupportedSubsamplingPassesOkButFailsBegin)
         auto tif = adopt(mt.open("r", cap.options()));
         ASSERT_NE(tif, nullptr) << c.hor << "x" << c.ver;
 
+        const std::string msg =
+            "Sorry, can not handle YCbCr image with subsampling (" +
+            std::to_string(c.hor) + "," + std::to_string(c.ver) +
+            ") and Planarconfiguration=1";
         char emsg[kEmsgSize] = "";
-        EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 1) << c.hor << "x" << c.ver;
-        EXPECT_STREQ(emsg, "");
+        EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 0) << c.hor << "x" << c.ver;
+        EXPECT_EQ(std::string(emsg), msg);
 
         char bmsg[kEmsgSize] = "";
         TIFFRGBAImage img;
         EXPECT_EQ(TIFFRGBAImageBegin(&img, tif.get(), 0, bmsg), 0)
             << c.hor << "x" << c.ver;
-        EXPECT_STREQ(bmsg, "Sorry, can not handle image");
+        EXPECT_EQ(std::string(bmsg), msg);
         EXPECT_TRUE(cap.errors().empty()) << c.hor << "x" << c.ver;
 
         const Mark m = mark(cap);
@@ -680,8 +684,7 @@ TEST(GetImageOK, YCbCrUnsupportedSubsamplingPassesOkButFailsBegin)
             << c.hor << "x" << c.ver;
         const auto errors = errorsSince(cap, m);
         ASSERT_EQ(errors.size(), 1u) << c.hor << "x" << c.ver;
-        EXPECT_TRUE(
-            isDiag(errors[0], "memory.tif", {"Sorry, can not handle image"}));
+        EXPECT_TRUE(isDiag(errors[0], "memory.tif", {msg.c_str()}));
         EXPECT_EQ(raster, std::vector<uint32_t>(64, kPoison))
             << c.hor << "x" << c.ver;
     }
@@ -689,11 +692,11 @@ TEST(GetImageOK, YCbCrUnsupportedSubsamplingPassesOkButFailsBegin)
 
 /*
  * A supported subsampling that is larger than the image (2x2 on a 1x1
- * image) also passes TIFFRGBAImageOK but fails TIFFRGBAImageBegin; this
- * rejection reports a specific error through the handler in addition to
- * the generic emsg text.
+ * image).  Regression test for #1029: TIFFRGBAImageOK used to pass it
+ * while TIFFRGBAImageBegin failed.  Both now reject it with the specific
+ * reason in emsg, and neither reports through the error handler.
  */
-TEST(GetImageOK, YCbCrSubsamplingLargerThanImageFailsBegin)
+TEST(GetImageOK, YCbCrSubsamplingLargerThanImageFailsOkAndBegin)
 {
     MemoryTiff mt;
     mt.data() = rawFileBytes(
@@ -703,17 +706,17 @@ TEST(GetImageOK, YCbCrSubsamplingLargerThanImageFailsBegin)
     auto tif = adopt(mt.open("r", cap.options()));
     ASSERT_NE(tif, nullptr);
 
+    const char *const kMsg =
+        "YCbCr subsampling (2,2) incompatible with image size 1x1";
     char emsg[kEmsgSize] = "";
-    EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 1);
-    EXPECT_STREQ(emsg, "");
+    EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 0);
+    EXPECT_STREQ(emsg, kMsg);
 
     char bmsg[kEmsgSize] = "";
     TIFFRGBAImage img;
     EXPECT_EQ(TIFFRGBAImageBegin(&img, tif.get(), 0, bmsg), 0);
-    EXPECT_STREQ(bmsg, "Sorry, can not handle image");
-    ASSERT_EQ(cap.errors().size(), 1u);
-    EXPECT_TRUE(isDiag(cap.errors()[0], "memory.tif",
-                       {"incompatible with image size"}));
+    EXPECT_STREQ(bmsg, kMsg);
+    EXPECT_TRUE(cap.errors().empty());
     EXPECT_TRUE(cap.warnings().empty());
 }
 

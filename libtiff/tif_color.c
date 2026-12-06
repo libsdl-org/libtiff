@@ -162,10 +162,6 @@ void TIFFXYZToRGB(TIFFCIELabToRGB *cielab, float X, float Y, float Z,
 /*
  * Allocate conversion state structures and make look_up tables for
  * the Yr,Yb,Yg <=> r,g,b conversions.
- *
- * Note: gstep and bstep are currently computed from the red display values
- * (d_YCR - d_Y0R), the same as rstep, rather than from the green and blue
- * values. This is a known discrepancy, recorded for a separate code fix.
  */
 int TIFFCIELabToRGBInit(TIFFCIELabToRGB *cielab, const TIFFDisplay *display,
                         float *refWhite)
@@ -190,7 +186,7 @@ int TIFFCIELabToRGBInit(TIFFCIELabToRGB *cielab, const TIFFDisplay *display,
     /* Green */
     dfGamma = 1.0 / (double)cielab->display.d_gammaG;
     cielab->gstep =
-        (cielab->display.d_YCR - cielab->display.d_Y0R) / (float)cielab->range;
+        (cielab->display.d_YCG - cielab->display.d_Y0G) / (float)cielab->range;
     for (i = 0; i <= (size_t)cielab->range; i++)
     {
         cielab->Yg2g[i] = (float)cielab->display.d_Vrwg *
@@ -200,7 +196,7 @@ int TIFFCIELabToRGBInit(TIFFCIELabToRGB *cielab, const TIFFDisplay *display,
     /* Blue */
     dfGamma = 1.0 / (double)cielab->display.d_gammaB;
     cielab->bstep =
-        (cielab->display.d_YCR - cielab->display.d_Y0R) / (float)cielab->range;
+        (cielab->display.d_YCB - cielab->display.d_Y0B) / (float)cielab->range;
     for (i = 0; i <= (size_t)cielab->range; i++)
     {
         cielab->Yb2b[i] = (float)cielab->display.d_Vrwb *
