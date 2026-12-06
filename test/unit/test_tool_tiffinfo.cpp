@@ -289,6 +289,9 @@ TEST(TiffinfoUsage, HelpOptionPrintsUsageOnStdoutAndSucceeds)
                                  "counts"),
               std::string::npos)
         << result.output;
+    EXPECT_NE(result.output.find(" -h\t\tdisplay this help and exit"),
+              std::string::npos)
+        << result.output;
 }
 
 TEST(TiffinfoUsage, UnknownOptionFailsWithUsage)
@@ -302,6 +305,22 @@ TEST(TiffinfoUsage, UnknownOptionFailsWithUsage)
     EXPECT_NE(result.errors.find("usage: tiffinfo [options] input..."),
               std::string::npos)
         << result.errors;
+}
+
+TEST(TiffinfoUsage, RemovedOptionsFailWithUsage)
+{
+    /* Regression test for #1019: -S, -l, -m and -v were accepted and
+     * silently ignored, as remnants of historical options. */
+    for (const char *opt : {"-S", "-l", "-m", "-v"})
+    {
+        const ToolResult result = runTiffinfo({opt, "whatever.tif"});
+        EXPECT_EQ(result.exitCode, 1) << opt;
+        EXPECT_FALSE(result.signalled) << opt;
+        EXPECT_TRUE(result.output.empty()) << opt << ": " << result.output;
+        EXPECT_NE(result.errors.find("usage: tiffinfo [options] input..."),
+                  std::string::npos)
+            << opt << ": " << result.errors;
+    }
 }
 
 TEST(TiffinfoUsage, BadOptionArgumentsFailWithUsage)
@@ -722,13 +741,15 @@ TEST(TiffinfoOptions, MemoryLimitBlocksOversizeStripRead)
         << blocked.errors;
     EXPECT_TRUE(hasLine(blocked.output, "  Image Width: 2048 Image Length: "
                                         "1024"));
-    /*
-     * Surprise: refusing the strip read because of the -M limit is
-     * reported on stderr by tiffinfo itself (not through the library's
-     * error handler), so the exit status stays 0 even though the
-     * requested data read was never performed.
-     */
-    EXPECT_EQ(blocked.exitCode, 0) << "see Surprise comment";
+    /* Regression test for #1035: the refused read used to exit 0. */
+    EXPECT_EQ(blocked.exitCode, 1);
+
+    /* The raw data read path refuses the same strip. */
+    const ToolResult blockedRaw =
+        runTiffinfo({"-M", "1", "-r", "-D", file.path()});
+    EXPECT_NE(blockedRaw.errors.find("over memory limit"), std::string::npos)
+        << blockedRaw.errors;
+    EXPECT_EQ(blockedRaw.exitCode, 1);
 
     const ToolResult allowed = runTiffinfo({"-M", "4", "-D", file.path()});
     EXPECT_EQ(allowed.exitCode, 0);
@@ -826,22 +847,111 @@ TEST(TiffinfoDirectories, NumericOptionSelectsOneDirectory)
         << result.output;
 }
 
-TEST(TiffinfoDirectories, OutOfRangeDirectoryNumberFailsSilently)
+TEST(TiffinfoDirectories, OutOfRangeDirectoryNumberFailsWithDiagnostic)
 {
     TempFile file("tiffinfo-dirrange.tif");
     ASSERT_NO_FATAL_FAILURE(writeMultiDirFile(file.path(), {4, 5, 6}));
 
-    /*
-     * Surprise: selecting a directory past the end of the chain prints
-     * nothing at all and still exits 0.  TIFFSetDirectory() fails
-     * without reporting through the error handler, and tiffinfo checks
-     * only the handler-set status.
-     */
+    /* Regression test for #1018: selecting a directory past the end of
+     * the chain used to print nothing at all and exit 0. */
     const ToolResult result = runTiffinfo({"-9", file.path()});
-    EXPECT_EQ(result.exitCode, 0) << "see Surprise comment";
+    EXPECT_EQ(result.exitCode, 1);
     EXPECT_FALSE(result.signalled);
     EXPECT_TRUE(result.output.empty()) << "stdout was: " << result.output;
+    EXPECT_NE(result.errors.find("Directory 9 does not exist"),
+              std::string::npos)
+        << result.errors;
+}
+
+TEST(TiffinfoDirectories, MultiDigitDirectoryNumberSelectsOneDirectory)
+{
+    TempFile file("tiffinfo-dirmulti.tif");
+    std::vector<uint32_t> widths;
+    for (uint32_t w = 1; w <= 13; w++)
+    {
+        widths.push_back(w);
+    }
+    ASSERT_NO_FATAL_FAILURE(writeMultiDirFile(file.path(), widths));
+
+    const ToolResult result = runTiffinfo({"-12", file.path()});
+    EXPECT_EQ(result.exitCode, 0);
     EXPECT_TRUE(result.errors.empty()) << "stderr was: " << result.errors;
+    EXPECT_TRUE(hasLine(result.output, "  Image Width: 13 Image Length: 1"))
+        << result.output;
+    EXPECT_EQ(countOf(result.output, "Image Width:"), 1u) << result.output;
+
+    /* Digits in separate arguments are separate numbers: the last wins. */
+    const ToolResult last = runTiffinfo({"-12", "-3", file.path()});
+    EXPECT_EQ(last.exitCode, 0);
+    EXPECT_TRUE(hasLine(last.output, "  Image Width: 4 Image Length: 1"))
+        << last.output;
+    EXPECT_EQ(countOf(last.output, "Image Width:"), 1u) << last.output;
+
+    /* A digit after another option letter in the same argument. */
+    const ToolResult combined = runTiffinfo({"-s10", file.path()});
+    EXPECT_EQ(combined.exitCode, 0);
+    EXPECT_TRUE(hasLine(combined.output, "  Image Width: 11 Image Length: 1"))
+        << combined.output;
+    EXPECT_NE(combined.output.find("  1 Strips:"), std::string::npos)
+        << combined.output;
+}
+
+TEST(TiffinfoDirectories, DirectoryNumberAfterFileNameSelectsOneDirectory)
+{
+    TempFile file("tiffinfo-dirafter.tif");
+    std::vector<uint32_t> widths;
+    for (uint32_t w = 1; w <= 13; w++)
+    {
+        widths.push_back(w);
+    }
+    ASSERT_NO_FATAL_FAILURE(writeMultiDirFile(file.path(), widths));
+
+    /* Only a permuting getopt() (glibc) accepts options after an operand;
+     * the others stop at the file name and take "-1" as a second file. */
+    const ToolResult probe = runTiffinfo({file.path(), "-1"});
+    if (probe.exitCode != 0)
+    {
+        GTEST_SKIP() << "getopt() does not permute arguments";
+    }
+    EXPECT_TRUE(hasLine(probe.output, "  Image Width: 2 Image Length: 1"))
+        << probe.output;
+
+    /* Regression test: glibc skips the operand before returning the first
+     * digit, which was taken as the last letter of its argument, so this
+     * selected directory 2. */
+    const ToolResult result = runTiffinfo({file.path(), "-12"});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_TRUE(result.errors.empty()) << "stderr was: " << result.errors;
+    EXPECT_TRUE(hasLine(result.output, "  Image Width: 13 Image Length: 1"))
+        << result.output;
+    EXPECT_EQ(countOf(result.output, "Image Width:"), 1u) << result.output;
+
+    const ToolResult combined = runTiffinfo({file.path(), "-s10"});
+    EXPECT_EQ(combined.exitCode, 0);
+    EXPECT_TRUE(hasLine(combined.output, "  Image Width: 11 Image Length: 1"))
+        << combined.output;
+    EXPECT_NE(combined.output.find("  1 Strips:"), std::string::npos)
+        << combined.output;
+}
+
+TEST(TiffinfoDirectories, TooLargeDirectoryNumberIsRejected)
+{
+    TempFile file("tiffinfo-dirhuge.tif");
+    ASSERT_NO_FATAL_FAILURE(writeMultiDirFile(file.path(), {4}));
+
+    /* Regression test for #965: the number used to be parsed with atoi()
+     * and could overflow before being cast to tdir_t. */
+    for (const char *arg :
+         {"-99999999", "-4294967296", "-99999999999999999999"})
+    {
+        const ToolResult result = runTiffinfo({arg, file.path()});
+        EXPECT_EQ(result.exitCode, 1) << arg;
+        EXPECT_FALSE(result.signalled) << arg;
+        EXPECT_TRUE(result.output.empty()) << arg << ": " << result.output;
+        EXPECT_NE(result.errors.find("Directory number is too large"),
+                  std::string::npos)
+            << arg << ": " << result.errors;
+    }
 }
 
 TEST(TiffinfoDirectories, OffsetOptionSelectsDirectoryByOffset)
@@ -862,6 +972,22 @@ TEST(TiffinfoDirectories, OffsetOptionSelectsDirectoryByOffset)
         << result.output;
     EXPECT_EQ(result.output.find("Image Width: 4"), std::string::npos);
     EXPECT_EQ(result.output.find("=== TIFF directory"), std::string::npos);
+}
+
+TEST(TiffinfoDirectories, UnreadableOffsetFailsWithDiagnostic)
+{
+    TempFile file("tiffinfo-badoff.tif");
+    ASSERT_NO_FATAL_FAILURE(writeMultiDirFile(file.path(), {4, 5, 6}));
+
+    /* Regression test for #1018: an offset past the end of the file. */
+    const ToolResult result = runTiffinfo({"-o", "1000000", file.path()});
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_FALSE(result.signalled);
+    EXPECT_EQ(result.output.find("Image Width:"), std::string::npos)
+        << result.output;
+    EXPECT_NE(result.errors.find("Cannot read directory at offset 1000000"),
+              std::string::npos)
+        << result.errors;
 }
 
 TEST(TiffinfoDirectories, ExifAndGpsDirectoriesArePrinted)

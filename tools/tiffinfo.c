@@ -71,6 +71,16 @@ static void PrivateErrorHandler(const char *module, const char *fmt, va_list ap)
     status = EXIT_FAILURE;
 }
 
+/* Report a buffer allocation refused because of the -M limit. */
+static void MemoryLimitExceeded(tmsize_t size)
+{
+    fprintf(stderr,
+            "Memory allocation attempt %" TIFF_SSIZE_FORMAT
+            " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
+            size, maxMalloc);
+    status = EXIT_FAILURE;
+}
+
 int main(int argc, char *argv[])
 {
     int dirnum = -1, multiplefiles, c;
@@ -85,9 +95,33 @@ int main(int argc, char *argv[])
     int chopstrips = 0; /* disable strip chopping */
     int warn_about_unknown_tags = FALSE;
     long v;
+    int prev_optind = optind;
+    int arg_index = 0;    /* argv index of the current option letter */
+    int more_letters = 0; /* letters remain in argv[arg_index] */
+    int in_dirnum = 0;    /* the previous option was a digit of -# */
 
-    while ((c = getopt(argc, argv, "f:o:M:cdDSjilmrsvwz0123456789hW")) != -1)
+    while ((c = getopt(argc, argv, "f:o:M:cdDjirswz0123456789hW")) != -1)
     {
+        int continue_dirnum = in_dirnum;
+
+        /* getopt() advances optind only after the last option letter of an
+         * argument, so optind equals the index of the current argument while
+         * letters remain.  When a new argument starts, a permuting getopt()
+         * (glibc) may first skip operands, so find the argument by skipping
+         * non-option arguments from the previous optind, as getopt() does.
+         * Within one argument, getopt() neither skips nor permutes. */
+        if (!more_letters)
+        {
+            arg_index = prev_optind;
+            while (arg_index < argc &&
+                   !(argv[arg_index][0] == '-' && argv[arg_index][1] != '\0'))
+            {
+                arg_index++;
+            }
+        }
+        more_letters = (optind == arg_index);
+        prev_optind = optind;
+        in_dirnum = 0;
         switch (c)
         {
             case '0':
@@ -100,7 +134,22 @@ int main(int argc, char *argv[])
             case '7':
             case '8':
             case '9':
-                dirnum = atoi(&argv[optind - 1][1]);
+                /* getopt() returns the digits of -# one at a time: build up
+                 * the directory number from consecutive digits. */
+                if (!continue_dirnum)
+                {
+                    dirnum = 0;
+                }
+                if (dirnum > ((long)TIFF_MAX_DIR_COUNT - 1 - (c - '0')) / 10)
+                {
+                    fprintf(stderr,
+                            "tiffinfo: Directory number is too large "
+                            "(maximum %ld).\n",
+                            (long)TIFF_MAX_DIR_COUNT - 1);
+                    exit(EXIT_FAILURE);
+                }
+                dirnum = dirnum * 10 + (c - '0');
+                in_dirnum = more_letters;
                 break;
             case 'd':
                 showdata++;
@@ -205,12 +254,28 @@ int main(int argc, char *argv[])
                 {
                     tiffinfo(tif, order, flags, 1);
                 }
+                else
+                {
+                    fprintf(stderr,
+                            "tiffinfo: %s: Directory %d does not exist or "
+                            "cannot be read.\n",
+                            argv[optind], dirnum);
+                    status = EXIT_FAILURE;
+                }
             }
             else if (diroff != 0)
             {
                 if (TIFFSetSubDirectory(tif, diroff))
                 {
                     tiffinfo(tif, order, flags, 1);
+                }
+                else
+                {
+                    fprintf(stderr,
+                            "tiffinfo: %s: Cannot read directory at offset "
+                            "%" PRIu64 ".\n",
+                            argv[optind], diroff);
+                    status = EXIT_FAILURE;
                 }
             }
             else
@@ -297,6 +362,7 @@ int main(int argc, char *argv[])
                                 fprintf(stderr,
                                         "Error: Could not allocate memory for "
                                         "SubIFDs list. SubIFDs not parsed.\n");
+                                status = EXIT_FAILURE;
                             }
                         }
                     }
@@ -320,6 +386,7 @@ static const char usage_info[] =
     " -d		display raw/decoded image data\n"
     " -f lsb2msb	force lsb-to-msb FillOrder for input\n"
     " -f msb2lsb	force msb-to-lsb FillOrder for input\n"
+    " -h		display this help and exit\n"
     " -j		show JPEG tables\n"
     " -o offset	set initial directory offset\n"
     " -r		read/display raw image data instead of decoded data\n"
@@ -328,7 +395,6 @@ static const char usage_info[] =
     " -z		enable strip chopping\n"
     " -M size	set the memory allocation limit in MiB. 0 to disable limit\n"
     " -#		set initial directory (first directory is # 0)\n"
-    " -w		show image data as 16-bit words\n"
     " -W		warn about unknown tags\n";
 
 static void usage(int code)
@@ -368,10 +434,7 @@ static void TIFFReadContigStripData(TIFF *tif)
 
     if (maxMalloc != 0 && stripsize > maxMalloc)
     {
-        fprintf(stderr,
-                "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                stripsize, maxMalloc);
+        MemoryLimitExceeded(stripsize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(stripsize);
@@ -410,6 +473,7 @@ static void TIFFReadContigStripData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 stripsize);
+        status = EXIT_FAILURE;
     }
 }
 
@@ -421,10 +485,7 @@ static void TIFFReadSeparateStripData(TIFF *tif)
 
     if (maxMalloc != 0 && stripsize > maxMalloc)
     {
-        fprintf(stderr,
-                "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                stripsize, maxMalloc);
+        MemoryLimitExceeded(stripsize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(stripsize);
@@ -469,6 +530,7 @@ static void TIFFReadSeparateStripData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 stripsize);
+        status = EXIT_FAILURE;
     }
 }
 
@@ -505,10 +567,7 @@ static void TIFFReadContigTileData(TIFF *tif)
 
     if (maxMalloc != 0 && tilesize > maxMalloc)
     {
-        fprintf(stderr,
-                "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                tilesize, maxMalloc);
+        MemoryLimitExceeded(tilesize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(tilesize);
@@ -524,6 +583,7 @@ static void TIFFReadContigTileData(TIFF *tif)
         if (rowsize == 0 || th > (size_t)(tilesize / rowsize))
         {
             fprintf(stderr, "Cannot display data: th * rowsize > tilesize\n");
+            status = EXIT_FAILURE;
             _TIFFfree(buf);
             return;
         }
@@ -550,6 +610,7 @@ static void TIFFReadContigTileData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 tilesize);
+        status = EXIT_FAILURE;
     }
 }
 
@@ -561,10 +622,7 @@ static void TIFFReadSeparateTileData(TIFF *tif)
 
     if (maxMalloc != 0 && tilesize > maxMalloc)
     {
-        fprintf(stderr,
-                "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                tilesize, maxMalloc);
+        MemoryLimitExceeded(tilesize);
         return;
     }
     buf = (unsigned char *)_TIFFmalloc(tilesize);
@@ -582,6 +640,7 @@ static void TIFFReadSeparateTileData(TIFF *tif)
         if (rowsize == 0 || th > (size_t)(tilesize / rowsize))
         {
             fprintf(stderr, "Cannot display data: th * rowsize > tilesize\n");
+            status = EXIT_FAILURE;
             _TIFFfree(buf);
             return;
         }
@@ -611,6 +670,7 @@ static void TIFFReadSeparateTileData(TIFF *tif)
     {
         fprintf(stderr, "Cannot allocate %" TIFF_SSIZE_FORMAT " bytes.\n",
                 tilesize);
+        status = EXIT_FAILURE;
     }
 }
 
@@ -699,10 +759,7 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
                 tdata_t newbuf;
                 if (maxMalloc != 0 && bytecount > maxMalloc)
                 {
-                    fprintf(stderr,
-                            "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                            " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                            bytecount, maxMalloc);
+                    MemoryLimitExceeded(bytecount);
                     break;
                 }
                 newbuf = _TIFFrealloc(buf, bytecount);
@@ -712,6 +769,7 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
                             "Cannot allocate buffer to read strip %" PRIu32
                             "\n",
                             s);
+                    status = EXIT_FAILURE;
                     break;
                 }
                 bufsize = bytecount;
@@ -720,6 +778,7 @@ static void TIFFReadRawDataStriped(TIFF *tif, int bitrev)
             if (TIFFReadRawStrip(tif, s, buf, bytecount) < 0)
             {
                 fprintf(stderr, "Error reading strip %" PRIu32 "\n", s);
+                status = EXIT_FAILURE;
                 if (stoponerr)
                 {
                     break;
@@ -791,10 +850,7 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
                 tdata_t newbuf;
                 if (maxMalloc != 0 && bytecount > maxMalloc)
                 {
-                    fprintf(stderr,
-                            "Memory allocation attempt %" TIFF_SSIZE_FORMAT
-                            " over memory limit (%" TIFF_SSIZE_FORMAT ")\n",
-                            bytecount, maxMalloc);
+                    MemoryLimitExceeded(bytecount);
                     break;
                 }
                 newbuf = _TIFFrealloc(buf, bytecount);
@@ -803,6 +859,7 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
                     fprintf(stderr,
                             "Cannot allocate buffer to read tile %" PRIu32 "\n",
                             t);
+                    status = EXIT_FAILURE;
                     break;
                 }
                 bufsize = bytecount;
@@ -811,6 +868,7 @@ static void TIFFReadRawDataTiled(TIFF *tif, int bitrev)
             if (TIFFReadRawTile(tif, t, buf, bytecount) < 0)
             {
                 fprintf(stderr, "Error reading tile %" PRIu32 "\n", t);
+                status = EXIT_FAILURE;
                 if (stoponerr)
                 {
                     break;
