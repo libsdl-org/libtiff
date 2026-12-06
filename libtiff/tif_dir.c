@@ -1281,6 +1281,14 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
             /*--: Rational2Double: For Rationals evaluate "set_get_field_type"
              * to determine internal storage size. */
             tv_size = TIFFFieldSetGetSize(fip);
+            /* Fields with no set/get type are stored at field type width. */
+            if (fip->set_get_field_type == TIFF_SETGET_UNDEFINED &&
+                fip->field_type != TIFF_RATIONAL &&
+                fip->field_type != TIFF_SRATIONAL &&
+                TIFFDataWidth(fip->field_type) > tv_size)
+            {
+                tv_size = TIFFDataWidth(fip->field_type);
+            }
             if (tv_size == 0)
             {
                 status = 0;

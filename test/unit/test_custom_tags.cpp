@@ -75,6 +75,15 @@ const TIFFFieldInfo kConflictingBuiltin[] = {
      "UnitTestImageWidth"},
 };
 
+/* Legacy fields whose set/get type is undefined by TIFFMergeFieldInfo(). */
+constexpr uint32_t kLegacySamples = 65301;
+constexpr uint32_t kLegacyCounted = 65302;
+const TIFFFieldInfo kLegacyFields[] = {
+    {kLegacySamples, TIFF_SPP, TIFF_SPP, TIFF_SHORT, FIELD_CUSTOM, 1, 0,
+     "PerSampleShorts"},
+    {kLegacyCounted, 3, 3, TIFF_SHORT, FIELD_CUSTOM, 1, 1, "CountedShorts"},
+};
+
 /* The tag merged by mergingExtender(). */
 const TIFFFieldInfo kExtFields[] = {
     {kExtTag, 1, 1, TIFF_LONG, FIELD_CUSTOM, 1, 0, "UnitTestExtender"},
@@ -222,6 +231,31 @@ void writePlainFile(MemoryTiff &mem, int directories = 1)
 /* ------------------------------------------------------------------ */
 /* TIFFMergeFieldInfo                                                  */
 /* ------------------------------------------------------------------ */
+
+TEST(MergeFieldInfo, LegacyShortArraysKeepTheirElementWidth)
+{
+    MemoryTiff mem;
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("w", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFMergeFieldInfo(tif.get(), kLegacyFields, 2), 0);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_SAMPLESPERPIXEL, uint16_t{3}), 1);
+
+    const uint16_t values[3] = {0x1111, 0x2222, 0x3333};
+    uint16_t *got = nullptr;
+    uint16_t count = 0;
+
+    ASSERT_EQ(TIFFSetField(tif.get(), kLegacySamples, values), 1);
+    ASSERT_EQ(TIFFGetField(tif.get(), kLegacySamples, &got), 1);
+    ASSERT_NE(got, nullptr);
+    EXPECT_EQ(got[2], values[2]);
+
+    ASSERT_EQ(TIFFSetField(tif.get(), kLegacyCounted, 3, values), 1);
+    ASSERT_EQ(TIFFGetField(tif.get(), kLegacyCounted, &count, &got), 1);
+    ASSERT_NE(got, nullptr);
+    EXPECT_EQ(count, 3);
+    EXPECT_EQ(got[2], values[2]);
+}
 
 TEST(MergeFieldInfo, KnownTagIdsAreUnregistered)
 {
