@@ -1068,3 +1068,119 @@ TEST(IfdLoop, WriteLinkLoop)
         }
     }
 }
+
+/* ===================================================================== */
+/* Unknown tags whose anonymous field cannot be registered (issue #983)  */
+/*                                                                       */
+/* Each unknown tag gets an anonymous field definition, which is merged  */
+/* into the handle's field table.  When growing the table fails (here,   */
+/* under a cumulated memory limit, as set by the OSS-Fuzz harnesses),    */
+/* the tag is skipped and the definition must be freed.  A leak shows    */
+/* as TIFFCleanup's "tif_cur_cumulated_mem_alloc" error (and under       */
+/* LeakSanitizer as a leak report).                                      */
+/* ===================================================================== */
+
+namespace
+{
+
+constexpr uint16_t kUnknownTagBase = 65000;
+
+/* `count` unknown SHORT tags, kUnknownTagBase onwards. */
+std::vector<RawTiff::Entry> unknownEntries(const RawTiff &raw, uint16_t count)
+{
+    std::vector<RawTiff::Entry> entries;
+    for (uint16_t i = 0; i < count; i++)
+    {
+        entries.push_back(
+            raw.entryShort(static_cast<uint16_t>(kUnknownTagBase + i), {i}));
+    }
+    return entries;
+}
+
+/* A single-strip image with 20 unknown tags in its main IFD and 200 in its
+ * EXIF IFD, so that reading the EXIF IFD needs the most memory.  Returns
+ * the EXIF IFD offset. */
+uint64_t writeUnknownTagsFile(MemoryTiff &mem)
+{
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const uint64_t strip = raw.addData(kPixels, sizeof(kPixels));
+    RawTiff::IfdOptions exifOpts;
+    exifOpts.linkFromPrevious = false;
+    const uint64_t exif = raw.addIfd(unknownEntries(raw, 200), exifOpts);
+    std::vector<RawTiff::Entry> entries = baseEntries(raw, strip);
+    for (auto &e : unknownEntries(raw, 20))
+    {
+        entries.push_back(std::move(e));
+    }
+    entries.push_back(
+        raw.entryLong(TIFFTAG_EXIFIFD, {static_cast<uint32_t>(exif)}));
+    raw.addIfd(std::move(entries));
+    mem.data() = raw.bytes();
+    return exif;
+}
+
+bool anyContains(const std::vector<std::string> &v, const char *substr)
+{
+    for (const auto &s : v)
+    {
+        if (s.find(substr) != std::string::npos)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+TEST(DirReadMalformedFixed, FailedAnonymousFieldRegistrationDoesNotLeak)
+{
+    MemoryTiff mem;
+    const uint64_t exif = writeUnknownTagsFile(mem);
+
+    /* Sweep the cumulated limit from nothing up to the first limit under
+     * which both directories are read with every unknown tag registered,
+     * so that the field-table growth fails at every unknown tag of both
+     * the main IFD (TIFFReadDirectory) and the EXIF IFD
+     * (TIFFReadCustomDirectory).  A step of 32 bytes keeps the sweep
+     * short while still making the table growth fail after the field
+     * definition has been allocated. */
+    bool mainMergeFailed = false;
+    bool exifMergeFailed = false;
+    for (tmsize_t limit = 32;; limit += 32)
+    {
+        ASSERT_LE(limit, 1000000) << "directories still not read in full";
+        ErrorCapture cap;
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(cap.options(), limit);
+        TIFFOpenOptionsSetWarnAboutUnknownTags(cap.options(), 1);
+        TIFF *tif = mem.open("r", cap.options());
+        bool complete = false;
+        if (tif != nullptr)
+        {
+            const bool mainFailed =
+                anyContains(cap.warnings(), "Registering anonymous field");
+            mainMergeFailed = mainMergeFailed || mainFailed;
+            const size_t before = cap.warnings().size();
+            const int exifRead = TIFFReadEXIFDirectory(tif, exif);
+            const std::vector<std::string> exifWarnings(
+                cap.warnings().begin() + static_cast<std::ptrdiff_t>(before),
+                cap.warnings().end());
+            const bool exifFailed =
+                anyContains(exifWarnings, "Registering anonymous field");
+            exifMergeFailed = exifMergeFailed || exifFailed;
+            complete = exifRead == 1 && !mainFailed && !exifFailed;
+            TIFFClose(tif);
+        }
+        EXPECT_FALSE(anyContains(cap.errors(), "tif_cur_cumulated_mem_alloc"))
+            << "limit " << limit << ": memory still allocated at close\n"
+            << joined(cap.errors());
+        if (complete)
+        {
+            break;
+        }
+    }
+    EXPECT_TRUE(mainMergeFailed)
+        << "no limit made the main IFD's field registration fail";
+    EXPECT_TRUE(exifMergeFailed)
+        << "no limit made the EXIF IFD's field registration fail";
+}

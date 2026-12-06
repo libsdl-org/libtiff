@@ -4084,7 +4084,7 @@ TIFFReadDirEntryFloatArray(TIFF *tif, TIFFDirEntry *direntry, float **value)
         {
             uint32_t *ma;
             int32_t maa;
-            uint32_t mab;
+            int32_t mab;
             float *mb;
             uint32_t n;
             ma = (uint32_t *)origdata;
@@ -4101,7 +4101,8 @@ TIFFReadDirEntryFloatArray(TIFF *tif, TIFFDirEntry *direntry, float **value)
                 {
                     TIFFSwabLong(ma);
                 }
-                mab = *ma++;
+                mab = *(int32_t *)ma;
+                ma++;
                 if (mab == 0)
                 {
                     *mb++ = 0.0;
@@ -4395,7 +4396,7 @@ TIFFReadDirEntryDoubleArray(TIFF *tif, TIFFDirEntry *direntry, double **value)
         {
             uint32_t *ma;
             int32_t maa;
-            uint32_t mab;
+            int32_t mab;
             double *mb;
             uint32_t n;
             ma = (uint32_t *)origdata;
@@ -4412,7 +4413,8 @@ TIFFReadDirEntryDoubleArray(TIFF *tif, TIFFDirEntry *direntry, double **value)
                 {
                     TIFFSwabLong(ma);
                 }
-                mab = *ma++;
+                mab = *(int32_t *)ma;
+                ma++;
                 if (mab == 0)
                 {
                     *mb++ = 0.0;
@@ -4984,7 +4986,7 @@ TIFFReadDirEntryCheckedSrational(TIFF *tif, TIFFDirEntry *direntry,
     }
     else
     {
-        *value = (double)((int32_t)m.i[0]) / (double)m.i[1];
+        *value = (double)((int32_t)m.i[0]) / (double)((int32_t)m.i[1]);
     }
     return (TIFFReadDirEntryErrOk);
 }
@@ -6791,12 +6793,12 @@ int TIFFReadDirectory(TIFF *tif)
                                     " (0x%" PRIx16 ") encountered",
                                     dp->tdir_tag, dp->tdir_tag);
                 }
-                /* the following knowingly leaks the
-                   anonymous field structure */
-                const TIFFField *fld = _TIFFCreateAnonField(
+                TIFFField *fld = _TIFFCreateAnonField(
                     tif, dp->tdir_tag, (TIFFDataType)dp->tdir_type);
                 if (fld == NULL || !_TIFFMergeFields(tif, fld, 1))
                 {
+                    /* Not registered, so still owned here. */
+                    _TIFFFreeAnonField(tif, fld);
                     TIFFWarningExtR(
                         tif, module,
                         "Registering anonymous field with tag %" PRIu16
@@ -7431,13 +7433,21 @@ int TIFFReadDirectory(TIFF *tif)
     if (tif->tif_dir.td_photometric == PHOTOMETRIC_PALETTE &&
         !TIFFFieldSet(tif, FIELD_COLORMAP))
     {
+        /* Keep the image readable, but say that the pixel data is being
+         * reinterpreted: the palette indices are not colour values. */
         if (tif->tif_dir.td_bitspersample >= 8 &&
             tif->tif_dir.td_samplesperpixel == 3)
         {
+            TIFFWarningExtR(tif, module,
+                            "Photometric is Palette but the Colormap tag is "
+                            "missing; treating the image as RGB");
             tif->tif_dir.td_photometric = PHOTOMETRIC_RGB;
         }
         else if (tif->tif_dir.td_bitspersample >= 8)
         {
+            TIFFWarningExtR(tif, module,
+                            "Photometric is Palette but the Colormap tag is "
+                            "missing; treating the image as MinIsBlack");
             tif->tif_dir.td_photometric = PHOTOMETRIC_MINISBLACK;
         }
         else
@@ -7780,6 +7790,10 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
 
     assert(infoarray != NULL);
     dircount = TIFFFetchDirectory(tif, diroff, &dir, NULL);
+    /* To be able to return from SubIFD or custom-IFD to main-IFD.  Set it
+     * whether or not the read succeeds, since TIFFFetchDirectory() has
+     * already moved tif_diroff to the custom IFD (cf. #618 for SubIFDs). */
+    tif->tif_setdirectory_force_absolute = TRUE;
     if (!dircount)
     {
         TIFFErrorExtR(tif, module,
@@ -7876,6 +7890,7 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
              * types are accepted as mutually compatible. */
             const TIFFFieldArray *default_fields = _TIFFGetFields();
             const TIFFField *fld = NULL;
+            TIFFField *anon = NULL;
             for (uint32_t k = 0; k < default_fields->count; k++)
             {
                 const TIFFField *candidate = &default_fields->fields[k];
@@ -7927,11 +7942,15 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
                                     " (0x%" PRIx16 ") encountered",
                                     dp->tdir_tag, dp->tdir_tag);
                 }
-                fld = _TIFFCreateAnonField(tif, dp->tdir_tag,
-                                           (TIFFDataType)dp->tdir_type);
+                anon = _TIFFCreateAnonField(tif, dp->tdir_tag,
+                                            (TIFFDataType)dp->tdir_type);
+                fld = anon;
             }
             if (fld == NULL || !_TIFFMergeFields(tif, fld, 1))
             {
+                /* An anonymous field that was not registered is still
+                 * owned here. */
+                _TIFFFreeAnonField(tif, anon);
                 if (tif->tif_warn_about_unknown_tags)
                 {
                     TIFFWarningExtR(
@@ -8038,8 +8057,6 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
     /* Evaluate final IFD data size. */
     CalcFinalIFDdatasizeReading(tif, dircount);
 
-    /* To be able to return from SubIFD or custom-IFD to main-IFD */
-    tif->tif_setdirectory_force_absolute = TRUE;
     if (dir)
     {
         _TIFFfreeExt(tif, dir);
@@ -11277,12 +11294,14 @@ static void TryChopUpUncompressedBigTiff(TIFF *tif)
             {
                 return;
             }
-            if (i > 0 && TIFFGetStrileOffset(tif, i) !=
-                             TIFFGetStrileOffset(tif, i - 1) +
-                                 TIFFGetStrileByteCount(tif, i - 1))
-            {
-                return;
-            }
+        }
+        /* Every strip, the last one included, must start where the
+         * previous one ends. */
+        if (i > 0 && TIFFGetStrileOffset(tif, i) !=
+                         TIFFGetStrileOffset(tif, i - 1) +
+                             TIFFGetStrileByteCount(tif, i - 1))
+        {
+            return;
         }
     }
 
@@ -11364,9 +11383,10 @@ static uint64_t _TIFFUnsanitizedAddUInt64AndInt(uint64_t a, int b)
  * Accepts SHORT/LONG/LONG8 and nonconforming SLONG8; negative signed values
  * are cast modulo 2^64 without a nonnegative range check. Uses a stack buffer
  * for one/two 4096-byte pages, normalises endianness, and updates multiple
- * cache elements. Errors can zero the target or leave partial/unchanged cache
- * data; diagnostics vary and I/O position changes. Does not allocate or
- * transfer ownership.
+ * cache elements, only once the whole page has been read. Errors leave the
+ * cache unchanged, so the target keeps its UINT64_MAX "not loaded" marker;
+ * diagnostics vary and I/O position changes. Does not allocate or transfer
+ * ownership.
  *
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
  * serialise access externally.
@@ -11375,8 +11395,8 @@ static uint64_t _TIFFUnsanitizedAddUInt64AndInt(uint64_t a, int b)
  * by int.
  * @param[in,out] panVals Writable borrowed uint64_t cache with
  * td_stripoffsetbyteallocsize elements.
- * @return One after page conversion, zero on type/range/seek/read failure;
- * cache outputs are not rollback-safe.
+ * @return One after page conversion, zero on type/range/seek/read failure
+ * (with the cache unchanged).
  */
 static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
                                       int strile, uint64_t *panVals)
@@ -11423,7 +11443,6 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
     {
         TIFFErrorExtR(tif, module,
                       "Invalid type for [Strip|Tile][Offset/ByteCount] tag");
-        panVals[strile] = 0;
         return 0;
     }
     sizeofvalint = (int)(sizeofval);
@@ -11451,7 +11470,6 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
     {
         TIFFErrorExtR(tif, module, "Cannot read offset/size for strile %d",
                       strile);
-        panVals[strile] = 0;
         return 0;
     }
     nOffset = nBaseOffset + (uint64_t)sizeofval * (uint64_t)strile;
@@ -11473,12 +11491,10 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
     {
         TIFFErrorExtR(tif, module, "Cannot read offset/size for strile %d",
                       strile);
-        panVals[strile] = 0;
         return 0;
     }
     if (!SeekOK(tif, nOffsetStartPage))
     {
-        panVals[strile] = 0;
         return 0;
     }
 
@@ -11593,8 +11609,8 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
  * Expands both handle-owned arrays together, using UINT64_MAX as uncached
  * sentinel, then loads a page if needed. On either realloc failure frees
  * both current arrays and resets their capacity, losing old cache contents.
- * Partial read failure stores zero at the requested slot, so later calls
- * may return success with that cached zero. Can allocate, seek/read,
+ * Partial read failure leaves the requested slot's UINT64_MAX marker in
+ * place, so a later call retries the read. Can allocate, seek/read,
  * diagnose, and invalidate borrowed array pointers. No ownership transfers.
  *
  * @param[in,out] tif Non-NULL live handle with matching schema/state;
@@ -11605,7 +11621,7 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
  * @param[in,out] parray Pointer to the matching handle-owned offset or
  * byte-count array slot.
  * @return One when an array slot is available/cached, zero on detected
- * extent/allocation/read failure; zero can be cached after failure.
+ * extent/allocation/read failure; a failure is not cached.
  */
 static int _TIFFFetchStrileValue(TIFF *tif, uint32_t strile,
                                  TIFFDirEntry *dirent, uint64_t **parray)
@@ -11708,9 +11724,11 @@ static int _TIFFFetchStrileValue(TIFF *tif, uint32_t strile,
 
     if (~((*parray)[strile]) == 0)
     {
+        /* On failure the ~0 "not loaded" marker is left in place, so that
+         * a later call retries the read rather than returning a cached 0
+         * as if the file stored it. */
         if (!_TIFFPartialReadStripArray(tif, dirent, (int)strile, *parray))
         {
-            (*parray)[strile] = 0;
             return 0;
         }
     }

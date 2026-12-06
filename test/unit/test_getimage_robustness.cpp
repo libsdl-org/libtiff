@@ -851,13 +851,13 @@ TEST(GetImageDegenerate, ExtraSamplesVariants)
 }
 
 /*
- * Surprise: an 8-bit palette image whose ColorMap entry is missing
- * entirely opens without any diagnostic; the directory read silently
- * rewrites the photometric to MinIsBlack, so the RGBA path reads the
- * palette indices as grey levels.  (This differs from the short-colormap
- * cases in test_rgba.cpp, which keep the palette photometric.)  Only a
- * sub-8-bit palette image without a ColorMap fails, at open, with
- * "missing required ... Colormap"; see the next test.
+ * An 8-bit palette image whose ColorMap entry is missing entirely still
+ * opens: the directory read rewrites the photometric to MinIsBlack, so
+ * the RGBA path reads the palette indices as grey levels.  It warns that
+ * it does so (issue #1030; it used to be silent).  (This differs from the
+ * short-colormap cases in test_rgba.cpp, which keep the palette
+ * photometric.)  Only a sub-8-bit palette image without a ColorMap fails,
+ * at open, with "missing required ... Colormap"; see the next test.
  */
 TEST(GetImageDegenerate, PaletteMissingColormapEightBitBecomesGreyscale)
 {
@@ -871,7 +871,9 @@ TEST(GetImageDegenerate, PaletteMissingColormapEightBitBecomesGreyscale)
     auto tif = adopt(mt.open("r", cap.options()));
     ASSERT_NE(tif, nullptr);
     EXPECT_TRUE(cap.errors().empty());
-    EXPECT_TRUE(cap.warnings().empty());
+    ASSERT_EQ(cap.warnings().size(), 1u);
+    EXPECT_TRUE(isDiag(cap.warnings()[0], "TIFFReadDirectory",
+                       {"Palette", "Colormap", "missing", "MinIsBlack"}));
 
     uint16_t photometric = 0xFFFF;
     ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_PHOTOMETRIC, &photometric), 1);
@@ -893,7 +895,36 @@ TEST(GetImageDegenerate, PaletteMissingColormapEightBitBecomesGreyscale)
         }
     }
     EXPECT_TRUE(cap.errors().empty());
-    EXPECT_TRUE(cap.warnings().empty());
+    EXPECT_EQ(cap.warnings().size(), 1u);
+}
+
+/*
+ * The same with three 8-bit samples per pixel: the image is treated as
+ * RGB, again with a warning (issue #1030).
+ */
+TEST(GetImageDegenerate, PaletteMissingColormapThreeSamplesBecomesRgb)
+{
+    MemoryTiff mt;
+    mt.data() = rawFileBytes({.width = 2,
+                              .length = 2,
+                              .spp = 3,
+                              .photometric = PHOTOMETRIC_PALETTE});
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_TRUE(cap.errors().empty());
+    /* Surprise: the ExtraSamples check runs before the fallback, while the
+     * photometric is still Palette (one colour channel), so it first warns
+     * and defines the other two samples as ExtraSamples. */
+    ASSERT_EQ(cap.warnings().size(), 2u);
+    EXPECT_TRUE(isDiag(cap.warnings()[0], "TIFFReadDirectory",
+                       {"ExtraSamples", "SamplesPerPixel"}));
+    EXPECT_TRUE(isDiag(cap.warnings()[1], "TIFFReadDirectory",
+                       {"Palette", "Colormap", "missing", "RGB"}));
+
+    uint16_t photometric = 0xFFFF;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_PHOTOMETRIC, &photometric), 1);
+    EXPECT_EQ(photometric, PHOTOMETRIC_RGB);
 }
 
 /*

@@ -652,38 +652,68 @@ TEST(BigTiffChopping, GapBetweenMiddleStripsPreventsRechop)
     TIFFClose(tif);
 }
 
-TEST(BigTiffChopping, GapBeforeLastStripIsSilentlyAbsorbed)
+TEST(BigTiffChopping, GapBeforeLastStripPreventsRechop)
 {
     /*
-     * Surprise: TryChopUpUncompressedBigTiff's contiguity guard compares
-     * offsets only for strips other than the last (the loop checks
-     * offset[i] against offset[i-1] + bytecount[i-1] only when i is not
-     * the last strip), so a gap between the second-to-last and last
-     * strips -- and with two strips, any gap at all -- is never
-     * detected.  The re-chop then slices the whole span from the first
-     * offset as if it were contiguous: the gap bytes are absorbed into
-     * the virtual strips, and every virtual strip from the gap onwards
-     * points at the wrong file bytes.
+     * TryChopUpUncompressedBigTiff's contiguity guard used to compare
+     * offsets only for strips other than the last, so a gap between the
+     * second-to-last and last strips -- and with two strips, any gap at
+     * all -- went undetected and the re-chop absorbed the gap bytes into
+     * the virtual strips (issue #1027).  The last strip is now checked
+     * too, so the huge strips are kept as they are.
      */
     constexpr uint32_t kLength = 6000;
     constexpr uint64_t kGap = 4096;
+    const std::vector<uint64_t> offsets = {kHugeBase,
+                                           kHugeBase + kHugeStripBytes + kGap};
     MemoryTiff mem;
-    buildHugeStripFile(mem, kLength, kHugeRps,
-                       {kHugeBase, kHugeBase + kHugeStripBytes + kGap},
+    buildHugeStripFile(mem, kLength, kHugeRps, offsets,
                        {kHugeStripBytes, kHugeStripBytes});
 
     ErrorCapture cap;
     TIFF *tif = mem.open("rC", cap.options());
     ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFNumberOfStrips(tif), 2u);
     uint32_t rps = 0;
     ASSERT_EQ(TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rps), 1);
-    EXPECT_EQ(rps, kRechopRows);
-    /* The virtual strips cover first offset .. last offset + last count,
-     * gap included, as one contiguous run. */
-    const Chopped expected =
-        expectedRechop(kHugeBase, 2 * kHugeStripBytes + kGap, kLength,
-                       kRechopRows, kRechopBytes);
-    ASSERT_NO_FATAL_FAILURE(expectStrileLayout(tif, expected));
+    EXPECT_EQ(rps, kHugeRps);
+    for (uint32_t s = 0; s < 2; s++)
+    {
+        EXPECT_EQ(TIFFGetStrileOffset(tif, s), offsets[s]) << "strip " << s;
+        EXPECT_EQ(TIFFGetStrileByteCount(tif, s), kHugeStripBytes)
+            << "strip " << s;
+    }
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    EXPECT_TRUE(cap.warnings().empty()) << joined(cap.warnings());
+    TIFFClose(tif);
+}
+
+TEST(BigTiffChopping, GapBeforeLastOfThreeStripsPreventsRechop)
+{
+    /* As above, with the gap between the second and the last of three
+     * strips (issue #1027). */
+    constexpr uint32_t kLength = 9000;
+    constexpr uint64_t kGap = 4096;
+    const std::vector<uint64_t> offsets = {
+        kHugeBase, kHugeBase + kHugeStripBytes,
+        kHugeBase + 2 * kHugeStripBytes + kGap};
+    MemoryTiff mem;
+    buildHugeStripFile(mem, kLength, kHugeRps, offsets,
+                       {kHugeStripBytes, kHugeStripBytes, kHugeStripBytes});
+
+    ErrorCapture cap;
+    TIFF *tif = mem.open("rC", cap.options());
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFNumberOfStrips(tif), 3u);
+    uint32_t rps = 0;
+    ASSERT_EQ(TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rps), 1);
+    EXPECT_EQ(rps, kHugeRps);
+    for (uint32_t s = 0; s < 3; s++)
+    {
+        EXPECT_EQ(TIFFGetStrileOffset(tif, s), offsets[s]) << "strip " << s;
+        EXPECT_EQ(TIFFGetStrileByteCount(tif, s), kHugeStripBytes)
+            << "strip " << s;
+    }
     EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
     EXPECT_TRUE(cap.warnings().empty()) << joined(cap.warnings());
     TIFFClose(tif);
@@ -1044,16 +1074,16 @@ TEST(StrileLoading, DeferredLoadReadFaultsSurfaceErrors)
     TIFFClose(tif);
 }
 
-TEST(StrileLoading, LazyTransientReadFaultPoisonsCache)
+TEST(StrileLoading, LazyTransientReadFaultIsRetried)
 {
     /*
-     * Surprise: with lazy loading ('O'), a strile whose on-demand page
-     * read fails is recorded as the value 0 in the cache.  The failing
-     * call itself reports the error (pbErr = 1 and a diagnostic), but a
-     * later call for the same strile -- after the I/O problem has gone
-     * away -- finds the cached 0 and returns it with pbErr = 0, as if
-     * the file said the offset were zero.  The transient failure is
-     * never retried and silently turns into a wrong value.
+     * With lazy loading ('O'), a strile whose on-demand page read fails
+     * keeps its "not loaded" marker in the cache.  The failing call
+     * reports the error (pbErr = 1 and a diagnostic), and a later call for
+     * the same strile -- after the I/O problem has gone away -- retries
+     * the read and returns the true value.  (Issue #1028: the failure used
+     * to be cached as the value 0, which a later call returned with
+     * pbErr = 0, as if the file said the offset were zero.)
      */
     MemoryTiff mem;
     const uint64_t base = buildManyStripFile(mem, RawTiff::ByteOrder::little,
@@ -1077,11 +1107,20 @@ TEST(StrileLoading, LazyTransientReadFaultPoisonsCache)
                         {"Cannot read offset/size"}))
         << joined(cap.errors());
 
-    mem.resetFaults();
-    /* Surprise, continued: the same query now "succeeds" with value 0;
-     * the true offset is base + (kManyStrips - 1) * kManyWidth. */
+    /* While the fault persists, every query fails again. */
     err = -1;
     EXPECT_EQ(TIFFGetStrileOffsetWithErr(tif, kManyStrips - 1, &err), 0u);
+    EXPECT_EQ(err, 1);
+
+    mem.resetFaults();
+    /* Once it has cleared, the same query reads the true offset. */
+    err = -1;
+    EXPECT_EQ(TIFFGetStrileOffsetWithErr(tif, kManyStrips - 1, &err),
+              base + (kManyStrips - 1) * kManyWidth);
+    EXPECT_EQ(err, 0);
+    err = -1;
+    EXPECT_EQ(TIFFGetStrileByteCountWithErr(tif, kManyStrips - 1, &err),
+              kManyWidth);
     EXPECT_EQ(err, 0);
 
     /* Striles in untouched pages are unaffected. */
