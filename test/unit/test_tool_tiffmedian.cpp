@@ -13,6 +13,11 @@
  * tiffmedian, and requires the palette output to reproduce the quadrant
  * colours (the first row only under -f: error diffusion keeps just the
  * first row exact).
+ *
+ * The quadrant colours 0 and 255 have identical high and low five bits,
+ * so a second colour set with mid-range components checks that the
+ * histogram bins each colour by its high bits, like the quantiser does
+ * (issue #976).
  */
 
 #include <cstdint>
@@ -35,15 +40,22 @@ namespace
 
 constexpr uint32_t kSize = 16;
 
-const unsigned char kQuadColors[4][3] = {
+typedef unsigned char QuadColors[4][3];
+
+const QuadColors kQuadColors = {
     {255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 0}};
 
-const unsigned char *quadColor(uint32_t x, uint32_t y)
+/* Components whose low five bits differ from their high five bits. */
+const QuadColors kMidQuadColors = {
+    {200, 100, 50}, {50, 200, 100}, {100, 50, 200}, {180, 180, 60}};
+
+const unsigned char *quadColor(const QuadColors &colors, uint32_t x, uint32_t y)
 {
-    return kQuadColors[(y >= kSize / 2 ? 2 : 0) + (x >= kSize / 2 ? 1 : 0)];
+    return colors[(y >= kSize / 2 ? 2 : 0) + (x >= kSize / 2 ? 1 : 0)];
 }
 
-bool writeQuadInput(const std::string &path, unsigned bps, unsigned spp)
+bool writeQuadInput(const std::string &path, unsigned bps, unsigned spp,
+                    const QuadColors &colors = kQuadColors)
 {
     TIFF *tif = TIFFOpen(path.c_str(), "w");
     if (tif == nullptr)
@@ -68,7 +80,7 @@ bool writeQuadInput(const std::string &path, unsigned bps, unsigned spp)
     {
         for (uint32_t x = 0; x < kSize; x++)
         {
-            const unsigned char *c = quadColor(x, y);
+            const unsigned char *c = quadColor(colors, x, y);
             for (unsigned s = 0; s < spp; s++)
             {
                 const unsigned char v = s < 3 ? c[s] : 128;
@@ -101,7 +113,8 @@ bool nearColor(unsigned colormap16, unsigned expected8)
 /* Verify the first nrows rows of the palette image reproduce the
  * quadrant colours. */
 testing::AssertionResult reproducesQuadrants(const std::string &path,
-                                             uint32_t nrows)
+                                             uint32_t nrows,
+                                             const QuadColors &colors)
 {
     TIFF *tif = TIFFOpen(path.c_str(), "r");
     if (tif == nullptr)
@@ -134,7 +147,7 @@ testing::AssertionResult reproducesQuadrants(const std::string &path,
         }
         for (uint32_t x = 0; x < kSize; x++)
         {
-            const unsigned char *c = quadColor(x, y);
+            const unsigned char *c = quadColor(colors, x, y);
             const unsigned i = row[x];
             if (!nearColor(cr[i], c[0]) || !nearColor(cg[i], c[1]) ||
                 !nearColor(cb[i], c[2]))
@@ -154,11 +167,12 @@ testing::AssertionResult reproducesQuadrants(const std::string &path,
 /* One conversion case: write the quad image with the given samples per
  * pixel, run tiffmedian (dithered with -f, where error diffusion keeps
  * only the first row exact), and check the palette output. */
-void expectConverted(const char *name, unsigned spp, bool dither)
+void expectConverted(const char *name, unsigned spp, bool dither,
+                     const QuadColors &colors = kQuadColors)
 {
     const std::string in = std::string("tool_tiffmedian_") + name + "_in.tif";
     const std::string out = std::string("tool_tiffmedian_") + name + "_out.tif";
-    ASSERT_TRUE(writeQuadInput(in, 8, spp));
+    ASSERT_TRUE(writeQuadInput(in, 8, spp, colors));
 
     std::vector<std::string> args;
     if (dither)
@@ -170,7 +184,7 @@ void expectConverted(const char *name, unsigned spp, bool dither)
     ToolResult result = runTool("tiffmedian", args);
     ASSERT_EQ(result.exitCode, 0) << "tiffmedian failed; stderr:\n"
                                   << result.errors;
-    EXPECT_TRUE(reproducesQuadrants(out, dither ? 1 : kSize));
+    EXPECT_TRUE(reproducesQuadrants(out, dither ? 1 : kSize, colors));
 
     std::remove(in.c_str());
     std::remove(out.c_str());
@@ -181,6 +195,16 @@ TEST(TiffmedianSamples, Control8BitRgb) { expectConverted("rgb", 3, false); }
 TEST(TiffmedianSamples, Control8BitRgbDithered)
 {
     expectConverted("rgb_f", 3, true);
+}
+
+TEST(TiffmedianSamples, MidRangeColoursAreReproduced)
+{
+    expectConverted("mid", 3, false, kMidQuadColors);
+}
+
+TEST(TiffmedianSamples, MidRangeColoursAreReproducedDithered)
+{
+    expectConverted("mid_f", 3, true, kMidQuadColors);
 }
 
 TEST(TiffmedianSamples, RgbaExtraSampleIsSkipped)

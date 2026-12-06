@@ -63,7 +63,6 @@ static TIFFRGBAImage img;
 static int order0 = 0, order;
 static uint16_t photo0 = (uint16_t)-1, photo;
 static int stoponerr = 0; /* stop on read error */
-static int verbose = 0;
 #define TITLE_LENGTH 1024
 static char title[TITLE_LENGTH]; /* window title line */
 static uint32_t xmax, ymax;
@@ -140,8 +139,7 @@ int main(int argc, char *argv[])
             case 'w':
                 owarning = TIFFSetWarningHandler(owarning);
                 break;
-            case 'v':
-                verbose = 1;
+            case 'v': /* accepted for compatibility; has no effect */
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
@@ -524,7 +522,7 @@ static const char *stuff[] = {
     " -p photo      override photometric interpretation",
     " -r            use fullcolor visual",
     " -s            stop decoding on first error (default is ignore errors)",
-    " -v            enable verbose mode",
+    " -v            ignored (accepted for compatibility)",
     " -w            enable display of TIFF warning messages",
     NULL};
 
