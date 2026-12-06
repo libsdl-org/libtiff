@@ -155,5 +155,3 @@ mkg3states_LDADD = $(LIBPORT)
 
 faxtable: mkg3states
 	(rm -f ../libtiff/tif_fax3sm.c && ./mkg3states -b -c const ../libtiff/tif_fax3sm.c)
-
-AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_srcdir)/port
