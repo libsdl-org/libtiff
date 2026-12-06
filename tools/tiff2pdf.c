@@ -3233,10 +3233,14 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
         stripcount = TIFFNumberOfStrips(input);
         for (i = 0; i < stripcount; i++)
         {
+            if (bufferoffset >= t2p->tiff_datasize)
+            {
+                break; /* buffer is full */
+            }
             read = TIFFReadEncodedStrip(
                 input, i, (tdata_t)&buffer[bufferoffset],
                 TIFFmin(stripsize, t2p->tiff_datasize - bufferoffset));
-            if (read == -1)
+            if (read < 0)
             {
                 TIFFError(TIFF2PDF_MODULE,
                           "Error on decoding strip %" PRIu32 " of %s", i,
@@ -3315,11 +3319,15 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
                         _TIFFfree(buffer);
                         return (0);
                     }
+                    if (samplebufferoffset >= stripsize)
+                    {
+                        break; /* sample buffer is full */
+                    }
                     read = TIFFReadEncodedStrip(
                         input, stripindex,
                         (tdata_t) & (samplebuffer[samplebufferoffset]),
                         TIFFmin(sepstripsize, stripsize - samplebufferoffset));
-                    if (read == -1)
+                    if (read < 0)
                     {
                         TIFFError(TIFF2PDF_MODULE,
                                   "Error on decoding strip %" PRIu32 " of %s",
@@ -3355,10 +3363,14 @@ tsize_t t2p_readwrite_pdf_image(T2P *t2p, TIFF *input, TIFF *output)
         stripcount = TIFFNumberOfStrips(input);
         for (i = 0; i < stripcount; i++)
         {
+            if (bufferoffset >= t2p->tiff_datasize)
+            {
+                break; /* buffer is full */
+            }
             read = TIFFReadEncodedStrip(
                 input, i, (tdata_t)&buffer[bufferoffset],
                 TIFFmin(stripsize, t2p->tiff_datasize - bufferoffset));
-            if (read == -1)
+            if (read < 0)
             {
                 TIFFError(TIFF2PDF_MODULE,
                           "Error on decoding strip %" PRIu32 " of %s", i,
