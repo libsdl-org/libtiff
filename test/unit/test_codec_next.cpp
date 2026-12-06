@@ -17,6 +17,9 @@
  *                       until the image width is reached.  Pixels pack
  *                       four per byte, first pixel in the top two bits.
  *
+ * When a row fails to decode, that row and every row after it are zeroed;
+ * rows decoded before it are kept.
+ *
  * These tests characterise the current behaviour before any internal
  * refactoring.  All input files are hand-assembled with RawTiff, since
  * the library cannot write NeXT-compressed data; expected output bytes
@@ -254,14 +257,13 @@ TEST_F(NeXT, MultiRowStripMixesRowForms)
                                          0xFF, 0xFF /* run */}));
 }
 
-TEST_F(NeXT, TruncatedOrInvalidStreamsFailWithPartialOutput)
+TEST_F(NeXT, TruncatedOrInvalidStreamsFailWithZeroedOutput)
 {
     /* Every malformed stream, the out-of-bounds span included, is
      * reported by NeXTDecode as "Not enough data for scanline" and the
-     * read fails.  The failed output buffer is not zeroed (PackBits
-     * zero-fills in its decoder; TIFFReadEncodedStrip zeroes only when
-     * filling the strip fails): it keeps the decoder's white pre-fill
-     * and any pixels decoded before the error. */
+     * read fails.  As with the other decoders, the failed row is zeroed
+     * (issue #1021): neither the decoder's white pre-fill nor any pixels
+     * decoded before the error are left in the caller's buffer. */
     struct Bad
     {
         const char *name;
@@ -270,21 +272,21 @@ TEST_F(NeXT, TruncatedOrInvalidStreamsFailWithPartialOutput)
     };
     const std::vector<Bad> cases = {
         /* LITERALROW with 1 of 2 row bytes present. */
-        {"truncated literal row", {0x00, 0xAA}, {0xFF, 0xFF}},
+        {"truncated literal row", {0x00, 0xAA}, {0x00, 0x00}},
         /* LITERALSPAN with 3 of 4 header bytes present. */
-        {"truncated span header", {0x40, 0x00, 0x01}, {0xFF, 0xFF}},
+        {"truncated span header", {0x40, 0x00, 0x01}, {0x00, 0x00}},
         /* Span of count 2 with only 1 payload byte present. */
         {"truncated span payload",
          {0x40, 0x00, 0x00, 0x00, 0x02, 0xAA},
-         {0xFF, 0xFF}},
+         {0x00, 0x00}},
         /* Span of offset 1, count 2 overruns the 2-byte scanline; the
          * bounds check rejects it before anything is copied. */
         {"span beyond scanline",
          {0x40, 0x00, 0x01, 0x00, 0x02, 0xAA, 0xBB},
-         {0xFF, 0xFF}},
+         {0x00, 0x00}},
         /* Run mode delivers 2 of 8 pixels, then the data ends: the two
-         * grey-3 pixels written before the failure stay in place. */
-        {"exhausted run stream", {0xC2}, {0xF0, 0xFF}},
+         * grey-3 pixels written before the failure are zeroed too. */
+        {"exhausted run stream", {0xC2}, {0x00, 0x00}},
     };
 
     for (const Bad &c : cases)
@@ -303,6 +305,26 @@ TEST_F(NeXT, TruncatedOrInvalidStreamsFailWithPartialOutput)
                            {"Not enough data for scanline"}));
         TIFFClose(tif);
     }
+}
+
+TEST_F(NeXT, FailedRowAndLaterRowsAreZeroed)
+{
+    /* Three 2-byte rows in one strip: row 0 is a complete literal row,
+     * row 1 a run that ends after two pixels, and row 2 is never
+     * reached.  The decoded row 0 is kept; the partly decoded row 1 and
+     * the white pre-fill of row 2 are zeroed. */
+    MemoryTiff mem;
+    buildNextFile(mem, {0x00, 0x12, 0x34, 0xC2}, 8, 3, 3);
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> out(6, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(), 6), -1);
+    EXPECT_EQ(out, (std::vector<uint8_t>{0x12, 0x34, 0, 0, 0, 0}));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "NeXTDecode",
+                       {"Not enough data for scanline"}));
+    TIFFClose(tif);
 }
 
 TEST_F(NeXT, ScanlineAccessIsSequentialOnly)

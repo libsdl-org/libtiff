@@ -33,6 +33,7 @@
 
 #include <gtest/gtest.h>
 
+#include "raw_tiff.h"
 #include "tiff_test_support.h"
 #include "tiffio.h"
 
@@ -1395,6 +1396,133 @@ TEST(TileIndexOverflow, OverflowingIndexFailsInsteadOfUsingTileZero)
     ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kLargeLength), 1);
     EXPECT_EQ(TIFFReadTile(t, check, 0, kFarY, 0, 0), (tmsize_t)-1)
         << "the overflowing TIFFReadTile() did not fail";
+}
+
+/* Issue #990: an uncompressed tile that runs past the end of the file is
+ * read straight into the caller's buffer when the handle is not mapped.  The
+ * short read must not leave the buffer partly written: it is zeroed, as it
+ * is when the tile is loaded through the mapping and that fails. */
+TEST(TileIOReadEncoded, ShortReadZeroesTheBuffer)
+{
+    constexpr uint32_t kTileSide = 16;
+    constexpr size_t kTileSize = kTileSide * kTileSide;
+    /* Only 100 of the 256 bytes are present; the IFD follows them, and the
+     * file ends before the tile would. */
+    const std::vector<uint8_t> partial(100, 0x5C);
+
+    tifftest::RawTiff raw(tifftest::RawTiff::ByteOrder::little,
+                          tifftest::RawTiff::Variant::classic);
+    const uint64_t offset = raw.addData(partial.data(), partial.size());
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {kTileSide}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {kTileSide}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_TILEWIDTH, {kTileSide}),
+        raw.entryLong(TIFFTAG_TILELENGTH, {kTileSide}),
+        raw.entryLong(TIFFTAG_TILEOFFSETS, {(uint32_t)offset}),
+        raw.entryLong(TIFFTAG_TILEBYTECOUNTS, {(uint32_t)kTileSize}),
+    });
+    ASSERT_LT(raw.bytes().size(), offset + kTileSize);
+
+    for (const bool mapped : {false, true})
+    {
+        SCOPED_TRACE(mapped ? "mapped" : "not mapped");
+        MemoryTiff mem;
+        mem.data() = raw.bytes();
+        mem.enableMap(mapped);
+        ErrorCapture cap;
+        TiffPtr tif = adopt(mem.open(mapped ? "r" : "rm", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_EQ(mem.mapCalls() > 0, mapped);
+        std::vector<uint8_t> buf(kTileSize, 0xAA);
+        EXPECT_EQ(
+            TIFFReadEncodedTile(tif.get(), 0, buf.data(), (tmsize_t)buf.size()),
+            (tmsize_t)-1);
+        EXPECT_EQ(buf, std::vector<uint8_t>(kTileSize, 0))
+            << "the failed read left the buffer partly written";
+        /* TIFFFillTile() rejects a mapped tile that runs past the end of
+         * the file without a diagnostic, unlike TIFFFillStrip(). */
+        if (!mapped)
+        {
+            EXPECT_FALSE(cap.errors().empty());
+        }
+    }
+}
+
+/* Issue #984: with the file memory-mapped, a tile that needs no bit
+ * reversal is served straight from the mapping.  A later, larger tile that
+ * must be copied (here, FillOrder=LSB2MSB in the next IFD) was refused with
+ * "Data buffer too small", because the borrowed mapped view was taken for a
+ * buffer supplied by the caller. */
+TEST(TileIOMapped, LargerCopiedAfterMappedReads)
+{
+    struct Ifd
+    {
+        uint32_t side;
+        uint16_t fillOrder;
+    };
+    const Ifd ifds[] = {{16, FILLORDER_MSB2LSB}, {64, FILLORDER_LSB2MSB}};
+    std::vector<std::vector<uint8_t>> images;
+    for (const Ifd &d : ifds)
+    {
+        std::vector<uint8_t> image((size_t)d.side * d.side);
+        for (size_t i = 0; i < image.size(); i++)
+        {
+            image[i] = (uint8_t)(i * 7 + d.side);
+        }
+        images.push_back(image);
+    }
+
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        for (size_t n = 0; n < 2; n++)
+        {
+            const uint32_t side = ifds[n].side;
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, side), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, side), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+            ASSERT_EQ(
+                TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_FILLORDER, ifds[n].fillOrder), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, side), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, side), 1);
+            std::vector<uint8_t> copy = images[n];
+            ASSERT_EQ(
+                TIFFWriteEncodedTile(t, 0, copy.data(), (tmsize_t)copy.size()),
+                (tmsize_t)copy.size());
+            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+        }
+    }
+
+    for (const char *mode : {"r", "rm"})
+    {
+        SCOPED_TRACE(mode);
+        mem.enableMap(true);
+        TiffPtr tif = adopt(mem.open(mode, cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        for (size_t n = 0; n < 2; n++)
+        {
+            SCOPED_TRACE(n);
+            ASSERT_EQ(TIFFSetDirectory(t, (tdir_t)n), 1);
+            std::vector<uint8_t> buf(images[n].size(), 0);
+            ASSERT_EQ(
+                TIFFReadEncodedTile(t, 0, buf.data(), (tmsize_t)buf.size()),
+                (tmsize_t)buf.size());
+            EXPECT_EQ(buf, images[n]);
+        }
+    }
+    EXPECT_TRUE(cap.errors().empty())
+        << "unexpected error: " << cap.errors()[0];
 }
 
 } // namespace

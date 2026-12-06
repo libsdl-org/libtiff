@@ -79,6 +79,21 @@ Bug fixes:
 
 * TIFFCheckRead(): flush a pending scanline write before reading (:issue:`937`)
 
+* TIFFReadBufferSetup(), TIFFReadFromUserBuffer(): flush a pending scanline
+  write before replacing the raw data buffer, avoiding a use-after-free with LZW
+  and a lost row on an update-mode handle (:issue:`988`)
+
+* TIFFReadEncodedStrip(), TIFFReadEncodedTile(): zero the caller's buffer when
+  an uncompressed strip or tile is read short on a handle that is not
+  memory-mapped, as is done for mapped handles (:issue:`990`)
+
+* TIFFFillStrip(), TIFFFillTile(): do not fail with "Data buffer too small" when
+  a strip or tile read from the file mapping is followed by a larger one that
+  must be copied, for example because of FillOrder=LSB2MSB (:issue:`984`)
+
+* NeXT: zero the failed row and the rows after it when decoding fails, instead
+  of leaving the white pre-fill and partly decoded pixels (:issue:`1021`)
+
 * TIFFReadRawTile1(): fix signed integer overflow in the mmap bounds check
 
 * tif_read, tif_write: harden the strip row calculation against overflow
