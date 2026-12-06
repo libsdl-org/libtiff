@@ -2432,4 +2432,193 @@ TEST(CheckpointMidStrip, StripContinuesAfterAFailedCheckpointSeek)
     }
 }
 
+/* #1052: rewriting a strip in place ("r+") with several appends.  Once the
+ * strip outgrows its old slot, TIFFAppendToStrip() moves it to the end of
+ * the file.  Every later append used to move the whole strip again, because
+ * the end of the old slot was still taken as the limit, so the bytes read
+ * and the file size grew quadratically with the number of appends. */
+
+/* An in-memory file that counts the bytes its read procedure returns. */
+struct CountingFile
+{
+    std::vector<uint8_t> data;
+    uint64_t pos = 0;
+    uint64_t bytesRead = 0;
+};
+
+tmsize_t countingRead(thandle_t h, void *buf, tmsize_t size)
+{
+    auto *f = static_cast<CountingFile *>(h);
+    if (size <= 0 || f->pos >= f->data.size())
+    {
+        return 0;
+    }
+    const uint64_t n =
+        std::min<uint64_t>((uint64_t)size, f->data.size() - f->pos);
+    memcpy(buf, f->data.data() + f->pos, (size_t)n);
+    f->pos += n;
+    f->bytesRead += n;
+    return (tmsize_t)n;
+}
+
+tmsize_t countingWrite(thandle_t h, void *buf, tmsize_t size)
+{
+    auto *f = static_cast<CountingFile *>(h);
+    if (size <= 0)
+    {
+        return 0;
+    }
+    if (f->pos + (uint64_t)size > f->data.size())
+    {
+        f->data.resize((size_t)(f->pos + (uint64_t)size));
+    }
+    memcpy(f->data.data() + f->pos, buf, (size_t)size);
+    f->pos += (uint64_t)size;
+    return size;
+}
+
+toff_t countingSeek(thandle_t h, toff_t off, int whence)
+{
+    auto *f = static_cast<CountingFile *>(h);
+    switch (whence)
+    {
+        case SEEK_SET:
+            f->pos = off;
+            break;
+        case SEEK_CUR:
+            f->pos += off;
+            break;
+        case SEEK_END:
+            f->pos = f->data.size() + off;
+            break;
+        default:
+            return (toff_t)-1;
+    }
+    return f->pos;
+}
+
+int countingClose(thandle_t) { return 0; }
+
+toff_t countingSize(thandle_t h)
+{
+    return static_cast<CountingFile *>(h)->data.size();
+}
+
+TIFF *openCountingFile(CountingFile &f, const char *mode)
+{
+    f.pos = 0;
+    return TIFFClientOpen("counting.tif", mode, &f, countingRead, countingWrite,
+                          countingSeek, countingClose, countingSize, nullptr,
+                          nullptr);
+}
+
+struct AppendCost
+{
+    uint64_t bytesRead;
+    uint64_t fileSize;
+    uint64_t stripBytes;
+};
+
+/* Write a 64x2 strip of 128 bytes, reopen the file with "r+", append n
+ * chunks of 64 bytes to strip 0, and report what that cost. */
+AppendCost rewriteStripInAppends(int n)
+{
+    constexpr uint32_t kChunk = 64;
+    std::vector<uint8_t> chunk(kChunk, 1);
+    CountingFile f;
+    {
+        TiffPtr tif = adopt(openCountingFile(f, "w"));
+        EXPECT_NE(tif, nullptr);
+        if (!tif)
+        {
+            return {};
+        }
+        TIFF *t = tif.get();
+        TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kChunk);
+        TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2);
+        TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8);
+        TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 2);
+        EXPECT_EQ(TIFFWriteRawStrip(t, 0, chunk.data(), kChunk),
+                  (tmsize_t)kChunk);
+        EXPECT_EQ(TIFFWriteRawStrip(t, 0, chunk.data(), kChunk),
+                  (tmsize_t)kChunk);
+    }
+
+    AppendCost cost{};
+    TiffPtr tif = adopt(openCountingFile(f, "r+"));
+    EXPECT_NE(tif, nullptr);
+    if (!tif)
+    {
+        return {};
+    }
+    f.bytesRead = 0;
+    for (int i = 0; i < n; i++)
+    {
+        EXPECT_EQ(TIFFWriteRawStrip(tif.get(), 0, chunk.data(), kChunk),
+                  (tmsize_t)kChunk)
+            << "append " << i;
+    }
+    cost.bytesRead = f.bytesRead;
+    cost.stripBytes = TIFFGetStrileByteCount(tif.get(), 0);
+    tif.reset();
+    cost.fileSize = f.data.size();
+    return cost;
+}
+
+TEST(AppendToStripRelocation, CostIsLinearInAppends)
+{
+    for (const int n : {10, 100, 1000})
+    {
+        SCOPED_TRACE(n);
+        const AppendCost c = rewriteStripInAppends(n);
+        EXPECT_EQ(c.stripBytes, (uint64_t)n * 64);
+        /* The first append fits in the old 128-byte slot, the second
+         * outgrows it and moves the 64 bytes written so far: one move,
+         * whatever n is.  Allow for reading the 128-byte strip once more,
+         * not once per append. */
+        EXPECT_LE(c.bytesRead, 256u);
+        /* The original file (header, 128-byte strip, directory) plus the
+         * strip at the end of the file, a rewritten directory and a little
+         * slack: not a copy of the strip per append. */
+        EXPECT_LE(c.fileSize, c.stripBytes + 1024u);
+    }
+}
+
+TEST(AppendToStripRelocation, RewrittenStripReadsBack)
+{
+    constexpr int kAppends = 50;
+    CountingFile f;
+    {
+        TiffPtr tif = adopt(openCountingFile(f, "w"));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 64);
+        TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2);
+        TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8);
+        TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1);
+        TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 2);
+        std::vector<uint8_t> zero(128, 0);
+        ASSERT_EQ(TIFFWriteRawStrip(t, 0, zero.data(), 128), 128);
+    }
+    std::vector<uint8_t> expected;
+    {
+        TiffPtr tif = adopt(openCountingFile(f, "r+"));
+        ASSERT_NE(tif, nullptr);
+        for (int i = 0; i < kAppends; i++)
+        {
+            std::vector<uint8_t> chunk(64, (uint8_t)(i + 1));
+            ASSERT_EQ(TIFFWriteRawStrip(tif.get(), 0, chunk.data(), 64), 64);
+            expected.insert(expected.end(), chunk.begin(), chunk.end());
+        }
+    }
+    TiffPtr tif = adopt(openCountingFile(f, "r"));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFGetStrileByteCount(tif.get(), 0), expected.size());
+    std::vector<uint8_t> got(expected.size());
+    ASSERT_EQ(TIFFReadRawStrip(tif.get(), 0, got.data(), (tmsize_t)got.size()),
+              (tmsize_t)got.size());
+    EXPECT_EQ(got, expected);
+}
+
 } // namespace

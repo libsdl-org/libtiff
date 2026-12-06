@@ -106,7 +106,7 @@ int main(int argc, char *argv[])
 
     oerror = TIFFSetErrorHandler(NULL);
     owarning = TIFFSetWarningHandler(NULL);
-    while ((c = getopt(argc, argv, "d:o:p:eflmsvwh")) != -1)
+    while ((c = getopt(argc, argv, "cd:o:p:eflmrsvwh")) != -1)
     {
         switch (c)
         {
@@ -139,7 +139,10 @@ int main(int argc, char *argv[])
             case 'w':
                 owarning = TIFFSetWarningHandler(owarning);
                 break;
-            case 'v': /* accepted for compatibility; has no effect */
+            case 'c': /* accepted for compatibility; have no effect */
+            case 'f':
+            case 'r':
+            case 'v':
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
@@ -513,14 +516,15 @@ static void raster_special(int key, int x, int y)
 static const char *stuff[] = {
     "usage: tiffgt [options] file.tif",
     "where options are:",
-    " -c            use colormap visual",
+    " -c            ignored (accepted for compatibility)",
     " -d dirnum     set initial directory (default is 0)",
     " -e            enable display of TIFF error messages",
+    " -f            ignored (accepted for compatibility)",
     " -l            force lsb-to-msb FillOrder",
     " -m            force msb-to-lsb FillOrder",
     " -o offset     set initial directory offset",
     " -p photo      override photometric interpretation",
-    " -r            use fullcolor visual",
+    " -r            ignored (accepted for compatibility)",
     " -s            stop decoding on first error (default is ignore errors)",
     " -v            ignored (accepted for compatibility)",
     " -w            enable display of TIFF warning messages",

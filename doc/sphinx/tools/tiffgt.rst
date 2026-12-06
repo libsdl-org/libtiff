@@ -71,10 +71,6 @@ In addition the following keyboard commands are recognized:
       - Use a ``FillOrder`` of lsb-to-msb in decoding the current image
     * - :kbd:`m`
       - Use a ``FillOrder`` of msb-to-lsb in decoding the current image
-    * - :kbd:`c`
-      - Use a colormap visual to display the current image
-    * - :kbd:`r`
-      - Use a true color (24-bit RGB) visual to display the current image
     * - :kbd:`w`
       - Use a ``PhotometricInterpretation`` of ``MinIsWhite`` in displaying
         the current image
@@ -103,7 +99,8 @@ Options
 
 .. option:: -c
 
-  Force image display in a colormap window.
+  Accepted for compatibility, but has no effect.
+  :program:`tiffgt` always displays images in a full color window.
 
 .. option:: -d
 
@@ -118,9 +115,8 @@ Options
 
 .. option:: -f
 
-  Force :program:`tiffgt` to run as a foreground process.
-  By default :program:`tiffgt` will place itself in the background once it
-  has opened the requested image file.
+  Accepted for compatibility, but has no effect.
+  :program:`tiffgt` always runs as a foreground process.
 
 .. option:: -l
 
@@ -148,7 +144,8 @@ Options
 
 .. option:: -r
 
-  Force image display in a full color window.
+  Accepted for compatibility, but has no effect.
+  :program:`tiffgt` always displays images in a full color window.
 
 .. option:: -s
 

@@ -1443,11 +1443,87 @@ TEST(TileIOReadEncoded, ShortReadZeroesTheBuffer)
             (tmsize_t)-1);
         EXPECT_EQ(buf, std::vector<uint8_t>(kTileSize, 0))
             << "the failed read left the buffer partly written";
-        /* TIFFFillTile() rejects a mapped tile that runs past the end of
-         * the file without a diagnostic, unlike TIFFFillStrip(). */
-        if (!mapped)
+        EXPECT_EQ(cap.errors().size(), 1u);
+    }
+}
+
+/* Issue #1049: with the file memory-mapped (the default "r" mode), a strip
+ * or tile that runs past the end of the file is rejected by
+ * TIFFFillStrip()/TIFFFillTile().  Both must report a read error; the tile
+ * path used to fail silently.  The second case puts the data offset past
+ * the end of the file, so the "got" count must be 0, not a wrapped
+ * difference. */
+TEST(TileIOReadEncoded, MappedPastEofReportsReadError)
+{
+    constexpr uint32_t kSide = 16;
+    constexpr size_t kSize = kSide * kSide;
+    const std::vector<uint8_t> partial(100, 0x5C);
+
+    for (const bool tiled : {false, true})
+    {
+        for (const bool offsetPastEof : {false, true})
         {
-            EXPECT_FALSE(cap.errors().empty());
+            SCOPED_TRACE(tiled ? "tile" : "strip");
+            SCOPED_TRACE(offsetPastEof ? "offset past EOF" : "partial data");
+            tifftest::RawTiff raw(tifftest::RawTiff::ByteOrder::little,
+                                  tifftest::RawTiff::Variant::classic);
+            uint64_t offset = raw.addData(partial.data(), partial.size());
+            if (offsetPastEof)
+            {
+                offset = 1u << 20;
+            }
+            std::vector<tifftest::RawTiff::Entry> entries = {
+                raw.entryLong(TIFFTAG_IMAGEWIDTH, {kSide}),
+                raw.entryLong(TIFFTAG_IMAGELENGTH, {kSide}),
+                raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+                raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+                raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+                raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+            };
+            if (tiled)
+            {
+                entries.push_back(raw.entryLong(TIFFTAG_TILEWIDTH, {kSide}));
+                entries.push_back(raw.entryLong(TIFFTAG_TILELENGTH, {kSide}));
+                entries.push_back(
+                    raw.entryLong(TIFFTAG_TILEOFFSETS, {(uint32_t)offset}));
+                entries.push_back(
+                    raw.entryLong(TIFFTAG_TILEBYTECOUNTS, {(uint32_t)kSize}));
+            }
+            else
+            {
+                entries.push_back(raw.entryLong(TIFFTAG_ROWSPERSTRIP, {kSide}));
+                entries.push_back(
+                    raw.entryLong(TIFFTAG_STRIPOFFSETS, {(uint32_t)offset}));
+                entries.push_back(
+                    raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {(uint32_t)kSize}));
+            }
+            raw.addIfd(entries);
+
+            MemoryTiff mem;
+            mem.data() = raw.bytes();
+            mem.enableMap(true);
+            const uint64_t fileSize = mem.data().size();
+            ASSERT_LT(fileSize, offset + kSize);
+            ErrorCapture cap;
+            TiffPtr tif = adopt(mem.open("r", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            ASSERT_GT(mem.mapCalls(), 0u);
+
+            std::vector<uint8_t> buf(kSize, 0xAA);
+            const tmsize_t n =
+                tiled ? TIFFReadEncodedTile(tif.get(), 0, buf.data(),
+                                            (tmsize_t)buf.size())
+                      : TIFFReadEncodedStrip(tif.get(), 0, buf.data(),
+                                             (tmsize_t)buf.size());
+            EXPECT_EQ(n, (tmsize_t)-1);
+            ASSERT_EQ(cap.errors().size(), 1u);
+            const uint64_t got = offsetPastEof ? 0 : fileSize - offset;
+            const std::string expected =
+                std::string("Read error on ") + (tiled ? "tile" : "strip") +
+                " 0; got " + std::to_string(got) + " bytes, expected " +
+                std::to_string(kSize);
+            EXPECT_NE(cap.errors()[0].find(expected), std::string::npos)
+                << cap.errors()[0];
         }
     }
 }

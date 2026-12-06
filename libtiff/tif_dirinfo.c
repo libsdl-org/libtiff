@@ -1113,31 +1113,6 @@ int TIFFFieldIsAnonymous(const TIFFField *fip)
     return (int)fip->field_anonymous;
 }
 
-const TIFFField *_TIFFFindOrRegisterField(TIFF *tif, uint32_t tag,
-                                          TIFFDataType dt)
-
-{
-    const TIFFField *fld;
-
-    fld = TIFFFindField(tif, tag, dt);
-    if (fld == NULL)
-    {
-        TIFFField *anon = _TIFFCreateAnonField(tif, tag, dt);
-        if (anon == NULL)
-        {
-            return NULL;
-        }
-        if (!_TIFFMergeFields(tif, anon, 1))
-        {
-            _TIFFFreeAnonField(tif, anon);
-            return NULL;
-        }
-        fld = anon;
-    }
-
-    return fld;
-}
-
 TIFFField *_TIFFCreateAnonField(TIFF *tif, uint32_t tag,
                                 TIFFDataType field_type)
 {

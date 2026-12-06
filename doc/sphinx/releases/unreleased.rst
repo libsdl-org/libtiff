@@ -355,6 +355,21 @@ Bug fixes:
   Fax3 files) or reports "not supported by codec" errors; TIFFGetField() reports
   a codec tag of another compression scheme as not set (:issue:`992`)
 
+* TIFFFillTile(): report a read error when a memory-mapped tile runs past the
+  end of the file, as TIFFFillStrip() does for strips, instead of failing
+  silently; both now report 0 bytes rather than a wrapped count when the data
+  offset is past the end of the file (:issue:`1049`)
+
+* TIFFReadDirectory(): apply the RGB fallback for a 3-sample 8-bit Palette
+  image without a ColorMap before checking ExtraSamples, so that the image is
+  readable as RGB rather than having two of its samples marked as ExtraSamples
+  (:issue:`1050`)
+
+* TIFFAppendToStrip(): after a strip or tile rewritten in place ("r+") outgrows
+  its old slot and is moved to the end of the file, append later data to it
+  there instead of moving the whole strip again on every call, which made the
+  I/O and the file size quadratic in the number of appends (:issue:`1052`)
+
 Other changes:
 
 * The memory used to track directories now counts against the per-handle memory
@@ -400,6 +415,11 @@ Bug fixes:
 
 * tiffgt: check the TIFFReadDirectory() return value (:issue:`883`)
 
+* tiffgt: accept the documented -c and -r options, and document them and -f as
+  having no effect, since tiffgt always uses a full colour window and runs in
+  the foreground; remove the unimplemented c and r keys from the manual page
+  (:issue:`1053`)
+
 * tiff2bw, tiff2ps, tiffcrop: harden multiplication overflow cases (:issue:`874`)
 
 * pal2rgb, raw2tiff, tiffmedian: check allocation failures (:issue:`872`)
@@ -431,6 +451,19 @@ Changes to contributed and unsupported tools
 
 * addtiffo: clamp the strip height to ImageLength, fixing a heap over-read
   with ``-r average`` on strips taller than the image
+
+* addtiffo: sample overview cells that span source strips or tiles from the
+  right source rows and columns, and write every overview row, when the strip
+  or tile size is not a multiple of the reduction factor (:issue:`1054`)
+
+* addtiffo: reject ``-r`` without a method and options without a file name,
+  which read past the end of the argument list (:issue:`1054`)
+
+* addtiffo: check the TIFFSetSubDirectory() and write results in the overview
+  cache, and report failures to write the overview data (:issue:`1054`)
+
+* addtiffo: warn that ``-subifd`` is not supported, and list it in the usage
+  text; overviews are always appended to the main IFD chain (:issue:`1054`)
 
 * oss-fuzz: add fuzzers for TIFF decoding and the PackBits decoder, and update
   the decode and read_rgba fuzzers

@@ -903,31 +903,106 @@ TEST(GetImageDegenerate, PaletteMissingColormapEightBitBecomesGreyscale)
 
 /*
  * The same with three 8-bit samples per pixel: the image is treated as
- * RGB, again with a warning (issue #1030).
+ * RGB, again with a warning (issue #1030), and reads as RGB.  The fallback
+ * used to run after the ExtraSamples check, while the photometric was
+ * still Palette (one colour channel), so two of the three samples were
+ * defined as ExtraSamples and TIFFRGBAImageOK() rejected the result
+ * ("Color channels=1"; issue #1050).
  */
 TEST(GetImageDegenerate, PaletteMissingColormapThreeSamplesBecomesRgb)
 {
+    const std::vector<uint8_t> pixels = {0,   20,  40,  60,  80,  100,
+                                         120, 140, 160, 180, 200, 220};
     MemoryTiff mt;
     mt.data() = rawFileBytes({.width = 2,
                               .length = 2,
                               .spp = 3,
-                              .photometric = PHOTOMETRIC_PALETTE});
+                              .photometric = PHOTOMETRIC_PALETTE,
+                              .payload = pixels});
     ErrorCapture cap;
     auto tif = adopt(mt.open("r", cap.options()));
     ASSERT_NE(tif, nullptr);
     EXPECT_TRUE(cap.errors().empty());
-    /* Surprise: the ExtraSamples check runs before the fallback, while the
-     * photometric is still Palette (one colour channel), so it first warns
-     * and defines the other two samples as ExtraSamples. */
-    ASSERT_EQ(cap.warnings().size(), 2u);
+    ASSERT_EQ(cap.warnings().size(), 1u);
     EXPECT_TRUE(isDiag(cap.warnings()[0], "TIFFReadDirectory",
-                       {"ExtraSamples", "SamplesPerPixel"}));
-    EXPECT_TRUE(isDiag(cap.warnings()[1], "TIFFReadDirectory",
                        {"Palette", "Colormap", "missing", "RGB"}));
 
     uint16_t photometric = 0xFFFF;
     ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_PHOTOMETRIC, &photometric), 1);
     EXPECT_EQ(photometric, PHOTOMETRIC_RGB);
+    uint16_t nextra = 0xFFFF;
+    uint16_t *extra = nullptr;
+    ASSERT_EQ(
+        TIFFGetFieldDefaulted(tif.get(), TIFFTAG_EXTRASAMPLES, &nextra, &extra),
+        1);
+    EXPECT_EQ(nextra, 0u);
+
+    char emsg[kEmsgSize] = "";
+    EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 1) << emsg;
+    std::vector<uint32_t> raster(4, kPoison);
+    ASSERT_EQ(TIFFReadRGBAImage(tif.get(), 2, 2, raster.data(), 1), 1);
+    for (uint32_t row = 0; row < 2; row++)
+    {
+        for (uint32_t col = 0; col < 2; col++)
+        {
+            const uint8_t *p = &pixels[(row * 2 + col) * 3];
+            EXPECT_TRUE(
+                isPixel(raster[(1 - row) * 2 + col], {p[0], p[1], p[2], 255}))
+                << "row " << row << " col " << col;
+        }
+    }
+    EXPECT_TRUE(cap.errors().empty());
+    EXPECT_EQ(cap.warnings().size(), 1u);
+}
+
+/*
+ * With two 8-bit samples per pixel the image is treated as MinIsBlack,
+ * which has one colour channel like Palette, so the second sample is still
+ * defined as an ExtraSample.  Since issue #1050 the Colormap warning comes
+ * first, because the fallback now runs before the ExtraSamples check.
+ */
+TEST(GetImageDegenerate, PaletteMissingColormapTwoSamplesBecomesGreyscale)
+{
+    const std::vector<uint8_t> pixels = {10, 1, 200, 2, 30, 3, 255, 4};
+    MemoryTiff mt;
+    mt.data() = rawFileBytes({.width = 2,
+                              .length = 2,
+                              .spp = 2,
+                              .photometric = PHOTOMETRIC_PALETTE,
+                              .payload = pixels});
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_TRUE(cap.errors().empty());
+    ASSERT_EQ(cap.warnings().size(), 2u);
+    EXPECT_TRUE(isDiag(cap.warnings()[0], "TIFFReadDirectory",
+                       {"Palette", "Colormap", "missing", "MinIsBlack"}));
+    EXPECT_TRUE(isDiag(cap.warnings()[1], "TIFFReadDirectory",
+                       {"ExtraSamples", "SamplesPerPixel"}));
+
+    uint16_t photometric = 0xFFFF;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_PHOTOMETRIC, &photometric), 1);
+    EXPECT_EQ(photometric, PHOTOMETRIC_MINISBLACK);
+    uint16_t nextra = 0;
+    uint16_t *extra = nullptr;
+    ASSERT_EQ(
+        TIFFGetFieldDefaulted(tif.get(), TIFFTAG_EXTRASAMPLES, &nextra, &extra),
+        1);
+    EXPECT_EQ(nextra, 1u);
+
+    char emsg[kEmsgSize] = "";
+    EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 1) << emsg;
+    std::vector<uint32_t> raster(4, kPoison);
+    ASSERT_EQ(TIFFReadRGBAImage(tif.get(), 2, 2, raster.data(), 1), 1);
+    for (uint32_t row = 0; row < 2; row++)
+    {
+        for (uint32_t col = 0; col < 2; col++)
+        {
+            const uint8_t v = pixels[(row * 2 + col) * 2];
+            EXPECT_TRUE(isPixel(raster[(1 - row) * 2 + col], {v, v, v, 255}))
+                << "row " << row << " col " << col;
+        }
+    }
 }
 
 /*
