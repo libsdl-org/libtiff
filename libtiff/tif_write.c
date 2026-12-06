@@ -1392,6 +1392,11 @@ static int TIFFAppendToStrip(TIFF *tif, uint32_t strip, uint8_t *data,
         /* Append the data of this call */
         offsetWrite += (uint64_t)cc;
         m = offsetWrite;
+
+        /* The strip now ends at the end of the file, so there is no old
+         * slot left to stay within: later appends to it must not move it
+         * again (#1052). */
+        tif->tif_lastvalidoff = 0;
     }
 
     if (!WriteOK(tif, data, cc))

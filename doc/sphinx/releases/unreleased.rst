@@ -365,6 +365,11 @@ Bug fixes:
   readable as RGB rather than having two of its samples marked as ExtraSamples
   (:issue:`1050`)
 
+* TIFFAppendToStrip(): after a strip or tile rewritten in place ("r+") outgrows
+  its old slot and is moved to the end of the file, append later data to it
+  there instead of moving the whole strip again on every call, which made the
+  I/O and the file size quadratic in the number of appends (:issue:`1052`)
+
 Other changes:
 
 * The memory used to track directories now counts against the per-handle memory
