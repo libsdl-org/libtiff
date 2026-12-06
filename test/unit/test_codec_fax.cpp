@@ -6,17 +6,14 @@
  *
  * These tests characterise the current behaviour before any internal
  * refactoring.  Where behaviour is surprising, or a known defect is
- * involved, it is pinned with a comment citing the issue (#989, #1012)
- * rather than asserting what might be preferable.
+ * involved, it is pinned with a comment rather than asserting what might be
+ * preferable.
  *
  * Decoder robustness is tested with hand-assembled strips (RawTiff),
- * which the library's writer could not produce.  Every corrupt-strip
- * decode uses a freshly opened handle: the fax decoder accumulates
- * per-handle damage counters (see CheckReachedCounters), so the result
- * of decoding a corrupt strip can depend on earlier decodes on the
- * same handle (#981).
+ * which the library's writer could not produce.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -457,20 +454,52 @@ TEST_F(FaxRle, RoundTrip) { roundTripPattern(COMPRESSION_CCITTRLE, 4); }
 
 TEST_F(FaxRlew, RoundTripOneRowPerStrip)
 {
-    /* One row per strip only: the RLE/W decoder misaligns rows within
-     * a strip and cannot read the multi-row-per-strip files libtiff
-     * itself writes (#989, pinned below). */
     roundTripPattern(COMPRESSION_CCITTRLEW, 1);
 }
 
-TEST_F(FaxRlew, MultiRowStripFailsToRoundTrip)
+TEST_F(FaxRlew, RoundTripMultiRowStrip)
 {
-    /* Pins #989: the encoder and decoder disagree about the word
-     * alignment of rows within a strip, so a multi-row RLE/W strip the
-     * library itself wrote does not read back.  Decoding loses sync
-     * partway in (here: at row 3 of 4), reports a "Bad code word"
-     * error for the misaligned row, leaves it white - and nonetheless
-     * returns the full strip size, as if the decode had succeeded. */
+    /* Regression test for #989: the decoder misaligned rows that start
+     * at an odd byte of the strip, so multi-row strips that the library
+     * itself wrote did not read back. */
+    roundTripPattern(COMPRESSION_CCITTRLEW, 4);
+}
+
+TEST_F(FaxRlew, RoundTripAllWidths)
+{
+    /* Regression test for #989: every width from 1 to 64 pixels, with
+     * all-white, all-black and patterned rows, so that encoded rows of
+     * every byte length and both word alignments occur within a strip. */
+    constexpr uint32_t kLength = 4;
+    for (uint32_t width = 1; width <= 64; width++)
+    {
+        SCOPED_TRACE("width " + std::to_string(width));
+        const size_t stride = rowBytes(width);
+        for (int kind = 0; kind < 3; kind++)
+        {
+            SCOPED_TRACE("kind " + std::to_string(kind));
+            std::vector<uint8_t> pixels =
+                kind == 2 ? patternRows(width, kLength)
+                          : std::vector<uint8_t>(stride * kLength,
+                                                 kind == 1 ? 0xFF : 0x00);
+            for (uint32_t y = 0; y < kLength; y++)
+            {
+                pixels[y * stride + stride - 1] &= lastByteMask(width);
+            }
+            MemoryTiff mem;
+            writeFaxImage(mem, COMPRESSION_CCITTRLEW, width, kLength, kLength,
+                          pixels);
+            expectImage(mem, width, kLength, pixels);
+        }
+    }
+}
+
+TEST_F(FaxRlew, MultiRowStripReadsBackAsOneStrip)
+{
+    /* Regression test for #989: a multi-row RLE/W strip written by the
+     * library reads back whole through TIFFReadEncodedStrip.  The
+     * decoder used to lose sync at row 3, report a "Bad code word"
+     * error for it, leave it white and still return the full size. */
     constexpr uint32_t kWidth = 13;
     constexpr uint32_t kLength = 4;
     const size_t stride = rowBytes(kWidth);
@@ -482,28 +511,49 @@ TEST_F(FaxRlew, MultiRowStripFailsToRoundTrip)
     ErrorCapture capture;
     TIFF *r = mem.open("r", capture.options());
     ASSERT_NE(r, nullptr);
-    std::vector<uint8_t> out(stride * kLength, 0);
+    std::vector<uint8_t> out(stride * kLength, 0xAA);
     const tmsize_t size = static_cast<tmsize_t>(out.size());
     EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
-    ASSERT_FALSE(capture.errors().empty());
-    EXPECT_TRUE(
-        isDiag(capture.errors()[0], "Fax3DecodeRLE", {"Bad code word"}));
-    ASSERT_FALSE(capture.warnings().empty());
-    EXPECT_TRUE(
-        isDiag(capture.warnings()[0], "Fax3DecodeRLE", {"Premature EOL"}));
-    /* The rows before the decoder lost sync are intact... */
-    for (uint32_t y = 0; y < kLength - 1; y++)
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+    for (uint32_t y = 0; y < kLength; y++)
     {
         EXPECT_EQ(out[y * stride], pixels[y * stride]) << "row " << y;
         EXPECT_EQ(out[y * stride + 1] & mask, pixels[y * stride + 1] & mask)
             << "row " << y;
     }
-    /* ...and the misaligned final row came back white, not as written
-     * (#989).  If this row round-trips, #989 has been fixed. */
-    const size_t last = (kLength - 1) * stride;
-    EXPECT_EQ(out[last], 0x00);
-    EXPECT_EQ(out[last + 1] & mask, 0x00);
-    EXPECT_NE(pixels[last], 0x00); /* the written row was not white */
+    TIFFClose(r);
+}
+
+TEST_F(FaxRle, BadCodeWordFailsTheStrip)
+{
+    /* Part of #989: a bad code word used to be reported as an error and
+     * the row replaced by white, yet TIFFReadEncodedStrip returned the
+     * full size.  Modified Huffman has no EOL codes to resynchronise on,
+     * so the decode now fails and the rows from the bad one on are
+     * zero-filled. */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 3;
+    /* Row 0: white 0 (00110101) black 8 (000101), padded to a byte.
+     * Row 1: ten zero bits and 10, which match no white code. */
+    const std::vector<uint8_t> strip = {0x35, 0x14, 0x00, 0x20, 0x00};
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTRLE, strip, kWidth, kLength, kLength);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(
+        isDiag(capture.errors()[0], "Fax3DecodeRLE", {"Bad code word"}));
+    EXPECT_EQ(out[0], 0xFF); /* row 0 decoded: all black */
+    for (size_t i = 1; i < out.size(); i++)
+    {
+        EXPECT_EQ(out[i], 0) << "byte " << i;
+    }
     TIFFClose(r);
 }
 
@@ -529,9 +579,7 @@ TEST_F(Fax3, DecoderZeroesRowPaddingBits)
 
 TEST_F(Fax3, GarbageStripDecodesWithWarningsOnly)
 {
-    /* Random bytes as a Group 3 1D strip.  A fresh handle is used, as
-     * in every corrupt-strip test here: decode results depend on the
-     * handle's accumulated damage counters (#981).
+    /* Random bytes as a Group 3 1D strip.
      *
      * Surprise: the 1D decoder's row-length recovery absorbs the
      * garbage completely.  TIFFReadEncodedStrip reports a fully
@@ -559,13 +607,13 @@ TEST_F(Fax3, GarbageStripDecodesWithWarningsOnly)
     TIFFClose(r);
 }
 
-TEST_F(Fax4, TruncatedStripReportsFullDecode)
+TEST_F(Fax4, TruncatedStripFails)
 {
-    /* Pins #1012: once at least one row of a G4 strip has been
-     * decoded, Fax4Decode reports a truncated strip as fully decoded.
-     * TIFFReadEncodedStrip returns the full requested size, only
-     * warnings are emitted, and the rows after the truncation point
-     * are zero-filled rather than flagged as missing. */
+    /* Regression test for #1012: once at least one row of a G4 strip
+     * had been decoded, Fax4Decode reported a truncated strip as fully
+     * decoded, and TIFFReadEncodedStrip returned the full size.  Now
+     * the read fails; the rows decoded before the truncation point are
+     * kept and the rest are zero-filled. */
     constexpr uint32_t kWidth = 31;
     constexpr uint32_t kLength = 6;
     const size_t stride = rowBytes(kWidth);
@@ -579,11 +627,12 @@ TEST_F(Fax4, TruncatedStripReportsFullDecode)
     MemoryTiff cut;
     buildFaxFile(cut, COMPRESSION_CCITTFAX4, wire, kWidth, kLength, kLength);
     ErrorCapture capture;
-    TIFF *r = cut.open("r", capture.options()); /* fresh handle (#981) */
+    TIFF *r = cut.open("r", capture.options());
     ASSERT_NE(r, nullptr);
     std::vector<uint8_t> out(stride * kLength, 0xAA);
     const tmsize_t size = static_cast<tmsize_t>(out.size());
-    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size),
+              static_cast<tmsize_t>(-1));
     EXPECT_TRUE(capture.errors().empty());
     ASSERT_FALSE(capture.warnings().empty());
     EXPECT_TRUE(isDiag(capture.warnings()[0], "Fax4Decode", {"Premature EOF"}));
@@ -596,6 +645,52 @@ TEST_F(Fax4, TruncatedStripReportsFullDecode)
     {
         EXPECT_EQ(out[i], 0) << "byte " << i;
     }
+    TIFFClose(r);
+}
+
+TEST_F(Fax4, StripWithoutEofbDecodes)
+{
+    /* A G4 strip that ends after its last row, without the EOFB code,
+     * still decodes successfully (#1012 keeps this leniency): decoding
+     * stops once every requested row is decoded. */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 2;
+    /* Each all-white row is a single V0 code (1) against the all-white
+     * reference row. */
+    const std::vector<uint8_t> strip = {0xC0};
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTFAX4, strip, kWidth, kLength, kLength);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
+    const tmsize_t size = static_cast<tmsize_t>(out.size());
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
+    EXPECT_EQ(out, std::vector<uint8_t>(out.size(), 0x00));
+    EXPECT_TRUE(capture.errors().empty());
+    EXPECT_TRUE(capture.warnings().empty());
+    TIFFClose(r);
+}
+
+TEST_F(Fax4, EofbBeforeLastRowFails)
+{
+    /* An EOFB code before every requested row is decoded fails the read
+     * (#1012), with the missing rows zero-filled. */
+    constexpr uint32_t kWidth = 8;
+    constexpr uint32_t kLength = 3;
+    /* Row 0: white 0 (00110101) black 8 (000101) after the horizontal
+     * mode code (001), then EOFB (000000000001 000000000001). */
+    const std::vector<uint8_t> strip = {0x26, 0xA2, 0x80, 0x08, 0x00, 0x80};
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTFAX4, strip, kWidth, kLength, kLength);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(out, (std::vector<uint8_t>{0xFF, 0x00, 0x00}));
     TIFFClose(r);
 }
 
@@ -628,7 +723,7 @@ TEST_F(Fax3, EmptyStripFailsAndOneByteStripDecodesWhite)
         MemoryTiff mem;
         buildFaxFile(mem, COMPRESSION_CCITTFAX3, {0x00}, kWidth, 1, 1);
         ErrorCapture capture;
-        TIFF *r = mem.open("r", capture.options()); /* fresh handle (#981) */
+        TIFF *r = mem.open("r", capture.options());
         ASSERT_NE(r, nullptr);
         std::vector<uint8_t> out(static_cast<size_t>(size), 0xAA);
         EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(), size), size);
@@ -700,7 +795,7 @@ TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
     MemoryTiff mem;
     buildFaxFile(mem, COMPRESSION_CCITTFAX3, strip, kWidth, kLength, kLength);
     ErrorCapture capture;
-    TIFF *r = mem.open("r", capture.options()); /* fresh handle (#981) */
+    TIFF *r = mem.open("r", capture.options());
     ASSERT_NE(r, nullptr);
     std::vector<uint8_t> out(rowBytes(kWidth) * kLength, 0xAA);
     EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
@@ -716,6 +811,98 @@ TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
     TIFFClose(r);
 }
 
+namespace
+{
+
+/* Decode `iterations` pseudo-random, mostly-zero corrupt strips twice
+ * each on one read handle, and return how many decoded differently the
+ * second time.  The decoder may only depend on the strip being decoded,
+ * not on what was decoded before on the same handle (#981). */
+size_t countRedecodeDifferences(uint16_t compression, uint32_t g3opts,
+                                int iterations)
+{
+    constexpr uint32_t kWidth = 64;
+    constexpr uint32_t kLength = 32;
+    const size_t size = rowBytes(kWidth) * kLength;
+    MemoryTiff mem;
+    writeFaxImage(mem, compression, kWidth, kLength, kLength,
+                  std::vector<uint8_t>(size, 0), g3opts);
+
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    EXPECT_NE(r, nullptr);
+    if (r == nullptr)
+    {
+        return 0;
+    }
+    if (compression == COMPRESSION_CCITTFAX3)
+    {
+        /* Once a Group 3 strip turns out to have no EOL codes, the
+         * decoder sets FAXMODE_NOEOL on the handle and keeps it for later
+         * strips.  That is deliberate, so start in that mode rather than
+         * count the first decode that switches to it. */
+        int mode = 0;
+        EXPECT_EQ(TIFFGetField(r, TIFFTAG_FAXMODE, &mode), 1);
+        EXPECT_EQ(TIFFSetField(r, TIFFTAG_FAXMODE, mode | FAXMODE_NOEOL), 1);
+    }
+    uint32_t seed = 12345;
+    auto rnd = [&seed]()
+    {
+        seed = seed * 1103515245u + 12345u;
+        return seed;
+    };
+    size_t differ = 0;
+    std::vector<uint8_t> in(64);
+    std::vector<uint8_t> a(size);
+    std::vector<uint8_t> b(size);
+    for (int i = 0; i < iterations; i++)
+    {
+        const size_t n = 1 + rnd() % in.size();
+        for (size_t j = 0; j < n; j++)
+        {
+            const uint32_t v = rnd() >> 8;
+            in[j] = static_cast<uint8_t>(v & (v >> 8)); /* mostly zero bits */
+        }
+        /* Same initial contents, so that bytes the decoder does not
+         * write cannot count as differences.  TIFFReadFromUserBuffer
+         * may reverse the input bits in place, so each decode gets its
+         * own copy. */
+        std::fill(a.begin(), a.end(), 0xAA);
+        std::fill(b.begin(), b.end(), 0xAA);
+        std::vector<uint8_t> inA(in.begin(), in.begin() + n);
+        std::vector<uint8_t> inB(inA);
+        TIFFReadFromUserBuffer(r, 0, inA.data(), static_cast<tmsize_t>(n),
+                               a.data(), static_cast<tmsize_t>(size));
+        TIFFReadFromUserBuffer(r, 0, inB.data(), static_cast<tmsize_t>(n),
+                               b.data(), static_cast<tmsize_t>(size));
+        if (a != b)
+        {
+            differ++;
+        }
+    }
+    TIFFClose(r);
+    return differ;
+}
+
+} // namespace
+
+TEST_F(Fax3, RedecodingACorruptStripIsReproducible)
+{
+    /* Regression test for #981: Fax3PreDecode reset only the first two
+     * entries of the reference run array, so a corrupt strip decoded
+     * differently after an earlier decode on the same handle. */
+    EXPECT_EQ(countRedecodeDifferences(COMPRESSION_CCITTFAX3, 0, 2000), 0u);
+    EXPECT_EQ(countRedecodeDifferences(COMPRESSION_CCITTFAX3,
+                                       GROUP3OPT_2DENCODING, 2000),
+              0u);
+}
+
+TEST_F(Fax4, RedecodingACorruptStripIsReproducible)
+{
+    /* Regression test for #981, as above, for Group 4. */
+    EXPECT_EQ(countRedecodeDifferences(COMPRESSION_CCITTFAX4, 0, 2000), 0u);
+}
+
 /* ported from test/test_fax3_padding_bits.c
  *
  * The CCITT decoders zero the unused low bits of the last byte of each
@@ -723,10 +910,7 @@ TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
  * image is written with each of CCITT RLE, Group 3 1D, Group 3 2D and
  * Group 4 compression, and its strip is decoded into buffers prefilled
  * with 0x00 and 0xFF.  Both results must equal the source image, whose
- * padding bits are zero.
- *
- * CCITT RLEW is not covered: its decoder does not round-trip the output
- * of the encoder (issue #989). */
+ * padding bits are zero. */
 
 namespace
 {
@@ -801,6 +985,7 @@ TEST_F(Fax, DecodersZeroThePaddingBitsOfEachRow)
         uint32_t g3opts;
     } kCodecs[] = {
         {COMPRESSION_CCITTRLE, 0},
+        {COMPRESSION_CCITTRLEW, 0},
         {COMPRESSION_CCITTFAX3, 0},
         {COMPRESSION_CCITTFAX3, GROUP3OPT_2DENCODING},
         {COMPRESSION_CCITTFAX4, 0},

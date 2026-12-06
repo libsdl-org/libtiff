@@ -157,6 +157,11 @@ typedef struct
      * 2D decoding.
      */
     uint32_t *curruns;
+    /**
+     * @brief Leading entries of each run-array partition that two-dimensional
+     * decoding may have written since Fax3PreDecode() last cleared them.
+     */
+    uint32_t runsused;
 
     /** @brief Next Group3 row dimensionality. */
     Ttag tag;
@@ -233,6 +238,20 @@ typedef struct
     } while (0)
 
 /*
+ * Record how many leading entries of the current run array the row being
+ * decoded may have written, so that Fax3PreDecode() can clear them.
+ */
+#define NOTE_RUNS_USED(sp)                                                     \
+    do                                                                         \
+    {                                                                          \
+        uint32_t used_ = (uint32_t)(pa - thisrun) + 1;                         \
+        if (used_ > (sp)->nruns)                                               \
+            used_ = (sp)->nruns;                                               \
+        if (used_ > (sp)->runsused)                                            \
+            (sp)->runsused = used_;                                            \
+    } while (0)
+
+/*
  * Setup state for decoding a strip.
  */
 /**
@@ -242,9 +261,13 @@ typedef struct
  * Requires allocated runs and valid positive row geometry. Clears the bit
  * accumulator, EOL count and recovery counters, selects a borrowed
  * bit-reversal table from the current FillOrder and sets the line index to
- * zero. Repoints curruns to the start of runs without clearing it; when a
- * reference partition exists, re-anchors refruns at runs + nruns (undoing
- * any earlier swap) and initialises it to one all-white run. No
+ * zero. Repoints curruns to the start of runs. When a reference partition
+ * exists, clears the leading runsused entries of both partitions that an
+ * earlier two-dimensional decode may have written, re-anchors refruns at
+ * runs + nruns (undoing any earlier swap) and initialises it to one
+ * all-white run. A corrupt strile can make the two-dimensional decoders
+ * read reference runs that its own rows did not write, so this clearing
+ * makes the result independent of earlier decodes on the handle. No
  * allocation, client I/O, diagnostics or caller ownership transfer.
  *
  * @param[in,out] tif Non-NULL live fax handle with matching geometry/state;
@@ -275,7 +298,24 @@ static int Fax3PreDecode(TIFF *tif, uint16_t s)
         TIFFGetBitRevTable(tif->tif_dir.td_fillorder != FILLORDER_LSB2MSB);
     sp->curruns = sp->runs;
     if (sp->refruns)
-    { /* init reference line to white */
+    {
+        /*
+         * With corrupt data the 2-D decoders can step past the end of the
+         * reference runs written for the current strile and read entries
+         * left by an earlier decode on this handle.  Clear the entries
+         * that may have been written, so that those reads see the zeros a
+         * freshly set up handle has (#981).  Only the used part is cleared:
+         * clearing whole arrays would cost far more than decoding a short
+         * strip of a wide image.
+         */
+        if (sp->runsused > 0)
+        {
+            memset(sp->runs, 0, (size_t)sp->runsused * sizeof(uint32_t));
+            memset(sp->runs + sp->nruns, 0,
+                   (size_t)sp->runsused * sizeof(uint32_t));
+            sp->runsused = 0;
+        }
+        /* init reference line to white */
         sp->refruns = sp->runs + sp->nruns;
         sp->refruns[0] = (uint32_t)sp->b.rowpixels;
         sp->refruns[1] = 0;
@@ -692,6 +732,7 @@ RETRY_WITHOUT_EOL_2D:
         {
             EXPAND2D(EOF2Da);
         }
+        NOTE_RUNS_USED(sp);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         if (pa < thisrun + sp->nruns)
         {
@@ -705,6 +746,7 @@ RETRY_WITHOUT_EOL_2D:
     EOF2D: /* premature EOF */
         CLEANUP_RUNS();
     EOF2Da: /* premature EOF */
+        NOTE_RUNS_USED(sp);
         Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);
@@ -713,6 +755,7 @@ RETRY_WITHOUT_EOL_2D:
     UNCACHE_STATE(tif, sp);
     return (1);
 RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    NOTE_RUNS_USED(sp);
     Fax3ClearUnwritten(has_buf, buf, occ);
     UNCACHE_STATE(tif, sp);
     return (-1);
@@ -1005,6 +1048,7 @@ static int Fax3SetupState(TIFF *tif)
         return (0);
     }
     memset(dsp->runs, 0, totalRuns * sizeof(uint32_t));
+    dsp->runsused = 0;
     dsp->curruns = dsp->runs;
     if (needsRefLine)
     {
@@ -2455,9 +2499,10 @@ int TIFFInitCCITTFax3(TIFF *tif, int scheme)
  * strile. Updates run/reference arrays, line/bit state and raw cursors;
  * failure can leave a partially filled current row and earlier output. The
  * "Buffer overrun detected" failure returns without committing the cached
- * bit and raw cursor state. Group4 can return success at early
- * termination after at least one completed row, tolerating badly terminated
- * striles; not all requested rows are thereby proved filled. No direct
+ * bit and raw cursor state. Decoding stops once every requested row is
+ * decoded, without reading further, so a strile that lacks its EOFB code
+ * still decodes successfully. Premature end of data or an early EOL/EOFB
+ * code, with requested rows not yet decoded, is a failure. No direct
  * allocation/client I/O or ownership transfer; a custom filler has its own
  * effects. Negative error status is not a Boolean success result.
  *
@@ -2465,8 +2510,7 @@ int TIFFInitCCITTFax3(TIFF *tif, int scheme)
  * first zeroes the remaining output from the current row onwards, so rows
  * that are not decoded never expose stale memory; a partial current row may
  * then be filled on top. With a NULL buffer (custom fill callback) nothing
- * is cleared. Accepted early termination clears the remaining rows the
- * same way.
+ * is cleared.
  *
  * @param[in,out] tif Non-NULL live fax handle with matching geometry/state;
  * serialise operations.
@@ -2474,8 +2518,8 @@ int TIFFInitCCITTFax3(TIFF *tif, int scheme)
  * with a compatible custom fill callback.
  * @param[in] occ Nonnegative complete-row decoded extent.
  * @param[in] s Unused sample-plane compatibility argument.
- * @return One on normal completion or accepted early Group4 termination,
- * minus one on detected extent/counter/decoding failure.
+ * @return One when every requested row was decoded, minus one on
+ * detected extent/counter/decoding failure or early termination.
  */
 static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
 {
@@ -2496,7 +2540,6 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         return (-1);
     }
     CACHE_STATE(tif, sp);
-    int start = sp->line;
     while (occ > 0)
     {
         a0 = 0;
@@ -2510,6 +2553,7 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         fflush(stdout);
 #endif
         EXPAND2D(EOFG4);
+        NOTE_RUNS_USED(sp);
         if (EOLcnt)
         {
             goto EOFG4;
@@ -2540,6 +2584,7 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         }
 #endif
         ClrBits(13);
+        NOTE_RUNS_USED(sp);
         if (((lastx + 7) >> 3) > (int)occ) /* check for buffer overrun */
         {
             Fax3ClearUnwritten(has_buf, buf, occ);
@@ -2549,18 +2594,21 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
                           occ, lastx);
             return -1;
         }
-        /* This path may return 1, so the caller is not told that the
-         * remaining rows were never decoded. */
+        /*
+         * The data ended, or an EOL/EOFB code was found, before every
+         * requested row was decoded.  A strile that only lacks its EOFB
+         * code never gets here: the loop ends once the last requested row
+         * is decoded.  Report the missing rows as a failure (#1012).
+         */
         Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);
-        return (sp->line != start
-                    ? 1
-                    : -1); /* don't error on badly-terminated strips */
+        return (-1);
     }
     UNCACHE_STATE(tif, sp);
     return (1);
 RUN_OVERFLOW: /* run array overflow, reported by the decoder macros */
+    NOTE_RUNS_USED(sp);
     Fax3ClearUnwritten(has_buf, buf, occ);
     UNCACHE_STATE(tif, sp);
     return (-1);
@@ -2711,8 +2759,11 @@ int TIFFInitCCITTFax4(TIFF *tif, int scheme)
  * cached codes through state macros and invokes the installed fill callback
  * synchronously; NULL buf is valid only for a custom callback that
  * explicitly supports it. Can recover bad row lengths with diagnostics and
- * counter limits. After each row, discards the remaining bits up to the next
- * byte (FAXMODE_BYTEALIGN) or 16-bit word (FAXMODE_WORDALIGN) boundary.
+ * counter limits. A bad code word fails the decode after the current row,
+ * since without EOL codes the decoder cannot resynchronise. After each row,
+ * discards the remaining bits up to the next byte (FAXMODE_BYTEALIGN) or
+ * 16-bit word (FAXMODE_WORDALIGN) boundary of the input, counting the bits
+ * already loaded into the accumulator.
  * Updates the current run array, line/bit state and raw cursors; failure
  * can leave a partially filled current row and earlier output. No direct
  * allocation/client I/O or ownership transfer; a custom filler has its own
@@ -2737,6 +2788,7 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
 {
     DECLARE_STATE(tif, sp, "Fax3DecodeRLE");
     int mode = sp->b.mode;
+    int unexpectedBefore; /* bad code word count at the start of the row */
     (void)s;
     /* buf is advanced as rows are decoded, so whether the caller supplied a
      * buffer at all has to be remembered here. */
@@ -2764,7 +2816,17 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         printf("-------------------- %" PRIu32 "\n", tif->tif_dir.td_row);
         fflush(stdout);
 #endif
+        unexpectedBefore = sp->unexpectedReachedCount;
         EXPAND1D(EOFRLE);
+        if (sp->unexpectedReachedCount != unexpectedBefore)
+        {
+            /*
+             * A bad code word.  Without EOL codes there is no way to
+             * resynchronise, so the rest of the strile cannot be decoded
+             * reliably: fail, as for premature EOF.
+             */
+            goto EOFRLE;
+        }
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         /*
          * Cleanup at the end of the row.
@@ -2776,18 +2838,32 @@ static int Fax3DecodeRLE(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         }
         else if (mode & FAXMODE_WORDALIGN)
         {
-            int n = BitsAvail - (BitsAvail & ~15);
-            ClrBits(n);
-            if (BitsAvail == 0 && !isAligned(cp, uint16_t))
+            /*
+             * The read position is BitsAvail bits before cp.  Discard the
+             * bits up to the next 16-bit boundary of the input.  The
+             * accumulator can already hold bytes of the next row, so when
+             * cp is odd that boundary may lie before cp (#989).
+             */
+            int n = (BitsAvail - (isAligned(cp, uint16_t) ? 0 : 8)) & 15;
+            if (n > BitsAvail)
             {
-                cp++;
+                /* The boundary is the one after cp: skip one more byte. */
+                ClrBits(BitsAvail);
+                if (cp < ep)
+                {
+                    cp++;
+                }
+            }
+            else
+            {
+                ClrBits(n);
             }
         }
         buf += sp->b.rowbytes;
         occ -= sp->b.rowbytes;
         sp->line++;
         continue;
-    EOFRLE: /* premature EOF */
+    EOFRLE: /* premature EOF or bad code word */
         Fax3ClearUnwritten(has_buf, buf, occ);
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
         UNCACHE_STATE(tif, sp);
@@ -3001,6 +3077,20 @@ int TIFFInitCCITTRLEW(TIFF *tif, int scheme)
  * return without it leave the state as of the last CACHE_STATE().
  *
  * @param[in,out] tif Decoding handle.
+ * @param[in,out] sp Decoder state.
+ */
+
+/**
+ * @def NOTE_RUNS_USED(sp)
+ * @brief Record the run-array entries the current row may have written.
+ * @ingroup libtiff_private_fax
+ *
+ * Raises sp->runsused to pa - thisrun plus one, capped at sp->nruns. The
+ * extra entry covers the zero that the fill routine or the imaginary
+ * reference change can append after the row's runs. Used by the
+ * two-dimensional decoders after each row and on each exit path, so that
+ * Fax3PreDecode() clears every entry a decode may have written.
+ *
  * @param[in,out] sp Decoder state.
  */
 
