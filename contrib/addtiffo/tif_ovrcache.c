@@ -44,7 +44,6 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
     TIFFOvrCache *psCache;
     tmsize_t nBytesPerRowSize = 0;
     toff_t nBaseDirOffset;
-    int nRet;
 
     psCache = (TIFFOvrCache *)_TIFFmalloc(sizeof(TIFFOvrCache));
     if (psCache == NULL)
@@ -60,9 +59,14 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
     /*      Get definition of this raster from the TIFF file itself.        */
     /* -------------------------------------------------------------------- */
     nBaseDirOffset = TIFFCurrentDirOffset(psCache->hTIFF);
-    nRet = TIFFSetSubDirectory(hTIFF, nDirOffset);
-    (void)nRet;
-    assert(nRet == 1);
+    psCache->pabyRow1Blocks = NULL;
+    psCache->pabyRow2Blocks = NULL;
+    if (!TIFFSetSubDirectory(hTIFF, nDirOffset))
+    {
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFCreateOvrCache",
+                     "Can't read the overview directory.");
+        goto error;
+    }
 
     TIFFGetField(hTIFF, TIFFTAG_IMAGEWIDTH, &(psCache->nXSize));
     TIFFGetField(hTIFF, TIFFTAG_IMAGELENGTH, &(psCache->nYSize));
@@ -81,8 +85,7 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
         {
             TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFCreateOvrCache",
                          "Invalid overview strip size.");
-            _TIFFfree(psCache);
-            return NULL;
+            goto error;
         }
         psCache->nBytesPerBlock = (toff_t)nBlockSize;
         psCache->bTiled = FALSE;
@@ -97,8 +100,7 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
         {
             TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFCreateOvrCache",
                          "Invalid overview tile size.");
-            _TIFFfree(psCache);
-            return NULL;
+            goto error;
         }
         psCache->nBytesPerBlock = (toff_t)nBlockSize;
         psCache->bTiled = TRUE;
@@ -112,8 +114,7 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
     {
         TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFCreateOvrCache",
                      "Invalid overview block size.");
-        _TIFFfree(psCache);
-        return NULL;
+        goto error;
     }
     {
         uint64_t nBlocksPerRow =
@@ -124,8 +125,7 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
         {
             TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFCreateOvrCache",
                          "Too many overview blocks.");
-            _TIFFfree(psCache);
-            return NULL;
+            goto error;
         }
         psCache->nBlocksPerRow = (int)nBlocksPerRow;
         psCache->nBlocksPerColumn = (int)nBlocksPerColumn;
@@ -138,8 +138,7 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
         if (nBytesPerRow == 0 && psCache->nBytesPerBlock != 0 &&
             psCache->nBlocksPerRow != 0)
         {
-            _TIFFfree(psCache);
-            return NULL;
+            goto error;
         }
 
         if (psCache->nPlanarConfig == PLANARCONFIG_SEPARATE)
@@ -148,8 +147,7 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
                 hTIFF, nBytesPerRow, psCache->nSamples, "overview cache row");
             if (nBytesPerRow == 0 && psCache->nSamples != 0)
             {
-                _TIFFfree(psCache);
-                return NULL;
+                goto error;
             }
         }
 
@@ -157,8 +155,7 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
             _TIFFCastUInt64ToSSize(hTIFF, nBytesPerRow, "overview cache row");
         if (nBytesPerRowSize == 0 && nBytesPerRow != 0)
         {
-            _TIFFfree(psCache);
-            return NULL;
+            goto error;
         }
 
         psCache->nBytesPerRow = (toff_t)nBytesPerRow;
@@ -177,16 +174,7 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
                      "Can't allocate memory for overview cache.");
         /* TODO: use of TIFFError is inconsistent with use of fprintf in
          * addtiffo.c, sort out */
-        if (psCache->pabyRow1Blocks)
-        {
-            _TIFFfree(psCache->pabyRow1Blocks);
-        }
-        if (psCache->pabyRow2Blocks)
-        {
-            _TIFFfree(psCache->pabyRow2Blocks);
-        }
-        _TIFFfree(psCache);
-        return NULL;
+        goto error;
     }
 
     _TIFFmemset(psCache->pabyRow1Blocks, 0, nBytesPerRowSize);
@@ -194,11 +182,25 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
 
     psCache->nBlockOffset = 0;
 
-    nRet = TIFFSetSubDirectory(psCache->hTIFF, nBaseDirOffset);
-    (void)nRet;
-    assert(nRet == 1);
+    if (!TIFFSetSubDirectory(psCache->hTIFF, nBaseDirOffset))
+    {
+        TIFFErrorExt(TIFFClientdata(hTIFF), "TIFFCreateOvrCache",
+                     "Can't return to the base directory.");
+        _TIFFfree(psCache->pabyRow1Blocks);
+        _TIFFfree(psCache->pabyRow2Blocks);
+        _TIFFfree(psCache);
+        return NULL;
+    }
 
     return psCache;
+
+error:
+    /* Return to the base directory, which the caller is still reading. */
+    TIFFSetSubDirectory(hTIFF, nBaseDirOffset);
+    _TIFFfree(psCache->pabyRow1Blocks);
+    _TIFFfree(psCache->pabyRow2Blocks);
+    _TIFFfree(psCache);
+    return NULL;
 }
 
 /************************************************************************/
@@ -206,13 +208,13 @@ TIFFOvrCache *TIFFCreateOvrCache(TIFF *hTIFF, toff_t nDirOffset)
 /*                                                                      */
 /*      Write one entire row of blocks (row 1) to the tiff file, and    */
 /*      then rotate the block buffers, essentially moving things        */
-/*      down by one block.                                              */
+/*      down by one block.  Returns 1 on success, 0 on failure.         */
 /************************************************************************/
 
-static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
+static int TIFFWriteOvrRow(TIFFOvrCache *psCache)
 
 {
-    int nRet, iTileX, iTileY = psCache->nBlockOffset;
+    int bRet = TRUE, iTileX, iTileY = psCache->nBlockOffset;
     unsigned char *pabyData;
     toff_t nBaseDirOffset;
     uint32_t RowsInStrip;
@@ -228,9 +230,13 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
     /*      end.                                                            */
     /* -------------------------------------------------------------------- */
     nBaseDirOffset = TIFFCurrentDirOffset(psCache->hTIFF);
-    nRet = TIFFSetSubDirectory(psCache->hTIFF, psCache->nDirOffset);
-    (void)nRet;
-    assert(nRet == 1);
+    if (!TIFFSetSubDirectory(psCache->hTIFF, psCache->nDirOffset))
+    {
+        TIFFErrorExt(TIFFClientdata(psCache->hTIFF), "TIFFWriteOvrRow",
+                     "Can't read the overview directory.");
+        TIFFSetSubDirectory(psCache->hTIFF, nBaseDirOffset);
+        return FALSE;
+    }
 
     /* -------------------------------------------------------------------- */
     /*      Write blocks to TIFF file.                                      */
@@ -257,6 +263,7 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
                                              TIFFTileSize(psCache->hTIFF)) < 0)
                     {
                         fprintf(stderr, "TIFFWriteEncodedTile() failed\n");
+                        bRet = FALSE;
                     }
                 }
                 else
@@ -270,7 +277,8 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
                     if ((nTileY == 0 && iTileY != 0) || nNextTileY == 0 ||
                         nTileY > UINT32_MAX || nTileY >= psCache->nYSize)
                     {
-                        return;
+                        bRet = FALSE;
+                        goto restore;
                     }
                     nTileID = TIFFComputeStrip(psCache->hTIFF, (uint32_t)nTileY,
                                                (tsample_t)iSample);
@@ -284,6 +292,7 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
                             TIFFVStripSize(psCache->hTIFF, RowsInStrip)) < 0)
                     {
                         fprintf(stderr, "TIFFWriteEncodedStrip() failed\n");
+                        bRet = FALSE;
                     }
                 }
             }
@@ -301,6 +310,7 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
                                          TIFFTileSize(psCache->hTIFF)) < 0)
                 {
                     fprintf(stderr, "TIFFWriteEncodedTile() failed\n");
+                    bRet = FALSE;
                 }
             }
             else
@@ -314,7 +324,8 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
                 if ((nTileY == 0 && iTileY != 0) || nNextTileY == 0 ||
                     nTileY > UINT32_MAX || nTileY >= psCache->nYSize)
                 {
-                    return;
+                    bRet = FALSE;
+                    goto restore;
                 }
                 nTileID = TIFFComputeStrip(psCache->hTIFF, (uint32_t)nTileY, 0);
                 RowsInStrip = psCache->nBlockYSize;
@@ -327,6 +338,7 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
                         TIFFVStripSize(psCache->hTIFF, RowsInStrip)) < 0)
                 {
                     fprintf(stderr, "TIFFWriteEncodedStrip() failed\n");
+                    bRet = FALSE;
                 }
             }
         }
@@ -344,7 +356,8 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
             psCache->hTIFF, psCache->nBytesPerRow, "overview cache row");
         if (nBytesPerRow == 0 && psCache->nBytesPerRow != 0)
         {
-            return;
+            bRet = FALSE;
+            goto restore;
         }
         _TIFFmemset(pabyData, 0, nBytesPerRow);
     }
@@ -354,10 +367,18 @@ static void TIFFWriteOvrRow(TIFFOvrCache *psCache)
     /* -------------------------------------------------------------------- */
     /*      Restore access to original directory.                           */
     /* -------------------------------------------------------------------- */
-    TIFFFlush(psCache->hTIFF);
-    /* TODO: add checks on error status return of TIFFFlush */
-    TIFFSetSubDirectory(psCache->hTIFF, nBaseDirOffset);
-    /* TODO: add checks on error status return of TIFFSetSubDirectory */
+restore:
+    if (!TIFFFlush(psCache->hTIFF))
+    {
+        bRet = FALSE;
+    }
+    if (!TIFFSetSubDirectory(psCache->hTIFF, nBaseDirOffset))
+    {
+        TIFFErrorExt(TIFFClientdata(psCache->hTIFF), "TIFFWriteOvrRow",
+                     "Can't return to the base directory.");
+        bRet = FALSE;
+    }
+    return bRet;
 }
 
 /************************************************************************/
@@ -377,7 +398,10 @@ unsigned char *TIFFGetOvrBlock(TIFFOvrCache *psCache, int iTileX, int iTileY,
 
     if (iTileY > psCache->nBlockOffset + 1)
     {
-        TIFFWriteOvrRow(psCache);
+        if (!TIFFWriteOvrRow(psCache))
+        {
+            return NULL;
+        }
     }
 
     assert(iTileX >= 0 && iTileX < psCache->nBlocksPerRow);
@@ -482,7 +506,10 @@ unsigned char *TIFFGetOvrBlock_Subsampled(TIFFOvrCache *psCache, int iTileX,
 
     if (iTileY > psCache->nBlockOffset + 1)
     {
-        TIFFWriteOvrRow(psCache);
+        if (!TIFFWriteOvrRow(psCache))
+        {
+            return NULL;
+        }
     }
 
     assert(iTileX >= 0 && iTileX < psCache->nBlocksPerRow);
@@ -532,15 +559,22 @@ unsigned char *TIFFGetOvrBlock_Subsampled(TIFFOvrCache *psCache, int iTileX,
 /*                        TIFFDestroyOvrCache()                         */
 /************************************************************************/
 
-void TIFFDestroyOvrCache(TIFFOvrCache *psCache)
+int TIFFDestroyOvrCache(TIFFOvrCache *psCache)
 
 {
+    int bRet = TRUE;
+
     while (psCache->nBlockOffset < psCache->nBlocksPerColumn)
     {
-        TIFFWriteOvrRow(psCache);
+        if (!TIFFWriteOvrRow(psCache))
+        {
+            bRet = FALSE;
+            break;
+        }
     }
 
     _TIFFfree(psCache->pabyRow1Blocks);
     _TIFFfree(psCache->pabyRow2Blocks);
     _TIFFfree(psCache);
+    return bRet;
 }

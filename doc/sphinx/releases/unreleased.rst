@@ -454,5 +454,8 @@ Changes to contributed and unsupported tools
 * addtiffo: reject ``-r`` without a method and options without a file name,
   which read past the end of the argument list (:issue:`1054`)
 
+* addtiffo: check the TIFFSetSubDirectory() and write results in the overview
+  cache, and report failures to write the overview data (:issue:`1054`)
+
 * oss-fuzz: add fuzzers for TIFF decoding and the PackBits decoder, and update
   the decode and read_rgba fuzzers

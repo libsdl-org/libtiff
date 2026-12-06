@@ -1940,7 +1940,11 @@ cleanup:
     {
         if (papoRawBIs != NULL && papoRawBIs[i] != NULL)
         {
-            TIFFDestroyOvrCache(papoRawBIs[i]);
+            /* This writes the last rows of the overview. */
+            if (!TIFFDestroyOvrCache(papoRawBIs[i]))
+            {
+                bRet = FALSE;
+            }
         }
     }
 

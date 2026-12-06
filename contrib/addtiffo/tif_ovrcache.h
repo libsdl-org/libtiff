@@ -73,7 +73,7 @@ extern "C"
                                    int iTileY, int iSample);
     unsigned char *TIFFGetOvrBlock_Subsampled(TIFFOvrCache *psCache, int iTileX,
                                               int iTileY);
-    void TIFFDestroyOvrCache(TIFFOvrCache *);
+    int TIFFDestroyOvrCache(TIFFOvrCache *);
 
     int TIFFBuildOverviews(TIFF *, int, int *, int, const char *,
                            int (*)(double, void *), void *);
