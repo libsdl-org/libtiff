@@ -360,6 +360,11 @@ Bug fixes:
   silently; both now report 0 bytes rather than a wrapped count when the data
   offset is past the end of the file (:issue:`1049`)
 
+* TIFFReadDirectory(): apply the RGB fallback for a 3-sample 8-bit Palette
+  image without a ColorMap before checking ExtraSamples, so that the image is
+  readable as RGB rather than having two of its samples marked as ExtraSamples
+  (:issue:`1050`)
+
 Other changes:
 
 * The memory used to track directories now counts against the per-handle memory

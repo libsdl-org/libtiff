@@ -7384,6 +7384,38 @@ int TIFFReadDirectory(TIFF *tif)
     }
 
     /*
+     * Verify Palette image has a Colormap.  This must come before the
+     * ExtraSamples check below: the fallbacks change the photometric, and
+     * with it the number of colour channels (issue #1050).
+     */
+    if (tif->tif_dir.td_photometric == PHOTOMETRIC_PALETTE &&
+        !TIFFFieldSet(tif, FIELD_COLORMAP))
+    {
+        /* Keep the image readable, but say that the pixel data is being
+         * reinterpreted: the palette indices are not colour values. */
+        if (tif->tif_dir.td_bitspersample >= 8 &&
+            tif->tif_dir.td_samplesperpixel == 3)
+        {
+            TIFFWarningExtR(tif, module,
+                            "Photometric is Palette but the Colormap tag is "
+                            "missing; treating the image as RGB");
+            tif->tif_dir.td_photometric = PHOTOMETRIC_RGB;
+        }
+        else if (tif->tif_dir.td_bitspersample >= 8)
+        {
+            TIFFWarningExtR(tif, module,
+                            "Photometric is Palette but the Colormap tag is "
+                            "missing; treating the image as MinIsBlack");
+            tif->tif_dir.td_photometric = PHOTOMETRIC_MINISBLACK;
+        }
+        else
+        {
+            MissingRequired(tif, "Colormap");
+            goto bad;
+        }
+    }
+
+    /*
      * Make sure all non-color channels are extrasamples.
      * If it's not the case, define them as such.
      */
@@ -7427,36 +7459,6 @@ int TIFFReadDirectory(TIFF *tif)
         _TIFFsetShortArrayExt(tif, &tif->tif_dir.td_sampleinfo, new_sampleinfo,
                               tif->tif_dir.td_extrasamples);
         _TIFFfreeExt(tif, new_sampleinfo);
-    }
-
-    /*
-     * Verify Palette image has a Colormap.
-     */
-    if (tif->tif_dir.td_photometric == PHOTOMETRIC_PALETTE &&
-        !TIFFFieldSet(tif, FIELD_COLORMAP))
-    {
-        /* Keep the image readable, but say that the pixel data is being
-         * reinterpreted: the palette indices are not colour values. */
-        if (tif->tif_dir.td_bitspersample >= 8 &&
-            tif->tif_dir.td_samplesperpixel == 3)
-        {
-            TIFFWarningExtR(tif, module,
-                            "Photometric is Palette but the Colormap tag is "
-                            "missing; treating the image as RGB");
-            tif->tif_dir.td_photometric = PHOTOMETRIC_RGB;
-        }
-        else if (tif->tif_dir.td_bitspersample >= 8)
-        {
-            TIFFWarningExtR(tif, module,
-                            "Photometric is Palette but the Colormap tag is "
-                            "missing; treating the image as MinIsBlack");
-            tif->tif_dir.td_photometric = PHOTOMETRIC_MINISBLACK;
-        }
-        else
-        {
-            MissingRequired(tif, "Colormap");
-            goto bad;
-        }
     }
     /*
      * OJPEG hack:
