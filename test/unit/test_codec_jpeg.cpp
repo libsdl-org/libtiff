@@ -783,6 +783,103 @@ TEST_F(Jpeg, BogusJpegTablesFieldIsRejected)
     TIFFClose(tif);
 }
 
+TEST_F(Jpeg, JpegTablesCopyFailureLeavesNoTable)
+{
+    /* #971: TIFFSetField(JPEGTABLES) whose copy cannot be allocated
+     * fails and leaves the field absent, rather than reporting a NULL
+     * table with a nonzero length. */
+    std::vector<uint8_t> tables(8192, 0);
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(capture.options(), 4096);
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NE(tif, nullptr);
+    setGreyFields(tif, 16, 16, 16);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_JPEGTABLES,
+                           static_cast<uint32_t>(tables.size()), tables.data()),
+              0);
+    EXPECT_TRUE(capture.errorsContain("Cannot set JPEGTables"));
+    uint32_t count = 0;
+    void *ptr = nullptr;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_JPEGTABLES, &count, &ptr), 0);
+    TIFFClose(tif);
+}
+
+TEST_F(Jpeg, JpegTablesNullSourceLeavesNoTable)
+{
+    /* A NULL table pointer with a nonzero count is rejected and removes
+     * any previously set table. */
+    const std::vector<uint8_t> tables(64, 0);
+    MemoryTiff mem;
+    ErrorCapture capture;
+    TIFF *tif = mem.open("w", capture.options());
+    ASSERT_NE(tif, nullptr);
+    setGreyFields(tif, 16, 16, 16);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_JPEGTABLES,
+                           static_cast<uint32_t>(tables.size()), tables.data()),
+              1);
+    EXPECT_EQ(TIFFSetField(tif, TIFFTAG_JPEGTABLES, static_cast<uint32_t>(64),
+                           static_cast<void *>(nullptr)),
+              0);
+    EXPECT_TRUE(capture.errorsContain("Cannot set JPEGTables"));
+    uint32_t count = 0;
+    void *ptr = nullptr;
+    EXPECT_EQ(TIFFGetField(tif, TIFFTAG_JPEGTABLES, &count, &ptr), 0);
+    TIFFClose(tif);
+}
+
+TEST_F(Jpeg, JpegTablesReadCopyFailureLeavesNoTable)
+{
+    /* #971: under a cumulative memory limit, the directory reader's copy
+     * of JPEGTables can fit while the codec's second copy does not.  The
+     * codec must then report no table, never a NULL table with a nonzero
+     * length (which libjpeg would read from address 0).  The limit at
+     * which this happens depends on the allocation pattern, so scan a
+     * range of limits and require that the failing case was reached. */
+    constexpr uint32_t kDim = 16;
+    MemoryTiff mem;
+    writeGreyJpeg(mem, "wl", kDim, kDim, kDim, greyRamp(kDim, kDim));
+
+    bool sawCopyFailure = false;
+    bool sawTables = false;
+    for (tmsize_t limit = 256; limit < 1024 * 1024 && !sawTables; limit += 16)
+    {
+        ErrorCapture capture;
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(capture.options(), limit);
+        TIFF *tif = mem.open("r", capture.options());
+        if (tif == nullptr)
+        {
+            continue;
+        }
+        uint32_t count = 0;
+        void *ptr = nullptr;
+        if (TIFFGetField(tif, TIFFTAG_JPEGTABLES, &count, &ptr))
+        {
+            EXPECT_NE(ptr, nullptr) << "limit " << limit;
+            EXPECT_GT(count, 0u) << "limit " << limit;
+            sawTables = ptr != nullptr;
+        }
+        else if (capture.errorsContain("Cannot set JPEGTables"))
+        {
+            sawCopyFailure = true;
+            /* The strip has no tables of its own; decoding must fail
+             * cleanly. */
+            std::vector<uint8_t> out(kDim * kDim, 0xCC);
+            EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(),
+                                           static_cast<tmsize_t>(out.size())),
+                      static_cast<tmsize_t>(-1))
+                << "limit " << limit;
+        }
+        TIFFClose(tif);
+        if (::testing::Test::HasFailure())
+        {
+            break;
+        }
+    }
+    EXPECT_TRUE(sawCopyFailure);
+    EXPECT_TRUE(sawTables);
+}
+
 TEST_F(Jpeg, ComponentCountMismatchIsRejected)
 {
     /* A greyscale (one-component) JPEG stream inside a directory which
@@ -1150,9 +1247,55 @@ TEST_F(Jpeg, Jpeg12RawReadKeepsAllBits)
     ASSERT_NO_FATAL_FAILURE(checkJpeg12Strip(tif.get(), 0, kLength));
 }
 
+TEST_F(Jpeg, Jpeg12LineBufferAllocationFailureFailsRead)
+{
+    /* #982: 12-bit decoding reads each row into a temporary buffer of
+     * 2 * width * samples bytes.  If that allocation fails, the read must
+     * fail and clear the caller's buffer, rather than report the strip as
+     * decoded and leave the buffer unwritten. */
+    constexpr uint32_t kWidth = 4100; /* line buffer: 8200 bytes */
+    constexpr uint32_t kLength = 2;
+    MemoryTiff mem;
+    tmsize_t stripSize = 0;
+    {
+        ErrorCapture cap;
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, kWidth), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, kLength), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 12), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_JPEG), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, kLength), 1);
+        stripSize = TIFFStripSize(t);
+        ASSERT_EQ(stripSize, static_cast<tmsize_t>(kWidth * kLength * 3 / 2));
+        std::vector<unsigned char> buf(static_cast<size_t>(stripSize), 0);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, buf.data(), stripSize),
+                  stripSize);
+    }
+
+    ErrorCapture cap;
+    TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 8000);
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<unsigned char> buf(static_cast<size_t>(stripSize), 0xAB);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, buf.data(), stripSize),
+              static_cast<tmsize_t>(-1));
+    EXPECT_TRUE(cap.errorsContain("Cannot allocate 12-bit line buffer"));
+    EXPECT_EQ(std::count(buf.begin(), buf.end(), 0), stripSize);
+}
+
 #else /* !TIFFTEST_HAVE_JPEG12 */
 
 TEST_F(Jpeg, Jpeg12McuPaddingReadsBackUnchanged)
+{
+    GTEST_SKIP() << "12-bit JPEG not built";
+}
+
+TEST_F(Jpeg, Jpeg12LineBufferAllocationFailureFailsRead)
 {
     GTEST_SKIP() << "12-bit JPEG not built";
 }

@@ -2980,12 +2980,13 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
               * supplied rows. For twelve-bit data, allocates a temporary row
               * of short samples, reads each row into it and packs it into
               * buf as twelve-bit pairs; the temporary row is freed before
-              * return. Rows are read only when that temporary row exists: if
-              * its allocation fails (or the precision is not twelve), the
-              * loop still advances td_row without reading or writing, and the
-              * function can still return one. Dependency row failure clears
-              * the whole cc-byte output; state from earlier rows remains.
-              * Normal completion commits raw cursors and may finish
+              * return. If that allocation fails, an error is reported, the
+              * whole cc-byte output is cleared and zero is returned. Rows are
+              * read only when the temporary row exists: if the precision is
+              * not twelve, the loop still advances td_row without reading or
+              * writing, and the function can still return one. Dependency row
+              * failure clears the whole cc-byte output; state from earlier rows
+              * remains. Normal completion commits raw cursors and may finish
               * decompression. A negative finish result is accepted by the
               * Boolean completion expression, so success is not proof of an
               * error-free finish. No ownership transfer.
@@ -3056,6 +3057,13 @@ static int JPEGDecode(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
                 tif, (tmsize_t)((size_t)sizeof(short) *
                                 (size_t)sp->cinfo.d.output_width *
                                 (size_t)sp->cinfo.d.num_components));
+            if (line_work_buf == NULL)
+            {
+                TIFFErrorExtR(tif, "JPEGDecode",
+                              "Cannot allocate 12-bit line buffer");
+                memset(buf, 0, (size_t)cc);
+                return (0);
+            }
         }
 
         do
@@ -4514,15 +4522,15 @@ static void JPEGResetUpsampled(TIFF *tif)
  *
  * JPEGTABLES consumes uint32_t byte count then void*; zero rejects. The old
  * table is freed before the copy; if the allocation fails (or the pointer is
- * NULL) the table pointer is left NULL while the length, the field-present
- * bit and TIFF_DIRTYDIRECT are still set and the function returns one, so
- * callers cannot detect the failure. Supply a valid JPEG tables stream with
- * sufficient setup prefix storage, not merely a positive length. QUALITY,
- * COLORMODE and TABLESMODE consume int without comprehensive validation; colour
- * mode updates upsampling caches. PHOTOMETRIC delegates then updates caches
- * even on rejection; YCBCRSUBSAMPLING marks fetched before parent status. Other
- * tags follow parent variadic contracts. Input table bytes are copied
- * synchronously; old borrowed views can expire on failure.
+ * NULL) an error is reported, the table is left absent (NULL pointer, zero
+ * length, field-present bit cleared) and the function returns zero. Supply a
+ * valid JPEG tables stream with sufficient setup prefix storage, not merely a
+ * positive length. QUALITY, COLORMODE and TABLESMODE consume int without
+ * comprehensive validation; colour mode updates upsampling caches. PHOTOMETRIC
+ * delegates then updates caches even on rejection; YCBCRSUBSAMPLING marks
+ * fetched before parent status. Other tags follow parent variadic contracts.
+ * Input table bytes are copied synchronously; old borrowed views can expire on
+ * failure.
  *
  * @param[in,out] tif Non-NULL live JPEG handle with compatible current
  * directory/state; serialise operations.
@@ -4530,8 +4538,7 @@ static void JPEGResetUpsampled(TIFF *tif)
  * @param[in,out] ap Live tag-specific va_list cursor consumed
  * synchronously; not retained.
  * @return One for handled pseudo-tags/table state, zero for explicit
- * count/field rejection, or parent status; allocation failure need not be
- * reflected.
+ * count/field rejection or table copy failure, or parent status.
  */
 static int JPEGVSetField(TIFF *tif, uint32_t tag, va_list ap)
 {
@@ -4552,6 +4559,15 @@ static int JPEGVSetField(TIFF *tif, uint32_t tag, va_list ap)
             }
             _TIFFsetByteArrayExt(tif, &sp->otherSettings.jpegtables,
                                  va_arg(ap, void *), v32);
+            if (sp->otherSettings.jpegtables == NULL)
+            {
+                /* Allocation failure or NULL source: the old table is
+                 * already freed, so leave no table at all. */
+                sp->otherSettings.jpegtables_length = 0;
+                TIFFClrFieldBit(tif, FIELD_JPEGTABLES);
+                TIFFErrorExtR(tif, "JPEGVSetField", "Cannot set JPEGTables");
+                return (0);
+            }
             sp->otherSettings.jpegtables_length = v32;
             TIFFSetFieldBit(tif, FIELD_JPEGTABLES);
             break;
