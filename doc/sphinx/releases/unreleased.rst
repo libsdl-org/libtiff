@@ -323,6 +323,21 @@ Bug fixes:
   when the compression scheme has no encoder (an unknown or unconfigured scheme)
   instead of the input byte count with nothing stored (:issue:`974`)
 
+* TIFFPrintDirectory(): print the SamplesPerPixel count in decimal rather than
+  in hexadecimal without a base marker (:issue:`1033`)
+
+* Custom and unknown tags of type IFD: print, write and set the 64-bit values
+  they are stored as.  TIFFPrintDirectory() printed wrong values, rewriting the
+  directory corrupted the tag, and TIFFSetField() read past a 32-bit argument
+  for a scalar tag registered with TIFFMergeFieldInfo(), whose setter and
+  getter now take uint64_t like IFD8 tags (:issue:`995`)
+
+* TIFFSetField(): changing the compression scheme discards the field bits of
+  the previous codec's tags, so TIFFWriteDirectory() no longer writes tags that
+  were never set for the new codec (Group3Options in Fax4 files, BadFaxLines in
+  Fax3 files) or reports "not supported by codec" errors; TIFFGetField() reports
+  a codec tag of another compression scheme as not set (:issue:`992`)
+
 Other changes:
 
 * The memory used to track directories now counts against the per-handle memory
