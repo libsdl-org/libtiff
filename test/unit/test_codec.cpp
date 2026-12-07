@@ -1198,4 +1198,153 @@ TEST(CodecSwitchRead, OjpegTagsAreForgottenAfterCompressionChange)
         << "last error: " << cap.errors().back();
 }
 
+/* ------------------------------------------------------------------ */
+/* TIFFUnsetField(TIFFTAG_COMPRESSION)                                 */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Unsetting Compression releases the codec, so that setting a codec
+ * afterwards starts from a clean state (issue #1006).  Before the fix, the
+ * old codec's tag methods were left installed and the next codec chained to
+ * them: tags set afterwards were passed to the old codec with the new
+ * codec's state, reading past its allocation, or, with the same codec set
+ * again, recursing until the stack overflowed.
+ */
+
+/* Every pair of builtin codecs, the same codec included. */
+TEST(CodecUnset, SetAnyCodecAfterUnset)
+{
+    for (uint16_t first : kBuiltinSchemes)
+    {
+        for (uint16_t second : kBuiltinSchemes)
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << "first " << first << ", second " << second);
+            MemoryTiff mem;
+            ErrorCapture cap;
+            {
+                TiffPtr tif = adopt(mem.open("w", cap.options()));
+                ASSERT_NE(tif, nullptr);
+                TIFF *t = tif.get();
+                ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, first), 1);
+                ASSERT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+                ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, second), 1);
+                EXPECT_EQ(compressionOf(t), second);
+                /* Tags after the change go through the new codec only. */
+                ASSERT_NO_FATAL_FAILURE(setImage(t));
+            }
+            EXPECT_TRUE(cap.errors().empty())
+                << "first error: " << cap.errors().front();
+        }
+    }
+}
+
+/* Unsetting Compression leaves no compression in effect. */
+TEST(CodecUnset, UnsetFallsBackToNone)
+{
+    for (uint16_t scheme : kBuiltinSchemes)
+    {
+        SCOPED_TRACE(scheme);
+        MemoryTiff mem;
+        ErrorCapture cap;
+        {
+            TiffPtr tif = adopt(mem.open("w", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, scheme), 1);
+            ASSERT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+            uint16_t v = 0xffff;
+            EXPECT_EQ(TIFFGetField(t, TIFFTAG_COMPRESSION, &v), 0);
+            EXPECT_EQ(v, 0xffff);
+            EXPECT_EQ(TIFFGetFieldDefaulted(t, TIFFTAG_COMPRESSION, &v), 1);
+            EXPECT_EQ(v, COMPRESSION_NONE);
+            EXPECT_EQ(TIFFGetMaxCompressionRatio(t), 1u);
+            /* A second unset is harmless. */
+            EXPECT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+            ASSERT_NO_FATAL_FAILURE(setImage(t));
+        }
+        EXPECT_TRUE(cap.errors().empty())
+            << "first error: " << cap.errors().front();
+    }
+}
+
+/* Data written after unsetting Compression is stored uncompressed, and the
+ * file reads back as uncompressed. */
+TEST(CodecUnset, DataAfterUnsetIsUncompressed)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    std::vector<uint8_t> strip(16 * 16);
+    for (size_t i = 0; i < strip.size(); i++)
+    {
+        strip[i] = static_cast<uint8_t>(i);
+    }
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setImage(t));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_LZW)),
+                  1);
+        ASSERT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+    }
+    ASSERT_TRUE(cap.errors().empty())
+        << "first error: " << cap.errors().front();
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    EXPECT_EQ(compressionOf(t), COMPRESSION_NONE);
+    EXPECT_EQ(TIFFRawStripSize64(t, 0), strip.size());
+    std::vector<uint8_t> back(strip.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(t, 0, back.data(),
+                                   static_cast<tmsize_t>(back.size())),
+              static_cast<tmsize_t>(back.size()));
+    EXPECT_EQ(back, strip);
+    EXPECT_TRUE(cap.errors().empty())
+        << "first error: " << cap.errors().front();
+}
+
+/* Like TIFFSetField(), TIFFUnsetField() cannot change Compression once
+ * image data has been written. */
+TEST(CodecUnset, UnsetWhileWritingFails)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    std::vector<uint8_t> strip(16 * 16, 0x42);
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setImage(t));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_LZW)),
+                  1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+        ASSERT_TRUE(cap.errors().empty());
+
+        EXPECT_EQ(TIFFUnsetField(t, TIFFTAG_COMPRESSION), 0);
+        EXPECT_TRUE(cap.errorsContain(
+            "Cannot modify tag \"Compression\" while writing"));
+        EXPECT_EQ(compressionOf(t), COMPRESSION_LZW);
+    }
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(compressionOf(tif.get()), COMPRESSION_LZW);
+}
+
 } // namespace

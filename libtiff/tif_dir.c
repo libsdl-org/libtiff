@@ -586,6 +586,31 @@ static void removeCustomValue(TIFFDirectory *td, int i)
 }
 
 /**
+ * @brief Release the state of the current compression scheme.
+ * @ingroup libtiff_private_tag_access
+ *
+ * Calls the codec's cleanup method, which frees its private state and
+ * restores the tag methods it overrode, and clears TIFF_CODERSETUP so that
+ * the next codec is set up afresh. The previous codec's private tags went
+ * with its state, so their field bits are cleared too: the next codec may
+ * use the same bits for different tags. Leaves td_compression and the
+ * Compression field bit unchanged; the caller must install a new scheme
+ * with TIFFSetCompressionScheme() before the codec is used again.
+ *
+ * @param[in,out] tif Non-NULL live TIFF handle with a compression scheme
+ * set up; accessed without internal locking.
+ */
+static void ReleaseCompressionScheme(TIFF *tif)
+{
+    (*tif->tif_cleanup)(tif);
+    tif->tif_flags &= ~TIFF_CODERSETUP;
+    for (int bit = FIELD_CODEC; bit <= FIELD_LAST; bit++)
+    {
+        TIFFClrFieldBit(tif, bit);
+    }
+}
+
+/**
  * @brief Implement core and generic custom-tag storage.
  * @ingroup libtiff_private_tag_access
  *
@@ -764,17 +789,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 {
                     break;
                 }
-                (*tif->tif_cleanup)(tif);
-                tif->tif_flags &= ~TIFF_CODERSETUP;
-                /*
-                 * The previous codec's private tags went with its state.
-                 * Forget their field bits, which the new codec may use for
-                 * different tags.
-                 */
-                for (int bit = FIELD_CODEC; bit <= FIELD_LAST; bit++)
-                {
-                    TIFFClrFieldBit(tif, bit);
-                }
+                ReleaseCompressionScheme(tif);
             }
             /*
              * Setup new compression routine state.
@@ -1804,6 +1819,23 @@ int TIFFUnsetField(TIFF *tif, uint32_t tag)
     if (!fip)
     {
         return 0;
+    }
+
+    if (tag == TIFFTAG_COMPRESSION && TIFFFieldSet(tif, FIELD_COMPRESSION))
+    {
+        /*
+         * Release the codec, as changing Compression with TIFFSetField()
+         * does, and fall back to no compression, the TIFF default. Leaving
+         * the codec in place would let a later TIFFSetField() of
+         * Compression install a new codec on top of its tag methods.
+         */
+        if (!OkToChangeTag(tif, tag))
+        {
+            return 0;
+        }
+        ReleaseCompressionScheme(tif);
+        (void)TIFFSetCompressionScheme(tif, COMPRESSION_NONE);
+        td->td_compression = COMPRESSION_NONE;
     }
 
     if (fip->field_bit != FIELD_CUSTOM)
