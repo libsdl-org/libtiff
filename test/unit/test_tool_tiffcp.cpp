@@ -1760,6 +1760,31 @@ TEST_P(TiffcpExif, WarnsAboutPrivateAndIfdTagsAndKeepsSupportedTags)
     EXPECT_EQ(TIFFGetTagListEntry(tif.get(), 0), EXIFTAG_EXIFVERSION);
 }
 
+TEST_P(TiffcpExif, SkipsNonExifDefaultFieldsIncludingDotRange)
+{
+    auto file = raw();
+    writeExif(file, {version(), file.entryShort(TIFFTAG_DOTRANGE, {0, 255}),
+                     RawTiff::entryRaw(TIFFTAG_DNGVERSION, TIFF_BYTE, 4,
+                                       {1, 4, 0, 0})});
+    ASSERT_FALSE(HasFatalFailure());
+    const auto result = copy();
+    ASSERT_EQ(result.exitCode, 0) << result.errors;
+    EXPECT_NE(result.errors.find("Not copying unknown EXIF tag 336"),
+              std::string::npos)
+        << result.errors;
+    EXPECT_NE(result.errors.find("Not copying unknown EXIF tag 50706"),
+              std::string::npos)
+        << result.errors;
+    Handle tif(TIFFOpen(output.c_str(), "r"), TIFFClose);
+    ASSERT_NE(tif, nullptr);
+    checkImage(tif.get());
+    uint64_t exif = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_EXIFIFD, &exif), 1);
+    ASSERT_EQ(TIFFReadEXIFDirectory(tif.get(), exif), 1);
+    ASSERT_EQ(TIFFGetTagListCount(tif.get()), 1);
+    EXPECT_EQ(TIFFGetTagListEntry(tif.get(), 0), EXIFTAG_EXIFVERSION);
+}
+
 TEST_P(TiffcpExif, CopiesImageWithoutExif)
 {
     auto file = raw();

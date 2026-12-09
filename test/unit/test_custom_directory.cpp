@@ -922,6 +922,7 @@ TEST(ExifCustomIfd, MainIfdTagsStayAnonymous)
                      cmap.data() + 512);
         std::vector<uint16_t> tf(256, 0);
         TIFFSetField(t, TIFFTAG_TRANSFERFUNCTION, tf.data());
+        TIFFSetField(t, TIFFTAG_DOTRANGE, 0, 255);
         unsigned char pixel = 42;
         TIFFWriteEncodedStrip(t, 0, &pixel, 1);
         TIFFWriteDirectory(t);
@@ -939,6 +940,7 @@ TEST(ExifCustomIfd, MainIfdTagsStayAnonymous)
     EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_STRIPBYTECOUNTS));
     EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_COMPRESSION));
     EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_IMAGEWIDTH));
+    EXPECT_TRUE(isAnonymousTag(t, TIFFTAG_DOTRANGE));
 
     /* The main IFD stays readable after being visited as a custom
      * directory. */

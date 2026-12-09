@@ -7916,9 +7916,11 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
              * assertion abort inside TIFFFetchNormalTag();
              * StripOffsets and StripByteCounts
              * (TIFF_SETGET_UNDEFINED) would report an error instead
-             * of being read; FIELD_IGNORE entries would be silently
-             * discarded; and Compression would call
-             * TIFFSetCompressionScheme() while reading a custom
+             * of being read; TIFF_SETGET_UINT16_PAIR (TIFFTAG_DOTRANGE)
+             * uses a two-pointer variadic TIFFGetField() signature that
+             * breaks generic custom-directory tag readers; FIELD_IGNORE
+             * entries would be silently discarded; and Compression would
+             * call TIFFSetCompressionScheme() while reading a custom
              * directory.  Such tags keep using the anonymous path,
              * as before.
              *
@@ -7943,7 +7945,8 @@ int TIFFReadCustomDirectory(TIFF *tif, toff_t diroff,
                     continue;
                 }
                 if (candidate->set_get_field_type == TIFF_SETGET_OTHER ||
-                    candidate->set_get_field_type == TIFF_SETGET_UNDEFINED)
+                    candidate->set_get_field_type == TIFF_SETGET_UNDEFINED ||
+                    candidate->set_get_field_type == TIFF_SETGET_UINT16_PAIR)
                 {
                     continue;
                 }

@@ -1192,6 +1192,25 @@ static void cpExifWarnMakerNote(TIFF *in)
  * link, would be copied as a stale file offset.  Tags that are not in
  * libtiff's EXIF field table cannot be written to the output directory.
  */
+static int cpIsExifTableTag(uint32_t tag)
+{
+    const TIFFFieldArray *exif_fields = _TIFFGetExifFields();
+    uint32_t i;
+
+    if (exif_fields == NULL)
+    {
+        return FALSE;
+    }
+    for (i = 0; i < exif_fields->count; ++i)
+    {
+        if (exif_fields->fields[i].field_tag == tag)
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 static int cpExifTagCopyable(TIFF *in, uint32_t tag, int warn)
 {
     const TIFFField *fip = TIFFFieldWithTag(in, tag);
@@ -1205,7 +1224,7 @@ static int cpExifTagCopyable(TIFF *in, uint32_t tag, int warn)
         }
         return FALSE;
     }
-    if (fip == NULL || TIFFFieldIsAnonymous(fip))
+    if (fip == NULL || TIFFFieldIsAnonymous(fip) || !cpIsExifTableTag(tag))
     {
         if (warn)
         {
