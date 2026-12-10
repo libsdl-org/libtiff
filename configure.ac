@@ -787,6 +787,7 @@ dnl Check for liblerc.
 dnl ---------------------------------------------------------------------------
 
 HAVE_LERC=no
+lerc_cxx_link=no
 
 AC_ARG_ENABLE(lerc,
       AS_HELP_STRING([--disable-lerc],
@@ -804,11 +805,35 @@ if test "x$enable_lerc" != "xno" ; then
     LDFLAGS="-L$with_lerc_lib_dir $LDFLAGS"
   fi
 
-  lerc_lib_name="LercLib"
-  AC_CHECK_LIB("$lerc_lib_name", lerc_decode, [lerc_lib=yes], [lerc_lib=no],)
-  if test "$lerc_lib" = "no" ; then
-    lerc_lib_name="Lerc"
+  lerc_lib=no
+  for lerc_lib_name in LercLib Lerc; do
     AC_CHECK_LIB("$lerc_lib_name", lerc_decode, [lerc_lib=yes], [lerc_lib=no],)
+    if test "$lerc_lib" = "yes" ; then
+      break
+    fi
+  done
+
+  dnl libLerc is written in C++.  A static libLerc cannot be linked
+  dnl without the C++ runtime library, so if it cannot be linked alone, try
+  dnl each C++ runtime library with it.  The runtime library is then linked
+  dnl with libtiff, and passed on (by libtool and in libtiff-4.pc) to
+  dnl anything linking a static libtiff.
+  if test "$lerc_lib" = "no" ; then
+    for lerc_cxx_lib in -lstdc++ -lc++; do
+      for lerc_lib_name in LercLib Lerc; do
+        AC_MSG_CHECKING([for lerc_decode in -l$lerc_lib_name with $lerc_cxx_lib])
+        tiff_save_LIBS="$LIBS"
+        LIBS="-l$lerc_lib_name $lerc_cxx_lib $LIBS"
+        AC_LINK_IFELSE([AC_LANG_CALL([], [lerc_decode])],
+                       [lerc_lib=yes], [])
+        LIBS="$tiff_save_LIBS"
+        AC_MSG_RESULT([$lerc_lib])
+        if test "$lerc_lib" = "yes" ; then
+          lerc_cxx_link=yes
+          break 2
+        fi
+      done
+    done
   fi
   if test "$lerc_lib" = "no" -a "x$with_lerc_lib_dir" != "x"; then
     AC_MSG_ERROR([lerc library not found at $with_lerc_lib_dir])
@@ -841,17 +866,27 @@ fi
 
 if test "$HAVE_LERC" = "yes" ; then
   AC_DEFINE(LERC_SUPPORT,1,[Support lerc compression])
-  LIBS="-l${lerc_lib_name} $LIBS"
-  tiff_libs_private="-l${lerc_lib_name} ${tiff_libs_private}"
+  if test "$lerc_cxx_link" = "yes"; then
+    LIBS="-l${lerc_lib_name} ${lerc_cxx_lib} $LIBS"
+    tiff_libs_private="-l${lerc_lib_name} ${lerc_cxx_lib} ${tiff_libs_private}"
+  else
+    LIBS="-l${lerc_lib_name} $LIBS"
+    tiff_libs_private="-l${lerc_lib_name} ${tiff_libs_private}"
+  fi
   tiff_requires_private="Lerc ${tiff_requires_private}"
 
   if test "$HAVE_RPATH" = "yes" -a "x$with_lerc_lib_dir" != "x" ; then
     LIBDIR="-R $with_lerc_lib_dir $LIBDIR"
   fi
 
-  if test "$enable_static" != "no"; then
-    AC_DEFINE([LERC_STATIC], 1, [Define to 1 when building a static libtiff with LERC enabled.])
+  dnl Lerc_c_api.h uses LERC_STATIC to declare the functions without
+  dnl dllimport on Windows: needed for a static libLerc.  As with CMake, it is
+  dnl also assumed that a static-only libtiff uses a static libLerc.
+  if test "$lerc_cxx_link" = "yes" -o "$enable_shared" = "no"; then
+    AC_DEFINE([LERC_STATIC], 1, [Define to 1 when libLerc is a static library.])
   fi
+else
+  lerc_cxx_link=no
 fi
 
 AM_CONDITIONAL(HAVE_LERC, test "$HAVE_LERC" = 'yes')

@@ -58,7 +58,11 @@ if (lerc AND LERC_FOUND AND ZIP_SUPPORT)
         endif()
         enable_language(CXX)
     endif()
-    if(NOT BUILD_SHARED_LIBS)
+    # Lerc_c_api.h uses LERC_STATIC to declare the functions without
+    # dllimport on Windows: needed for a static libLerc.  It is also
+    # assumed that a static libtiff uses a static libLerc (a static .lib
+    # cannot be told from an import library by its name).
+    if(LERC_IS_STATIC_ARCHIVE OR NOT BUILD_SHARED_LIBS)
         set(LERC_STATIC TRUE)
     endif()
 endif()
