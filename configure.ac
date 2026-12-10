@@ -1108,12 +1108,28 @@ dnl ---------------------------------------------------------------------------
 dnl Check for C++.
 dnl ---------------------------------------------------------------------------
 
+dnl C++ is optional: it is used for the C++ stream API and the unit tests.
+dnl AC_PROG_CXX (from LT_LANG) sets CXX even if there is no C++ compiler,
+dnl so check that it works.
+AC_LANG_PUSH([C++])
+AC_MSG_CHECKING([whether the C++ compiler works])
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <string>]],
+                                   [[std::string s("x"); return s.size() != 1;]])],
+                  [tiff_cxx_works=yes], [tiff_cxx_works=no])
+AC_MSG_RESULT([$tiff_cxx_works])
+AC_LANG_POP([C++])
+
+dnl As with the CMake tiff-cxx option, enabled by default if there is a
+dnl working C++ compiler.
 AC_ARG_ENABLE(cxx,
 	      AS_HELP_STRING([--enable-cxx],
-			     [enable C++ stream API building (requires C++ compiler)]),
-	      [HAVE_CXX=$enableval], [HAVE_CXX=yes])
+			     [enable C++ stream API building (requires C++ compiler; default: enabled if a C++ compiler is found)]),
+	      [HAVE_CXX=$enableval], [HAVE_CXX=$tiff_cxx_works])
 
 if test "$HAVE_CXX" = "yes" ; then
+  if test "$tiff_cxx_works" != "yes" ; then
+    AC_MSG_ERROR([--enable-cxx requires a C++ compiler, which was not found; set CXX, or use --disable-cxx])
+  fi
   AC_DEFINE(CXX_SUPPORT, 1, [Support C++ stream API (requires C++ compiler)])
 else
   HAVE_CXX=no
@@ -1147,8 +1163,10 @@ fi
 TIFF_UNITTESTS=no
 if test "x$enable_unit_tests" != "xno" ; then
   unit_tests_missing=
-  if test "x$HAVE_CXX" != "xyes" ; then
-    unit_tests_missing="C++ support (--enable-cxx)"
+  dnl As with CMake, the unit tests need a C++ compiler, but not the C++
+  dnl stream API (--enable-cxx).
+  if test "x$tiff_cxx_works" != "xyes" ; then
+    unit_tests_missing="a C++ compiler"
   else
     PKG_PROG_PKG_CONFIG
     PKG_CHECK_MODULES([GTEST], [gtest_main gtest],
@@ -1171,6 +1189,13 @@ if test "x$enable_unit_tests" != "xno" ; then
 fi
 
 AM_CONDITIONAL(TIFF_UNITTESTS, test "$TIFF_UNITTESTS" = "yes")
+
+dnl Whether anything is built with the C++ compiler.
+if test "$HAVE_CXX" = "yes" -o "$TIFF_UNITTESTS" = "yes" ; then
+  tiff_cxx_used=yes
+else
+  tiff_cxx_used=no
+fi
 
 dnl ---------------------------------------------------------------------------
 dnl Check for OpenGL and GLUT.
@@ -1618,7 +1643,7 @@ if test "$enable_hardening" = "yes" && test "$GCC" = "yes" && \
       CFLAGS="$CFLAGS $tiff_flag"
       tiff_hardening_flags="$tiff_hardening_flags $tiff_flag"
     fi
-    if test "$HAVE_CXX" = "yes"; then
+    if test "$tiff_cxx_used" = "yes"; then
       AC_LANG_PUSH([C++])
       AC_MSG_CHECKING([whether $CXX accepts $tiff_flag])
       tiff_save_CXXFLAGS="$CXXFLAGS"
@@ -1685,7 +1710,7 @@ int main(void)
 
   dnl Bounds and precondition checks in the C++ standard library (libstdc++
   dnl and libc++); neither changes the ABI.
-  if test "$HAVE_CXX" = "yes"; then
+  if test "$tiff_cxx_used" = "yes"; then
     CXXFLAGS="$CXXFLAGS -D_GLIBCXX_ASSERTIONS"
     case "$CPPFLAGS $CXXFLAGS" in
       *_LIBCPP_HARDENING_MODE*) ;;
