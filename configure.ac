@@ -1100,6 +1100,15 @@ case "$enable_unit_tests" in
   *) AC_MSG_ERROR([invalid value '$enable_unit_tests' for --enable-unit-tests (use yes, no or auto)]) ;;
 esac
 
+dnl The unit and system tests are part of the tests: --disable-tests
+dnl disables them, as with the CMake tiff-tests option.
+if test "$TIFF_TESTS" != "yes" ; then
+  if test "x$enable_unit_tests" = "xyes" ; then
+    AC_MSG_ERROR([--enable-unit-tests requires the tests; do not use --disable-tests])
+  fi
+  enable_unit_tests=no
+fi
+
 TIFF_UNITTESTS=no
 if test "x$enable_unit_tests" != "xno" ; then
   unit_tests_missing=
