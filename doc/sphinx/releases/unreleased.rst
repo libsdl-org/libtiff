@@ -49,6 +49,14 @@ Software configuration changes
   initialised with hardening-auto-var-init or --with-hardening-auto-var-init.
   The option is off by default; the CI builds use it (:issue:`1095`)
 
+* configure.ac: add the options --enable-extra-warnings,
+  --enable-broken-warnings, --enable-fatal-warnings and
+  --enable-cxx-compat-warnings, which use the same compiler warning flags as
+  the CMake options extra-warnings, broken-warnings, fatal-warnings and
+  cxx-compat-warnings.  As with CMake, each flag is checked and used only if
+  the compiler supports it.  The default warnings are now the same as CMake's
+  (-Wall and others, but no longer -W)
+
 Library changes
 ---------------
 

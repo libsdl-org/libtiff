@@ -67,7 +67,8 @@ endif()
 # Check if the compiler supports each of the following additional
 # flags, and enable them if supported.  This greatly improves the
 # quality of the build by checking for a number of common problems,
-# some of which are quite serious.
+# some of which are quite serious.  configure.ac has the same flag lists
+# for the GCC and Clang flags: keep them the same.
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR
         CMAKE_C_COMPILER_ID MATCHES "Clang")
     set(test_flags
