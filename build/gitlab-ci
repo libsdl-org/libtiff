@@ -34,7 +34,7 @@ autoconf_build()
     mkdir autoconf-build
     cd autoconf-build
     echo "Running ../configure --prefix=$(pwd)/../autoconf-install) --enable-unit-tests ${opts}"
-    CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install --enable-unit-tests --enable-hardening --with-hardening-auto-var-init=pattern ${opts}
+    ../configure --prefix=$(pwd)/../autoconf-install --enable-fatal-warnings --enable-extra-warnings --enable-cxx-compat-warnings --enable-unit-tests --enable-hardening --with-hardening-auto-var-init=pattern ${opts}
     make -j"$(ncpus)"
     make install
     pkgconfig_test "$top_srcdir/autoconf-install" shared "$top_srcdir/pkgconfig-test-shared"
@@ -53,7 +53,7 @@ autoconf_build_minimal()
     mkdir autoconf-build
     cd autoconf-build
     echo "Running ../configure --prefix=$(pwd)/../autoconf-install) --enable-unit-tests ${opts}"
-    CFLAGS="-Wall -Wextra -Werror" CXXFLAGS="-Wall -Wextra -Werror" ../configure --prefix=$(pwd)/../autoconf-install --enable-unit-tests --enable-hardening --with-hardening-auto-var-init=pattern ${opts}
+    ../configure --prefix=$(pwd)/../autoconf-install --enable-fatal-warnings --enable-extra-warnings --enable-cxx-compat-warnings --enable-unit-tests --enable-hardening --with-hardening-auto-var-init=pattern ${opts}
     make -j"$(ncpus)"
     make install
     pkgconfig_test "$top_srcdir/autoconf-install" shared "$top_srcdir/pkgconfig-test-shared"
