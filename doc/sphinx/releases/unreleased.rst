@@ -57,6 +57,34 @@ Software configuration changes
   the compiler supports it.  The default warnings are now the same as CMake's
   (-Wall and others, but no longer -W)
 
+* cmake: check for fseeko(), as configure does, so that large files use
+  fseeko() and ftello() rather than fseek() and ftell() (tiff2pdf output
+  was limited to 2 GiB where long is 32 bits)
+
+* cmake: give the macOS libraries the same compatibility and current
+  versions as the libtool build (10 and 10.0), so that a program linked
+  against a library built with either build system can load one built with
+  the other
+
+* cmake: install ChangeLog, LICENSE.md, README.md, RELEASE-DATE, TODO and
+  VERSION, and the prebuilt manual pages of a release built without Sphinx,
+  as configure does
+
+* The tiff_faxtable (CMake) and faxtable (Autotools) targets now
+  regenerate libtiff/tif_fax3sm.c in the source tree
+
+* configure: --disable-tests also disables the unit and system tests, as
+  with CMake
+
+* configure: the unit tests need a C++ compiler, but no longer need the C++
+  stream API (--enable-cxx), as with CMake; --enable-cxx is enabled by
+  default only if a C++ compiler works
+
+* Support a static libLerc: configure links the C++ runtime library it
+  needs, and both build systems define LERC_STATIC for it (configure
+  defined it whenever static libraries were built, and CMake only for a
+  static libtiff)
+
 Library changes
 ---------------
 
