@@ -309,6 +309,9 @@ set(tiff_libs_private_list "${tiff_libs_private_list}" PARENT_SCOPE)
 set(tiff_requires_private "${tiff_requires_private}" PARENT_SCOPE)
 
 set_target_properties(tiff PROPERTIES SOVERSION ${SO_COMPATVERSION})
+set_target_properties(tiff PROPERTIES
+                      MACHO_COMPATIBILITY_VERSION ${SO_MACHO_COMPATVERSION}
+                      MACHO_CURRENT_VERSION ${SO_MACHO_VERSION})
 if(MINGW)
   # This causes "-${SOVERSION}" to be added to shared libraries, so it matches
   # Autotools output as well.  This setting is already enabled on Cygwin/MSYS
@@ -419,6 +422,9 @@ if(CXX_SUPPORT)
           tif_stream.cxx)
   target_link_libraries(tiffxx tiff)
   set_target_properties(tiffxx PROPERTIES SOVERSION ${SO_COMPATVERSION})
+  set_target_properties(tiffxx PROPERTIES
+                        MACHO_COMPATIBILITY_VERSION ${SO_MACHO_COMPATVERSION}
+                        MACHO_CURRENT_VERSION ${SO_MACHO_VERSION})
   if(NOT CYGWIN)
     # This property causes shared libraries on Linux to have the full version
     # encoded into their final filename.  We disable this on Cygwin because

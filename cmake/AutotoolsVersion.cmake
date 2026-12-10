@@ -54,3 +54,11 @@ set(SO_REVISION "${LIBTIFF_REVISION}")
 # Library version (unlike libtool's baroque scheme, WYSIWYG here)
 set(SO_COMPATVERSION "${SO_MAJOR}")
 set(SO_VERSION "${SO_MAJOR}.${SO_MINOR}.${SO_REVISION}")
+
+# Mach-O compatibility and current versions, computed as libtool does, so
+# that a program linked against a library built with either build system
+# can load a library built with the other: dyld refuses a library whose
+# current version is less than the compatibility version recorded at link
+# time.
+math(EXPR SO_MACHO_COMPATVERSION "${LIBTIFF_CURRENT} + 1")
+set(SO_MACHO_VERSION "${SO_MACHO_COMPATVERSION}.${LIBTIFF_REVISION}")
