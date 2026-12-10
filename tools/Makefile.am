@@ -153,5 +153,6 @@ noinst_PROGRAMS = mkg3states
 mkg3states_SOURCES = mkg3states.c ../libtiff/tif_fax3.h
 mkg3states_LDADD = $(LIBPORT)
 
+# Regenerate libtiff/tif_fax3sm.c in the source tree.
 faxtable: mkg3states
-	(rm -f ../libtiff/tif_fax3sm.c && ./mkg3states -b -c const ../libtiff/tif_fax3sm.c)
+	(rm -f $(top_srcdir)/libtiff/tif_fax3sm.c && ./mkg3states -b -c const $(top_srcdir)/libtiff/tif_fax3sm.c)
