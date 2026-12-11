@@ -468,6 +468,36 @@ static const char *StateNames[] = {
         }                                                                      \
     } while (0)
 
+/**
+ * @brief Accumulate a makeup code into the current run, saturating at
+ * lastx + 1.
+ *
+ * @param[in] param Makeup code run length to add.
+ *
+ * Accumulate a makeup code into the current run, saturating at
+ * lastx + 1.  a0 is the sum of the runs stored so far plus RunLength,
+ * so adding the same clamped delta to both keeps them in lockstep and
+ * bounds each by lastx + 1.  Once the run exceeds the row width,
+ * further makeup codes cannot change the decoded row (CLEANUP_RUNS
+ * truncates it to lastx and reports the bad length), so there is no
+ * need to accumulate the true total: an unbounded sequence of makeup
+ * codes would otherwise overflow a0 and RunLength (signed overflow in
+ * the 1D black loop, wraparound to negative run lengths in the other
+ * loops).
+ */
+#define ADD_MAKEUP(param)                                                      \
+    do                                                                         \
+    {                                                                          \
+        if (a0 <= lastx)                                                       \
+        {                                                                      \
+            int add_ = (int)(param);                                           \
+            if (add_ - 1 > lastx - a0)                                         \
+                add_ = lastx - a0 + 1;                                         \
+            a0 += add_;                                                        \
+            RunLength += add_;                                                 \
+        }                                                                      \
+    } while (0)
+
 /*
  * Decode a line of 1D-encoded data.
  *
@@ -498,9 +528,7 @@ static const char *StateNames[] = {
                         goto doneWhite1d;                                      \
                     case S_MakeUpW:                                            \
                     case S_MakeUp:                                             \
-                        a0 = (int)((uint32_t)a0 + TabEnt->Param);              \
-                        RunLength =                                            \
-                            (int)((uint32_t)RunLength + TabEnt->Param);        \
+                        ADD_MAKEUP(TabEnt->Param);                             \
                         break;                                                 \
                     default:                                                   \
                         unexpected("WhiteTable", a0);                          \
@@ -523,8 +551,7 @@ static const char *StateNames[] = {
                         goto doneBlack1d;                                      \
                     case S_MakeUpB:                                            \
                     case S_MakeUp:                                             \
-                        a0 += (int)TabEnt->Param;                              \
-                        RunLength += (int)TabEnt->Param;                       \
+                        ADD_MAKEUP(TabEnt->Param);                             \
                         break;                                                 \
                     default:                                                   \
                         unexpected("BlackTable", a0);                          \
@@ -620,9 +647,7 @@ static const char *StateNames[] = {
                                     goto doneWhite2da;                         \
                                 case S_MakeUpB:                                \
                                 case S_MakeUp:                                 \
-                                    a0 = (int)((uint32_t)a0 + TabEnt->Param);  \
-                                    RunLength = (int)((uint32_t)RunLength +    \
-                                                      TabEnt->Param);          \
+                                    ADD_MAKEUP(TabEnt->Param);                 \
                                     break;                                     \
                                 default:                                       \
                                     goto badBlack2d;                           \
@@ -639,9 +664,7 @@ static const char *StateNames[] = {
                                     goto doneBlack2da;                         \
                                 case S_MakeUpW:                                \
                                 case S_MakeUp:                                 \
-                                    a0 = (int)((uint32_t)a0 + TabEnt->Param);  \
-                                    RunLength = (int)((uint32_t)RunLength +    \
-                                                      TabEnt->Param);          \
+                                    ADD_MAKEUP(TabEnt->Param);                 \
                                     break;                                     \
                                 default:                                       \
                                     goto badWhite2d;                           \
@@ -661,9 +684,7 @@ static const char *StateNames[] = {
                                     goto doneWhite2db;                         \
                                 case S_MakeUpW:                                \
                                 case S_MakeUp:                                 \
-                                    a0 = (int)((uint32_t)a0 + TabEnt->Param);  \
-                                    RunLength = (int)((uint32_t)RunLength +    \
-                                                      TabEnt->Param);          \
+                                    ADD_MAKEUP(TabEnt->Param);                 \
                                     break;                                     \
                                 default:                                       \
                                     goto badWhite2d;                           \
@@ -680,9 +701,7 @@ static const char *StateNames[] = {
                                     goto doneBlack2db;                         \
                                 case S_MakeUpB:                                \
                                 case S_MakeUp:                                 \
-                                    a0 = (int)((uint32_t)a0 + TabEnt->Param);  \
-                                    RunLength = (int)((uint32_t)RunLength +    \
-                                                      TabEnt->Param);          \
+                                    ADD_MAKEUP(TabEnt->Param);                 \
                                     break;                                     \
                                 default:                                       \
                                     goto badBlack2d;                           \
