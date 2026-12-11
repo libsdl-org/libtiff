@@ -2653,8 +2653,8 @@ static int OJPEGWriteHeaderInfo(TIFF *tif)
  * @brief Destroy the active old-style JPEG dependency session.
  * @ingroup libtiff_private_ojpeg
  *
- * Requires an active session, calls jpeg_destroy and clears the active
- * flag. Invalidates dependency-owned views; retains outer codec
+ * Requires an active session, calls jpeg_destroy_decompress and clears the
+ * active flag. Invalidates dependency-owned views; retains outer codec
  * tables/buffers for reuse or cleanup. No independent error status.
  *
  * @param[in,out] tif Non-NULL live handle with compatible old-style JPEG
@@ -2664,8 +2664,7 @@ static void OJPEGLibjpegSessionAbort(TIFF *tif)
 {
     OJPEGState *sp = (OJPEGState *)tif->tif_data;
     assert(sp->libjpeg_session_active != 0);
-    jpeg_destroy(
-        (tiff_ojpeg_common_struct *)(&(sp->libjpeg_jpeg_decompress_struct)));
+    jpeg_destroy_decompress(&sp->libjpeg_jpeg_decompress_struct);
     sp->libjpeg_session_active = 0;
 }
 
