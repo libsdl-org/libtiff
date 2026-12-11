@@ -41,3 +41,19 @@ check_symbol_exists(mmap "sys/mman.h" HAVE_MMAP)
 
 # Check for setmode
 check_symbol_exists(setmode "unistd.h" HAVE_SETMODE)
+
+# Check for strerror_r, and whether it is the GNU version returning char *
+# (as Autoconf's AC_FUNC_STRERROR_R)
+check_symbol_exists(strerror_r "string.h" HAVE_STRERROR_R)
+if(HAVE_STRERROR_R)
+    include(CheckCSourceCompiles)
+    check_c_source_compiles("
+#include <string.h>
+int main(void)
+{
+    char buf[100];
+    char x = *strerror_r(0, buf, sizeof buf);
+    char *p = strerror_r(0, buf, sizeof buf);
+    return !p || x;
+}" STRERROR_R_CHAR_P)
+endif()

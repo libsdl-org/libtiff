@@ -395,6 +395,38 @@ TIFF *TIFFOpen(const char *name, const char *mode)
     return TIFFOpenExt(name, mode, NULL);
 }
 
+/**
+ * @brief Describe an errno value without strerror()'s shared buffer.
+ * @ingroup libtiff_private_diagnostics
+ *
+ * Uses strerror_r() where the build found it, in its GNU form (which may
+ * return a static string instead of filling buf) or its POSIX form, since
+ * strerror() need not be thread-safe. Falls back to strerror() on platforms
+ * without strerror_r().
+ *
+ * @param[in] err Positive errno value.
+ * @param[out] buf Writable buffer for the message.
+ * @param[in] bufsize Size of buf in bytes; positive.
+ * @return The message: buf, or a string owned by the C library. Never NULL.
+ */
+static const char *unixErrorString(int err, char *buf, size_t bufsize)
+{
+#if defined(HAVE_STRERROR_R) && defined(STRERROR_R_CHAR_P)
+    return strerror_r(err, buf, bufsize);
+#elif defined(HAVE_STRERROR_R)
+    if (strerror_r(err, buf, bufsize) != 0)
+    {
+        snprintf(buf, bufsize, "Error %d", err);
+    }
+    return buf;
+#else
+    (void)buf;
+    (void)bufsize;
+    /* NOLINTNEXTLINE(concurrency-mt-unsafe) */
+    return strerror(err);
+#endif
+}
+
 TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
 {
     static const char module[] = "TIFFOpen";
@@ -415,10 +447,12 @@ TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
     fd = open(name, m, 0666);
     if (fd < 0)
     {
-        if (errno > 0 && strerror(errno) != NULL)
+        const int err = errno;
+        if (err > 0)
         {
+            char buf[256];
             _TIFFErrorEarly(opts, NULL, module, "%s: %s", name,
-                            strerror(errno));
+                            unixErrorString(err, buf, sizeof(buf)));
         }
         else
         {

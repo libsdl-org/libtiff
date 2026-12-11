@@ -141,6 +141,12 @@
 #cmakedefine HAVE_SETMODE 1
 
 /**
+ * @brief Define to 1 if you have the strerror_r function.
+ * @ingroup libtiff_private_configuration
+ */
+#cmakedefine HAVE_STRERROR_R 1
+
+/**
  * @brief Define to 1 if you have the `<strings.h>` header file.
  * @ingroup libtiff_private_configuration
  */
@@ -241,6 +247,12 @@
  * @ingroup libtiff_private_configuration
  */
 #cmakedefine STRIP_SIZE_DEFAULT @STRIP_SIZE_DEFAULT@
+
+/**
+ * @brief Define to 1 if strerror_r returns char *.
+ * @ingroup libtiff_private_configuration
+ */
+#cmakedefine STRERROR_R_CHAR_P 1
 
 /**
  * @brief Limit the number of IFDs the library may traverse in a file.
