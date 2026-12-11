@@ -1224,10 +1224,12 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         /* wcpy: only write imagewidth if raster is bigger. */
         while (tocol < wcpy)
         {
-            if (_TIFFReadTileAndAllocBuffer(tif, (void **)&buf, bufsize, col,
-                                            row + (uint32_t)img->row_offset, 0,
-                                            0) == (tmsize_t)(-1) &&
-                (buf == NULL || img->stoponerr))
+            void *vbuf = buf;
+            const tmsize_t nread = _TIFFReadTileAndAllocBuffer(
+                tif, &vbuf, bufsize, col, row + (uint32_t)img->row_offset, 0,
+                0);
+            buf = (unsigned char *)vbuf;
+            if (nread == (tmsize_t)(-1) && (buf == NULL || img->stoponerr))
             {
                 ret = 0;
                 break;
@@ -1459,11 +1461,12 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         {
             if (buf == NULL)
             {
-                if (_TIFFReadTileAndAllocBuffer(
-                        tif, (void **)&buf, bufsize, col,
-                        (uint32_t)((int32_t)row + img->row_offset), 0,
-                        0) == (tmsize_t)(-1) &&
-                    (buf == NULL || img->stoponerr))
+                void *vbuf = NULL;
+                const tmsize_t nread = _TIFFReadTileAndAllocBuffer(
+                    tif, &vbuf, bufsize, col,
+                    (uint32_t)((int32_t)row + img->row_offset), 0, 0);
+                buf = (unsigned char *)vbuf;
+                if (nread == (tmsize_t)(-1) && (buf == NULL || img->stoponerr))
                 {
                     ret = 0;
                     break;
@@ -1757,13 +1760,14 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                           TIFFFileName(tif));
             return 0;
         }
-        if (_TIFFReadEncodedStripAndAllocBuffer(
-                tif,
-                TIFFComputeStrip(tif,
-                                 (uint32_t)((int32_t)row + img->row_offset), 0),
-                (void **)(&buf), maxstripsize,
-                size_to_read) == (tmsize_t)(-1) &&
-            (buf == NULL || img->stoponerr))
+        void *vbuf = buf;
+        const tmsize_t nread = _TIFFReadEncodedStripAndAllocBuffer(
+            tif,
+            TIFFComputeStrip(tif, (uint32_t)((int32_t)row + img->row_offset),
+                             0),
+            &vbuf, maxstripsize, size_to_read);
+        buf = (unsigned char *)vbuf;
+        if (nread == (tmsize_t)(-1) && (buf == NULL || img->stoponerr))
         {
             ret = 0;
             break;
@@ -1967,10 +1971,12 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
         }
         if (buf == NULL)
         {
-            if (_TIFFReadEncodedStripAndAllocBuffer(
-                    tif, TIFFComputeStrip(tif, offset_row, 0), (void **)&buf,
-                    bufsize, temp * scanline) == (tmsize_t)(-1) &&
-                (buf == NULL || img->stoponerr))
+            void *vbuf = NULL;
+            const tmsize_t nread = _TIFFReadEncodedStripAndAllocBuffer(
+                tif, TIFFComputeStrip(tif, offset_row, 0), &vbuf, bufsize,
+                temp * scanline);
+            buf = (unsigned char *)vbuf;
+            if (nread == (tmsize_t)(-1) && (buf == NULL || img->stoponerr))
             {
                 ret = 0;
                 break;

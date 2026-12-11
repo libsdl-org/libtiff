@@ -827,7 +827,12 @@ TIFF *TIFFClientOpenExt(const char *name, const char *mode,
             if (tif->tif_flags & TIFF_MAPPED)
             {
                 toff_t n;
-                if (TIFFMapFileContents(tif, (void **)(&tif->tif_base), &n))
+                /* Map through a void * rather than casting &tif_base, which
+                 * is a uint8_t *, to void **. */
+                void *base = tif->tif_base;
+                const int mapped = TIFFMapFileContents(tif, &base, &n);
+                tif->tif_base = (uint8_t *)base;
+                if (mapped)
                 {
                     tif->tif_size = (tmsize_t)n;
                     assert((toff_t)tif->tif_size == n);
