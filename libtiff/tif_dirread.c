@@ -4744,7 +4744,7 @@ static void TIFFReadDirEntryCheckedShort(TIFF *tif, TIFFDirEntry *direntry,
 static void TIFFReadDirEntryCheckedSshort(TIFF *tif, TIFFDirEntry *direntry,
                                           int16_t *value)
 {
-    *value = *(int16_t *)(&direntry->tdir_offset);
+    memcpy(value, &direntry->tdir_offset, sizeof(*value));
     if (tif->tif_flags & TIFF_SWAB)
     {
         TIFFSwabShort((uint16_t *)value);
@@ -4770,7 +4770,7 @@ static void TIFFReadDirEntryCheckedSshort(TIFF *tif, TIFFDirEntry *direntry,
 static void TIFFReadDirEntryCheckedLong(TIFF *tif, TIFFDirEntry *direntry,
                                         uint32_t *value)
 {
-    *value = *(uint32_t *)(&direntry->tdir_offset);
+    memcpy(value, &direntry->tdir_offset, sizeof(*value));
     if (tif->tif_flags & TIFF_SWAB)
     {
         TIFFSwabLong(value);
@@ -4796,7 +4796,7 @@ static void TIFFReadDirEntryCheckedLong(TIFF *tif, TIFFDirEntry *direntry,
 static void TIFFReadDirEntryCheckedSlong(TIFF *tif, TIFFDirEntry *direntry,
                                          int32_t *value)
 {
-    *value = *(int32_t *)(&direntry->tdir_offset);
+    memcpy(value, &direntry->tdir_offset, sizeof(*value));
     if (tif->tif_flags & TIFF_SWAB)
     {
         TIFFSwabLong((uint32_t *)value);
@@ -4890,7 +4890,7 @@ TIFFReadDirEntryCheckedSlong8(TIFF *tif, TIFFDirEntry *direntry, int64_t *value)
     }
     else
     {
-        *value = *(int64_t *)(&direntry->tdir_offset);
+        memcpy(value, &direntry->tdir_offset, sizeof(*value));
     }
     if (tif->tif_flags & TIFF_SWAB)
     {
@@ -5094,19 +5094,11 @@ TIFFReadDirEntryCheckedRationalDirect(TIFF *tif, TIFFDirEntry *direntry,
 static void TIFFReadDirEntryCheckedFloat(TIFF *tif, TIFFDirEntry *direntry,
                                          float *value)
 {
-    union
-    {
-        float f;
-        uint32_t i;
-    } float_union;
     assert(sizeof(float) == 4);
-    assert(sizeof(uint32_t) == 4);
-    assert(sizeof(float_union) == 4);
-    float_union.i = *(uint32_t *)(&direntry->tdir_offset);
-    *value = float_union.f;
+    memcpy(value, &direntry->tdir_offset, sizeof(*value));
     if (tif->tif_flags & TIFF_SWAB)
     {
-        TIFFSwabLong((uint32_t *)value);
+        TIFFSwabFloat(value);
     }
 }
 
@@ -5158,7 +5150,7 @@ TIFFReadDirEntryCheckedDouble(TIFF *tif, TIFFDirEntry *direntry, double *value)
     }
     if (tif->tif_flags & TIFF_SWAB)
     {
-        TIFFSwabLong8((uint64_t *)value);
+        TIFFSwabDouble(value);
     }
     return (TIFFReadDirEntryErrOk);
 }
@@ -9019,7 +9011,10 @@ static uint16_t TIFFFetchDirectory(TIFF *tif, uint64_t diroff,
         {
             return 0;
         }
-        m = off + (tmsize_t)dircount16 * dirsize;
+        /* Add in uint64_t, as for the count above: a signed overflow here
+         * would be undefined, and the compiler could drop the m < off test.
+         */
+        m = (tmsize_t)((uint64_t)off + (uint64_t)dircount16 * dirsize);
         if ((m < off) || (m < (tmsize_t)dircount16 * (tmsize_t)dirsize) ||
             (m > tif->tif_size))
         {
@@ -10999,7 +10994,7 @@ static int TIFFFetchSubjectDistance(TIFF *tif, TIFFDirEntry *dir)
         if (!(tif->tif_flags & TIFF_BIGTIFF))
         {
             uint32_t offset;
-            offset = *(uint32_t *)(&dir->tdir_offset);
+            memcpy(&offset, &dir->tdir_offset, sizeof(offset));
             if (tif->tif_flags & TIFF_SWAB)
             {
                 TIFFSwabLong(&offset);
