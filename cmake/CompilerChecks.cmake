@@ -160,6 +160,10 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR
                 -Wformat-overflow=2
                 -Wuse-after-free=3
                 -Wunused-const-variable=2
+                # GCC only: also warn where a pointer is converted to another
+                # type and dereferenced, not only where -Wall's level 3 can
+                # show the access breaks the aliasing rules.
+                -Wstrict-aliasing=2
                 # GCC only: the same limit as -Wframe-larger-than, but also
                 # counting alloca() and variable-length arrays.
                 -Wstack-usage=65536
