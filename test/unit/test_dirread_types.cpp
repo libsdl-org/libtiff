@@ -857,11 +857,17 @@ TEST(DirReadTypes, BigTiffImageWidthLong8AtUint32Boundary)
 {
     {
         SCOPED_TRACE("UINT32_MAX fits");
-        RawTiff probe(kBigTiffLE.order, kBigTiffLE.variant);
         MemoryTiff mem;
-        mem.data() = minimalFileWith(
+        mem.data() = minimalFile(
             kBigTiffLE,
-            probe.entryLong8(TIFFTAG_IMAGEWIDTH, {UINT64_C(0xFFFFFFFF)}));
+            [](RawTiff &raw, std::vector<RawTiff::Entry> &entries)
+            {
+                replaceEntry(entries, raw.entryLong8(TIFFTAG_IMAGEWIDTH,
+                                                     {UINT64_C(0xFFFFFFFF)}));
+                // Keep the strip size representable in a 32-bit tmsize_t.
+                replaceEntry(entries,
+                             raw.entryShort(TIFFTAG_BITSPERSAMPLE, {1}));
+            });
         ErrorCapture capture;
         TIFF *tif = mem.open("r", capture.options());
         ASSERT_NE(tif, nullptr);
