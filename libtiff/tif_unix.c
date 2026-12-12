@@ -411,10 +411,15 @@ TIFF *TIFFOpen(const char *name, const char *mode)
  */
 static const char *unixErrorString(int err, char *buf, size_t bufsize)
 {
+    /* The result is stored in a variable of the type the build found, so
+     * that if the other form is declared the build fails, rather than
+     * comparing a pointer with 0 or returning an int as a pointer. */
 #if defined(HAVE_STRERROR_R) && defined(STRERROR_R_CHAR_P)
-    return strerror_r(err, buf, bufsize);
+    const char *msg = strerror_r(err, buf, bufsize);
+    return msg;
 #elif defined(HAVE_STRERROR_R)
-    if (strerror_r(err, buf, bufsize) != 0)
+    const int rc = strerror_r(err, buf, bufsize);
+    if (rc != 0)
     {
         snprintf(buf, bufsize, "Error %d", err);
     }

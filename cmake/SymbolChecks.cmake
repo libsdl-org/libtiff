@@ -43,11 +43,10 @@ check_symbol_exists(mmap "sys/mman.h" HAVE_MMAP)
 check_symbol_exists(setmode "unistd.h" HAVE_SETMODE)
 
 # Check for strerror_r, and whether it is the GNU version returning char *
-# (as Autoconf's AC_FUNC_STRERROR_R)
-check_symbol_exists(strerror_r "string.h" HAVE_STRERROR_R)
-if(HAVE_STRERROR_R)
-    include(CheckCSourceCompiles)
-    check_c_source_compiles("
+# (as Autoconf's AC_FUNC_STRERROR_R).  With cxx-compat-mode the library's C
+# files are compiled as C++, where g++ defines _GNU_SOURCE and glibc then
+# declares the GNU version, so check in the language they are compiled in.
+set(strerror_r_test_source "
 #include <string.h>
 int main(void)
 {
@@ -55,5 +54,19 @@ int main(void)
     char x = *strerror_r(0, buf, sizeof buf);
     char *p = strerror_r(0, buf, sizeof buf);
     return !p || x;
-}" STRERROR_R_CHAR_P)
+}")
+if(cxx-compat-mode)
+    include(CheckCXXSymbolExists)
+    include(CheckCXXSourceCompiles)
+    check_cxx_symbol_exists(strerror_r "string.h" HAVE_STRERROR_R)
+    if(HAVE_STRERROR_R)
+        check_cxx_source_compiles("${strerror_r_test_source}" STRERROR_R_CHAR_P)
+    endif()
+else()
+    include(CheckCSourceCompiles)
+    check_symbol_exists(strerror_r "string.h" HAVE_STRERROR_R)
+    if(HAVE_STRERROR_R)
+        check_c_source_compiles("${strerror_r_test_source}" STRERROR_R_CHAR_P)
+    endif()
 endif()
+unset(strerror_r_test_source)
