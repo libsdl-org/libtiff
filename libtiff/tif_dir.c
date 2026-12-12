@@ -1844,27 +1844,19 @@ int TIFFUnsetField(TIFF *tif, uint32_t tag)
     }
     else
     {
-        TIFFTagValue *tv = NULL;
-        int i;
-
-        for (i = 0; i < td->td_customValueCount; i++)
+        for (int i = 0; i < td->td_customValueCount; i++)
         {
-
-            tv = td->td_customValues + i;
+            TIFFTagValue *tv = td->td_customValues + i;
             if (tv->info->field_tag == tag)
             {
+                _TIFFfreeExt(tif, tv->value);
+                for (; i < td->td_customValueCount - 1; i++)
+                {
+                    td->td_customValues[i] = td->td_customValues[i + 1];
+                }
+                td->td_customValueCount--;
                 break;
             }
-        }
-
-        if (i < td->td_customValueCount)
-        {
-            _TIFFfreeExt(tif, tv->value);
-            for (; i < td->td_customValueCount - 1; i++)
-            {
-                td->td_customValues[i] = td->td_customValues[i + 1];
-            }
-            td->td_customValueCount--;
         }
     }
 
