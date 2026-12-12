@@ -175,21 +175,49 @@ inline ToolResult runTool(const std::string &exe,
         return result;
     }
 
-    STARTUPINFOA si;
+    /* The child inherits only its three standard handles, not every
+     * inheritable handle of the test process (such as the pipes ctest
+     * reads the test's output from).  It is also detached from the
+     * console: its standard handles are files, so it never needs one.
+     * In the Windows containers used by CI the console is carried over
+     * named pipes, and tools occasionally failed at startup with
+     * STATUS_ILLEGAL_FUNCTION (0xC00000AF), a named pipe error. */
+    HANDLE inherited[] = {hIn, hOut, hErr};
+    SIZE_T attributeSize = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeSize);
+    std::vector<char> attributeStorage(attributeSize);
+    LPPROC_THREAD_ATTRIBUTE_LIST attributes =
+        reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
+    const bool listInitialised =
+        attributeSize > 0 &&
+        InitializeProcThreadAttributeList(attributes, 1, 0, &attributeSize);
+    const bool haveAttributes =
+        listInitialised && UpdateProcThreadAttribute(
+                               attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                               inherited, sizeof(inherited), nullptr, nullptr);
+
+    STARTUPINFOEXA si;
     ZeroMemory(&si, sizeof(si));
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = hIn;
-    si.hStdOutput = hOut;
-    si.hStdError = hErr;
+    si.StartupInfo.cb = sizeof(si);
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = hIn;
+    si.StartupInfo.hStdOutput = hOut;
+    si.StartupInfo.hStdError = hErr;
+    si.lpAttributeList = haveAttributes ? attributes : nullptr;
     PROCESS_INFORMATION pi;
     ZeroMemory(&pi, sizeof(pi));
     std::vector<char> mutableCommandLine(commandLine.begin(),
                                          commandLine.end());
     mutableCommandLine.push_back('\0');
-    const BOOL created =
-        CreateProcessA(exe.c_str(), mutableCommandLine.data(), nullptr, nullptr,
-                       TRUE, 0, nullptr, nullptr, &si, &pi);
+    const BOOL created = CreateProcessA(
+        exe.c_str(), mutableCommandLine.data(), nullptr, nullptr, TRUE,
+        DETACHED_PROCESS |
+            (haveAttributes ? EXTENDED_STARTUPINFO_PRESENT : DWORD{0}),
+        nullptr, nullptr, &si.StartupInfo, &pi);
+    if (listInitialised)
+    {
+        DeleteProcThreadAttributeList(attributes);
+    }
     CloseHandle(hIn);
     CloseHandle(hOut);
     CloseHandle(hErr);
