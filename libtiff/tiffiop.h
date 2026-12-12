@@ -1963,7 +1963,10 @@ extern "C"
      * @ingroup libtiff_private_codecs
      *
      * Assigns no-op setup/close/cleanup, unsupported encode/decode/seek
-     * methods, default sizing, and unknown ratio. Sets tif_decodestatus and
+     * methods, default sizing, and unknown ratio. Restores the default
+     * post-decoding step, the byte swapping (if any) that BitsPerSample and
+     * SampleFormat select, which a codec may have replaced with its own. Sets
+     * tif_decodestatus and
      * tif_encodestatus to TRUE and clears NOBITREV/NOREADRAW/UPSAMPLED, so
      * a codec change does not inherit a previous codec's upsampling. Does not
      * free old state, flush data, allocate, read/write bytes, or report status.

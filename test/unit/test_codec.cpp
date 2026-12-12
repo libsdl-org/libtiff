@@ -1347,4 +1347,102 @@ TEST(CodecUnset, UnsetWhileWritingFails)
     EXPECT_EQ(compressionOf(tif.get()), COMPRESSION_LZW);
 }
 
+/* ------------------------------------------------------------------ */
+/* Leaving a codec restores the default post-decoding step             */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The OJPEG codec installs its own post-decoding step, and its cleanup
+ * left it installed after freeing the codec state.  Writing or reading a
+ * strip after switching away from OJPEG then called it with no state
+ * (issue #939).  Leaving a codec now restores the byte-swapping step that
+ * BitsPerSample selects.
+ */
+
+TEST(CodecChange, WriteAfterSwitchingAwayFromOjpeg)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    std::vector<uint8_t> strip(16 * 16);
+    for (size_t i = 0; i < strip.size(); i++)
+    {
+        strip[i] = static_cast<uint8_t>(i);
+    }
+    MemoryTiff mem;
+    ErrorCapture cap;
+    {
+        TiffPtr tif = adopt(mem.open("w", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_NO_FATAL_FAILURE(setImage(t));
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_OJPEG)),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_NONE)),
+                  1);
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+    }
+    ASSERT_TRUE(cap.errors().empty())
+        << "first error: " << cap.errors().front();
+
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> back(strip.size());
+    ASSERT_EQ(TIFFReadEncodedStrip(tif.get(), 0, back.data(),
+                                   static_cast<tmsize_t>(back.size())),
+              static_cast<tmsize_t>(back.size()));
+    EXPECT_EQ(back, strip);
+}
+
+/* A 16-bit file in each byte order, so that one of them is byte-swapped
+ * whatever the host's byte order, reads back correctly after switching a
+ * read handle to OJPEG and back. */
+TEST(CodecChange, SwitchingAwayFromOjpegRestoresByteSwapping)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    std::vector<uint16_t> strip(16 * 16);
+    for (size_t i = 0; i < strip.size(); i++)
+    {
+        strip[i] = static_cast<uint16_t>(0x0102 * (i + 1));
+    }
+    const tmsize_t size = static_cast<tmsize_t>(strip.size() * 2);
+    for (const char *mode : {"wl", "wb"})
+    {
+        SCOPED_TRACE(mode);
+        MemoryTiff mem;
+        ErrorCapture cap;
+        {
+            TiffPtr tif = adopt(mem.open(mode, cap.options()));
+            ASSERT_NE(tif, nullptr);
+            TIFF *t = tif.get();
+            ASSERT_NO_FATAL_FAILURE(setImage(t));
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, uint16_t{16}), 1);
+            std::vector<uint16_t> copy = strip; /* may be swapped in place */
+            ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, copy.data(), size), size);
+        }
+        TiffPtr tif = adopt(mem.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_OJPEG)),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION,
+                               static_cast<uint16_t>(COMPRESSION_NONE)),
+                  1);
+        std::vector<uint16_t> back(strip.size());
+        ASSERT_EQ(TIFFReadEncodedStrip(t, 0, back.data(), size), size);
+        EXPECT_EQ(back, strip);
+        EXPECT_TRUE(cap.errors().empty())
+            << "first error: " << cap.errors().front();
+    }
+}
+
 } // namespace
