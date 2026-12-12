@@ -234,7 +234,11 @@ int main(int argc, char *argv[])
     TIFF *out;
     FILE *in;
     int close_in = 0; /* in was opened here, rather than stdin */
-    unsigned int w, h, prec, row;
+    /* Set by ReadHeaderValue(); initialised because MSVC's Debug build
+     * does not see that BadPPM(), called when a read fails, does not
+     * return, and reports C4701. */
+    unsigned int w = 0, h = 0, prec = 0;
+    unsigned int row;
     const char *infile;
     int c;
 #if !HAVE_DECL_OPTARG
