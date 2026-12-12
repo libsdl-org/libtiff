@@ -1006,7 +1006,9 @@ const TIFFField *TIFFFindField(TIFF *tif, uint32_t tag, TIFFDataType dt)
     TIFFField key = {0, 0, 0, TIFF_NOTYPE, 0,   TIFF_SETGET_UNDEFINED,
                      0, 0, 0, NULL,        NULL};
     const TIFFField *pkey = &key;
-    const TIFFField **ret;
+    /* The array elements are const for bsearch(): C23 declares it to
+     * return a pointer to const when its array argument is const. */
+    const TIFFField *const *ret;
     if (tif->tif_foundfield && tif->tif_foundfield->field_tag == tag &&
         (dt == TIFF_ANY || dt == tif->tif_foundfield->field_type))
     {
@@ -1024,7 +1026,7 @@ const TIFFField *TIFFFindField(TIFF *tif, uint32_t tag, TIFFDataType dt)
     key.field_tag = tag;
     key.field_type = dt;
 
-    ret = (const TIFFField **)bsearch(
+    ret = (const TIFFField *const *)bsearch(
         (const void *)&pkey, (const void *)tif->tif_fields, tif->tif_nfields,
         sizeof(TIFFField *), tagCompare);
     return tif->tif_foundfield = (ret ? *ret : NULL);
