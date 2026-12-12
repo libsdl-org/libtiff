@@ -1203,6 +1203,53 @@ TEST_F(Fax, DecodersZeroThePaddingBitsOfEachRow)
     }
 }
 
+TEST_F(Fax, EncodersIgnoreRowPaddingBits)
+{
+    /* The encoders' output does not depend on the padding bits of each
+     * row's final byte, which callers need not initialise.  The run
+     * finders now clear them before each table lookup (#49), so that not
+     * even the path taken depends on them. */
+    static const struct
+    {
+        uint16_t compression;
+        uint32_t g3opts;
+    } kCodecs[] = {
+        {COMPRESSION_CCITTRLE, 0},
+        {COMPRESSION_CCITTRLEW, 0},
+        {COMPRESSION_CCITTFAX3, 0},
+        {COMPRESSION_CCITTFAX3, GROUP3OPT_2DENCODING},
+        {COMPRESSION_CCITTFAX4, 0},
+    };
+    constexpr uint32_t kLength = 8;
+
+    for (const auto &codec : kCodecs)
+    {
+        for (uint32_t width : {1u, 5u, 13u, 37u, 133u})
+        {
+            SCOPED_TRACE(std::to_string(codec.compression) + "/" +
+                         std::to_string(codec.g3opts) + " width " +
+                         std::to_string(width));
+            const std::vector<uint8_t> clean = patternRows(width, kLength);
+            std::vector<uint8_t> padded = clean;
+            const size_t stride = rowBytes(width);
+            const uint8_t mask = lastByteMask(width);
+            for (uint32_t y = 0; y < kLength; y++)
+            {
+                padded[y * stride + stride - 1] |= static_cast<uint8_t>(~mask);
+            }
+            MemoryTiff a;
+            MemoryTiff b;
+            ASSERT_NO_FATAL_FAILURE(writeFaxImage(a, codec.compression, width,
+                                                  kLength, kLength, clean,
+                                                  codec.g3opts));
+            ASSERT_NO_FATAL_FAILURE(writeFaxImage(b, codec.compression, width,
+                                                  kLength, kLength, padded,
+                                                  codec.g3opts));
+            EXPECT_EQ(rawStripBytes(a, 0), rawStripBytes(b, 0));
+        }
+    }
+}
+
 namespace
 {
 
