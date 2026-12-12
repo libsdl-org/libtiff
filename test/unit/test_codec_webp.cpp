@@ -397,6 +397,9 @@ TEST_F(Webp, OversizedStripOrTileIsRejectedAtWrite)
     }
 }
 
+namespace
+{
+
 struct Format
 {
     const char *name;
@@ -416,6 +419,8 @@ class WebpFormat : public ::testing::TestWithParam<Format>
         }
     }
 };
+
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(Formats, WebpFormat,
                          ::testing::Values(Format{"ClassicLE", "wl"},

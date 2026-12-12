@@ -194,6 +194,8 @@ static void TIFFReadDirEntryCheckedFloat(TIFF *tif, TIFFDirEntry *direntry,
                                          float *value);
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryCheckedDouble(TIFF *tif, TIFFDirEntry *direntry, double *value);
+/* Only used for TIFFTAG_EP_BATTERYLEVEL, disabled until #633. */
+/* NOLINTNEXTLINE(readability-avoid-unconditional-preprocessor-if) */
 #if 0
 static enum TIFFReadDirEntryErr
 TIFFReadDirEntryCheckedRationalDirect(TIFF *tif, TIFFDirEntry *direntry,
@@ -322,6 +324,8 @@ static int _TIFFFillStrilesInternal(TIFF *tif, int loadStripByteCount);
  * Owns no separate storage; file-byte swapping is performed explicitly by
  * each consumer.
  */
+/* C has no namespaces; reported when a test compiles this file as C++. */
+/* NOLINTNEXTLINE(misc-use-internal-linkage) */
 typedef union _UInt64Aligned_t
 {
     /** @brief Native double view. */
@@ -1875,7 +1879,7 @@ TIFFReadDirEntryArrayWithLimit(TIFF *tif, TIFFDirEntry *direntry,
     }
 
     *count = (uint32_t)target_count64;
-    datasize = (uint32_t)(*count) * (unsigned int)typesize;
+    datasize = (*count) * (unsigned int)typesize;
     assert((tmsize_t)datasize > 0);
 
     if (datasize > 100 * 1024 * 1024)
@@ -1964,12 +1968,12 @@ TIFFReadDirEntryArrayWithLimit(TIFF *tif, TIFFDirEntry *direntry,
             }
             if (isMapped(tif))
             {
-                err = TIFFReadDirEntryData(tif, (uint64_t)offset,
-                                           (tmsize_t)datasize, data);
+                err =
+                    TIFFReadDirEntryData(tif, offset, (tmsize_t)datasize, data);
             }
             else
             {
-                err = TIFFReadDirEntryDataAndRealloc(tif, (uint64_t)offset,
+                err = TIFFReadDirEntryDataAndRealloc(tif, offset,
                                                      (tmsize_t)datasize, &data);
             }
             if (err != TIFFReadDirEntryErrOk)
@@ -3244,7 +3248,7 @@ TIFFReadDirEntrySlongArray(TIFF *tif, TIFFDirEntry *direntry, int32_t **value)
             {
                 if (tif->tif_flags & TIFF_SWAB)
                 {
-                    TIFFSwabLong((uint32_t *)m);
+                    TIFFSwabLong(m);
                 }
                 err = TIFFReadDirEntryCheckRangeSlongLong(*m);
                 if (err != TIFFReadDirEntryErrOk)
@@ -4740,7 +4744,7 @@ static void TIFFReadDirEntryCheckedShort(TIFF *tif, TIFFDirEntry *direntry,
 static void TIFFReadDirEntryCheckedSshort(TIFF *tif, TIFFDirEntry *direntry,
                                           int16_t *value)
 {
-    *value = *(int16_t *)(&direntry->tdir_offset);
+    memcpy(value, &direntry->tdir_offset, sizeof(*value));
     if (tif->tif_flags & TIFF_SWAB)
     {
         TIFFSwabShort((uint16_t *)value);
@@ -4766,7 +4770,7 @@ static void TIFFReadDirEntryCheckedSshort(TIFF *tif, TIFFDirEntry *direntry,
 static void TIFFReadDirEntryCheckedLong(TIFF *tif, TIFFDirEntry *direntry,
                                         uint32_t *value)
 {
-    *value = *(uint32_t *)(&direntry->tdir_offset);
+    memcpy(value, &direntry->tdir_offset, sizeof(*value));
     if (tif->tif_flags & TIFF_SWAB)
     {
         TIFFSwabLong(value);
@@ -4792,7 +4796,7 @@ static void TIFFReadDirEntryCheckedLong(TIFF *tif, TIFFDirEntry *direntry,
 static void TIFFReadDirEntryCheckedSlong(TIFF *tif, TIFFDirEntry *direntry,
                                          int32_t *value)
 {
-    *value = *(int32_t *)(&direntry->tdir_offset);
+    memcpy(value, &direntry->tdir_offset, sizeof(*value));
     if (tif->tif_flags & TIFF_SWAB)
     {
         TIFFSwabLong((uint32_t *)value);
@@ -4886,7 +4890,7 @@ TIFFReadDirEntryCheckedSlong8(TIFF *tif, TIFFDirEntry *direntry, int64_t *value)
     }
     else
     {
-        *value = *(int64_t *)(&direntry->tdir_offset);
+        memcpy(value, &direntry->tdir_offset, sizeof(*value));
     }
     if (tif->tif_flags & TIFF_SWAB)
     {
@@ -5006,6 +5010,8 @@ TIFFReadDirEntryCheckedSrational(TIFF *tif, TIFFDirEntry *direntry,
     return (TIFFReadDirEntryErrOk);
 }
 
+/* Only used for TIFFTAG_EP_BATTERYLEVEL, disabled until #633. */
+/* NOLINTNEXTLINE(readability-avoid-unconditional-preprocessor-if) */
 #if 0
 /**
  * @brief Read raw rational components.
@@ -5088,19 +5094,11 @@ TIFFReadDirEntryCheckedRationalDirect(TIFF *tif, TIFFDirEntry *direntry,
 static void TIFFReadDirEntryCheckedFloat(TIFF *tif, TIFFDirEntry *direntry,
                                          float *value)
 {
-    union
-    {
-        float f;
-        uint32_t i;
-    } float_union;
     assert(sizeof(float) == 4);
-    assert(sizeof(uint32_t) == 4);
-    assert(sizeof(float_union) == 4);
-    float_union.i = *(uint32_t *)(&direntry->tdir_offset);
-    *value = float_union.f;
+    memcpy(value, &direntry->tdir_offset, sizeof(*value));
     if (tif->tif_flags & TIFF_SWAB)
     {
-        TIFFSwabLong((uint32_t *)value);
+        TIFFSwabFloat(value);
     }
 }
 
@@ -5152,7 +5150,7 @@ TIFFReadDirEntryCheckedDouble(TIFF *tif, TIFFDirEntry *direntry, double *value)
     }
     if (tif->tif_flags & TIFF_SWAB)
     {
-        TIFFSwabLong8((uint64_t *)value);
+        TIFFSwabDouble(value);
     }
     return (TIFFReadDirEntryErrOk);
 }
@@ -7177,6 +7175,8 @@ int TIFFReadDirectory(TIFF *tif)
                 }
                 break;
                 /* END REV 4.0 COMPATIBILITY */
+/* Disabled until #633: these tags can break compatibility (#575). */
+/* NOLINTNEXTLINE(readability-avoid-unconditional-preprocessor-if) */
 #if 0
                 case TIFFTAG_EP_BATTERYLEVEL:
                     /* TIFFTAG_EP_BATTERYLEVEL can be RATIONAL or ASCII.
@@ -7301,17 +7301,16 @@ int TIFFReadDirectory(TIFF *tif)
                     goto bad;
                 }
             }
-            else if ((tif->tif_dir.td_photometric == PHOTOMETRIC_MINISWHITE) ||
-                     (tif->tif_dir.td_photometric == PHOTOMETRIC_MINISBLACK))
+            /*
+             * SamplesPerPixel tag is missing, but is not required
+             * by spec.  Assume correct SamplesPerPixel value of 1.
+             */
+            else if (((tif->tif_dir.td_photometric == PHOTOMETRIC_MINISWHITE) ||
+                      (tif->tif_dir.td_photometric ==
+                       PHOTOMETRIC_MINISBLACK)) &&
+                     !TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1))
             {
-                /*
-                 * SamplesPerPixel tag is missing, but is not required
-                 * by spec.  Assume correct SamplesPerPixel value of 1.
-                 */
-                if (!TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1))
-                {
-                    goto bad;
-                }
+                goto bad;
             }
         }
     }
@@ -9012,7 +9011,10 @@ static uint16_t TIFFFetchDirectory(TIFF *tif, uint64_t diroff,
         {
             return 0;
         }
-        m = off + (tmsize_t)dircount16 * dirsize;
+        /* Add in uint64_t, as for the count above: a signed overflow here
+         * would be undefined, and the compiler could drop the m < off test.
+         */
+        m = (tmsize_t)((uint64_t)off + (uint64_t)dircount16 * dirsize);
         if ((m < off) || (m < (tmsize_t)dircount16 * (tmsize_t)dirsize) ||
             (m > tif->tif_size))
         {
@@ -9293,12 +9295,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntryByte(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9308,12 +9308,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntrySbyte(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9323,12 +9321,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntryShort(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9338,12 +9334,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntrySshort(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9353,12 +9347,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntryLong(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -9368,12 +9360,10 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
             assert(fip->field_readcount == 1);
             assert(fip->field_passcount == 0);
             err = TIFFReadDirEntrySlong(tif, dp, &data);
-            if (err == TIFFReadDirEntryErrOk)
+            if (err == TIFFReadDirEntryErrOk &&
+                !TIFFSetField(tif, dp->tdir_tag, data))
             {
-                if (!TIFFSetField(tif, dp->tdir_tag, data))
-                {
-                    return (0);
-                }
+                return (0);
             }
         }
         break;
@@ -10513,7 +10503,7 @@ static int TIFFFetchNormalTag(TIFF *tif, TIFFDirEntry *dp, int recover)
                         TIFFSwabArrayOfLong((uint32_t *)origdata, count);
                     }
                     data = (uint8_t *)origdata;
-                    count = (uint32_t)(count * 4);
+                    count = (count * 4);
                 }
             }
             else
@@ -11004,7 +10994,7 @@ static int TIFFFetchSubjectDistance(TIFF *tif, TIFFDirEntry *dir)
         if (!(tif->tif_flags & TIFF_BIGTIFF))
         {
             uint32_t offset;
-            offset = *(uint32_t *)(&dir->tdir_offset);
+            memcpy(&offset, &dir->tdir_offset, sizeof(offset));
             if (tif->tif_flags & TIFF_SWAB)
             {
                 TIFFSwabLong(&offset);
@@ -11780,15 +11770,13 @@ static int _TIFFFetchStrileValue(TIFF *tif, uint32_t strile,
         return 0;
     }
 
-    if (~((*parray)[strile]) == 0)
+    /* On failure the ~0 "not loaded" marker is left in place, so that
+     * a later call retries the read rather than returning a cached 0
+     * as if the file stored it. */
+    if (~((*parray)[strile]) == 0 &&
+        !_TIFFPartialReadStripArray(tif, dirent, (int)strile, *parray))
     {
-        /* On failure the ~0 "not loaded" marker is left in place, so that
-         * a later call retries the read rather than returning a cached 0
-         * as if the file stored it. */
-        if (!_TIFFPartialReadStripArray(tif, dirent, (int)strile, *parray))
-        {
-            return 0;
-        }
+        return 0;
     }
 
     return 1;
@@ -11862,16 +11850,13 @@ static uint64_t _TIFFGetStrileOffsetOrByteCountValue(TIFF *tif, uint32_t strile,
             /* then use _TIFFFillStriles to simplify _TIFFFetchStrileValue */
             dirent->tdir_count <= 4)
         {
-            if (!_TIFFFillStriles(tif))
+            if (!_TIFFFillStriles(tif) && pbErr)
             {
-                if (pbErr)
-                {
-                    *pbErr = 1;
-                }
-                /* Do not return, as we want this function to always */
-                /* return the same value if called several times with */
-                /* the same arguments */
+                *pbErr = 1;
             }
+            /* Do not return, as we want this function to always */
+            /* return the same value if called several times with */
+            /* the same arguments */
         }
         else
         {

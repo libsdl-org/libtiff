@@ -215,7 +215,7 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
             return (-1);
         }
         if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                             td->td_rowsperstrip, tif->tif_dir.td_row))
+                             td->td_rowsperstrip, &tif->tif_dir.td_row))
         {
             return (-1);
         }
@@ -260,7 +260,7 @@ int TIFFWriteScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
              */
             assert(td->td_stripsperimage != 0);
             if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                                 td->td_rowsperstrip, tif->tif_dir.td_row))
+                                 td->td_rowsperstrip, &tif->tif_dir.td_row))
             {
                 return (-1);
             }
@@ -341,15 +341,12 @@ static int _TIFFReserveLargeEnoughWriteBuffer(TIFF *tif, uint32_t strip_or_tile)
         /* The +1 is to ensure at least one extra bytes */
         /* The +4 is because the LZW encoder flushes 4 bytes before the limit */
         uint64_t safe_buffer_size =
-            (uint64_t)(td->td_stripbytecount_p[strip_or_tile] + 1 + 4);
-        if (tif->tif_rawdatasize <= (tmsize_t)safe_buffer_size)
+            td->td_stripbytecount_p[strip_or_tile] + 1 + 4;
+        if (tif->tif_rawdatasize <= (tmsize_t)safe_buffer_size &&
+            !(TIFFWriteBufferSetup(
+                tif, NULL, (tmsize_t)TIFFroundup_64(safe_buffer_size, 1024))))
         {
-            if (!(TIFFWriteBufferSetup(
-                    tif, NULL,
-                    (tmsize_t)TIFFroundup_64(safe_buffer_size, 1024))))
-            {
-                return 0;
-            }
+            return 0;
         }
     }
     return 1;
@@ -437,7 +434,7 @@ tmsize_t TIFFWriteEncodedStrip(TIFF *tif, uint32_t strip, void *data,
     }
 
     if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                         td->td_rowsperstrip, tif->tif_dir.td_row))
+                         td->td_rowsperstrip, &tif->tif_dir.td_row))
     {
         return ((tmsize_t)-1);
     }
@@ -588,7 +585,7 @@ tmsize_t TIFFWriteRawStrip(TIFF *tif, uint32_t strip, void *data, tmsize_t cc)
         return ((tmsize_t)-1);
     }
     if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                         td->td_rowsperstrip, tif->tif_dir.td_row))
+                         td->td_rowsperstrip, &tif->tif_dir.td_row))
     {
         return ((tmsize_t)-1);
     }
@@ -691,7 +688,7 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
         return ((tmsize_t)(-1));
     }
     if (TIFFSafeModMul32(tif, module, tile, howmany32, td->td_tilelength,
-                         tif->tif_dir.td_row))
+                         &tif->tif_dir.td_row))
     {
         return ((tmsize_t)(-1));
     }
@@ -702,7 +699,7 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
         return ((tmsize_t)(-1));
     }
     if (TIFFSafeModMul32(tif, module, tile, howmany32, td->td_tilewidth,
-                         tif->tif_dir.td_col))
+                         &tif->tif_dir.td_col))
     {
         return ((tmsize_t)(-1));
     }
@@ -775,7 +772,7 @@ tmsize_t TIFFWriteEncodedTile(TIFF *tif, uint32_t tile, void *data, tmsize_t cc)
     if (!isFillOrder(tif, td->td_fillorder) &&
         (tif->tif_flags & TIFF_NOBITREV) == 0)
     {
-        TIFFReverseBits((uint8_t *)tif->tif_rawdata, tif->tif_rawcc);
+        TIFFReverseBits(tif->tif_rawdata, tif->tif_rawcc);
     }
     if (tif->tif_rawcc > 0 &&
         !TIFFAppendToStrip(tif, tile, tif->tif_rawdata, tif->tif_rawcc))
@@ -974,14 +971,12 @@ int TIFFWriteCheck(TIFF *tif, int tiles, const char *module)
         tif->tif_dir.td_stripbytecount_entry.tdir_count == 0 &&
         tif->tif_dir.td_stripbytecount_entry.tdir_type == 0 &&
         tif->tif_dir.td_stripbytecount_entry.tdir_offset.toff_long8 == 0 &&
-        !(tif->tif_flags & TIFF_DIRTYDIRECT))
+        !(tif->tif_flags & TIFF_DIRTYDIRECT) &&
+        !TIFFForceStrileArrayWriting(tif))
     {
-        if (!TIFFForceStrileArrayWriting(tif))
-        {
-            /* Write macros skip TIFFWriteCheck() while this flag is set */
-            tif->tif_flags &= ~TIFF_BEENWRITING;
-            return (0);
-        }
+        /* Write macros skip TIFFWriteCheck() while this flag is set */
+        tif->tif_flags &= ~TIFF_BEENWRITING;
+        return (0);
     }
 
     return (1);
@@ -1437,7 +1432,7 @@ int TIFFFlushData1(TIFF *tif)
         if (!isFillOrder(tif, tif->tif_dir.td_fillorder) &&
             (tif->tif_flags & TIFF_NOBITREV) == 0)
         {
-            TIFFReverseBits((uint8_t *)tif->tif_rawdata, tif->tif_rawcc);
+            TIFFReverseBits(tif->tif_rawdata, tif->tif_rawcc);
         }
         if (!TIFFAppendToStrip(tif,
                                isTiled(tif) ? tif->tif_dir.td_curtile

@@ -52,7 +52,7 @@ TEST(Rational, IsValid)
 }
 
 #ifndef TIFF_DISABLE_DEPRECATED
-#if defined(__GNUC__)
+#ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #elif defined(_MSC_VER)
@@ -67,7 +67,7 @@ TEST(Rational, DeprecatedTypeStillUsable)
     EXPECT_EQ(r.uDenom, 4u);
     EXPECT_EQ(sizeof(TIFFRational_t), 8u);
 }
-#if defined(__GNUC__)
+#ifdef __GNUC__
 #pragma GCC diagnostic pop
 #elif defined(_MSC_VER)
 #pragma warning(pop)

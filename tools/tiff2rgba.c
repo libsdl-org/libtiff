@@ -119,11 +119,19 @@ int main(int argc, char *argv[])
 
             case 'r':
             case 't':
-                rowsperstrip = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
 
             case 'B':
-                background = atoi(optarg) & 0xFF;
+                if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
+                                       &background))
+                {
+                    usage(EXIT_FAILURE);
+                }
+                background &= 0xFF;
                 break;
 
             case 'n':
@@ -479,9 +487,9 @@ static int cvt_by_strip(TIFF *in, TIFF *out)
          * Write out the result in a strip
          */
         {
-            tmsize_t write_size = _TIFFMultiplySSize(in, (tmsize_t)wrk_linesize,
-                                                     (tmsize_t)rows_to_write,
-                                                     "strip write buffer size");
+            tmsize_t write_size =
+                _TIFFMultiplySSize(in, wrk_linesize, (tmsize_t)rows_to_write,
+                                   "strip write buffer size");
             if (write_size == 0 ||
                 TIFFWriteEncodedStrip(out, row / rowsperstrip, raster,
                                       write_size) == -1)

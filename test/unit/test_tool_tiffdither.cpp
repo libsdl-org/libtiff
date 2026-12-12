@@ -327,3 +327,21 @@ TEST(TiffditherConvert, CompressionOption)
     EXPECT_EQ(readTag16(out, TIFFTAG_COMPRESSION), COMPRESSION_CCITTFAX4);
     EXPECT_TRUE(tifftest::structurallySound(out));
 }
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(TiffditherCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-r", "abc"}, {"-t", "128x"}, {"-c", "lzw:x"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("tiffdither", argv), 1,
+                                         tifftest::Stream::Err, kUsage))
+            << args[0] << " " << args[1];
+    }
+}

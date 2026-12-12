@@ -32,7 +32,11 @@
  * Allocation and stream exceptions are not caught by this adapter.
  */
 
+/* First, for the feature macros that tif_config.h sets before any system
+ * header is included. */
 #include "tiffiop.h"
+
+#include "tiffio.hxx"
 #include <iostream>
 
 using namespace std;

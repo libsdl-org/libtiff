@@ -61,6 +61,7 @@
 
 #include "tif_ovrcache.h"
 #include "tiffio.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -137,13 +138,19 @@ int main(int argc, char **argv)
     /* -------------------------------------------------------------------- */
     while (nOverviewCount < argc - 2 && nOverviewCount < 100)
     {
-        anOverviews[nOverviewCount] = atoi(argv[nOverviewCount + 2]);
-        if ((anOverviews[nOverviewCount] <= 0) ||
-            ((anOverviews[nOverviewCount] > 1024)))
+        const char *arg = argv[nOverviewCount + 2];
+        char *end = NULL;
+        long factor;
+
+        errno = 0;
+        factor = strtol(arg, &end, 10);
+        if (errno != 0 || end == arg || *end != '\0' || factor <= 0 ||
+            factor > 1024)
         {
             fprintf(stderr, "Incorrect parameters\n");
             return (1);
         }
+        anOverviews[nOverviewCount] = (int)factor;
         nOverviewCount++;
     }
 

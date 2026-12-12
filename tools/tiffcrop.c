@@ -525,10 +525,11 @@ static void initPageSetup(struct pagedef *, struct pageseg *,
 static void initDumpOptions(struct dump_opts *);
 
 /* Command line and file naming functions */
-void process_command_opts(int, char *[], char *, char *, uint32_t *, uint16_t *,
-                          uint16_t *, uint32_t *, uint32_t *, uint32_t *,
-                          struct crop_mask *, struct pagedef *,
-                          struct dump_opts *, unsigned int *, unsigned int *);
+static void process_command_opts(int, char *[], char *, char *, uint32_t *,
+                                 uint16_t *, uint16_t *, uint32_t *, uint32_t *,
+                                 uint32_t *, struct crop_mask *,
+                                 struct pagedef *, struct dump_opts *,
+                                 unsigned int *, unsigned int *);
 static int update_output_file(TIFF **, char *, int, char *, unsigned int *);
 
 /*  * High level functions for whole image manipulation */
@@ -953,7 +954,7 @@ static int readContigTilesIntoBuffer(TIFF *in, uint8_t *buf,
     tmsize_t tile_rowsize = TIFFTileRowSize(in);
     tmsize_t src_offset, dst_offset;
     tmsize_t row_offset, col_offset;
-    uint8_t *bufp = (uint8_t *)buf;
+    uint8_t *bufp = buf;
     unsigned char *src = NULL;
     unsigned char *dst = NULL;
     tsize_t tbytes = 0, tile_buffsize = 0;
@@ -1305,7 +1306,7 @@ static int readSeparateTilesIntoBuffer(TIFF *in, uint8_t *obuf,
     tmsize_t dst_rowsize;
     tsize_t tbytes = 0, tilesize = TIFFTileSize(in);
     tsample_t s;
-    uint8_t *bufp = (uint8_t *)obuf;
+    uint8_t *bufp = obuf;
     unsigned char *srcbuffs[MAX_SAMPLES];
     unsigned char *tbuff = NULL;
 
@@ -1675,7 +1676,7 @@ static int writeBufferToContigTiles(TIFF *out, uint8_t *buf,
     uint32_t src_rowsize;
     tmsize_t col_offset;
     tmsize_t tile_rowsize = TIFFTileRowSize(out);
-    uint8_t *bufp = (uint8_t *)buf;
+    uint8_t *bufp = buf;
     tsize_t tile_buffsize = 0;
     tsize_t tilesize = TIFFTileSize(out);
     tmsize_t padded_tile_buffsize;
@@ -1835,7 +1836,7 @@ static int writeBufferToSeparateTiles(TIFF *out, uint8_t *buf,
     tmsize_t col_offset;
     uint16_t bps;
     tsample_t s;
-    uint8_t *bufp = (uint8_t *)buf;
+    uint8_t *bufp = buf;
 
     if (computePaddedSize(&padded_tilesize, tilesize, __func__))
     {
@@ -1952,7 +1953,8 @@ static int writeBufferToSeparateTiles(TIFF *out, uint8_t *buf,
 
 static void processG3Options(char *cp)
 {
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         if (defg3opts == UINT32_MAX)
         {
@@ -2002,7 +2004,10 @@ static int processCompressOptions(char *opt)
         {
             if (isdigit((int)cp[1]))
             {
-                quality = atoi(cp + 1);
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (strneq(cp + 1, "raw", 3))
             {
@@ -2031,18 +2036,20 @@ static int processCompressOptions(char *opt)
     else if (strneq(opt, "lzw", 3))
     {
         cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &defpredictor))
         {
-            defpredictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         defcompression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &defpredictor))
         {
-            defpredictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         defcompression = COMPRESSION_ADOBE_DEFLATE;
     }
@@ -2207,14 +2214,89 @@ static const struct cpTag
 
 #define CopyTag(tag, count, type) cpTag(in, out, tag, count, type)
 
+/* Report a numeric option argument that is not a number in the valid
+ * range, and exit, as for the other invalid options. */
+static void BadNumber(const char *what, const char *arg)
+    TIFF_ATTRIBUTE((__noreturn__));
+static void BadNumber(const char *what, const char *arg)
+{
+    TIFFError("Invalid number", "%s %s", what, arg);
+    TIFFError("For valid options type", "tiffcrop -h");
+    exit(EXIT_FAILURE);
+}
+
+/* Parse a -z region "X1,Y1,X2,Y2". */
+static int ParseCorners(const char *str, struct coordpairs *corners)
+{
+    double v[4];
+    const char *p = str;
+    int i;
+
+    for (i = 0; i < 4; i++)
+    {
+        const char *end = NULL;
+        if (!TIFFToolsParseDouble(p, &end, -DBL_MAX, DBL_MAX, &v[i]) ||
+            *end != (i < 3 ? ',' : '\0'))
+        {
+            return 0;
+        }
+        p = end + 1;
+    }
+    corners->X1 = v[0];
+    corners->Y1 = v[1];
+    corners->X2 = v[2];
+    corners->Y2 = v[3];
+    return 1;
+}
+
+/* Parse a -P custom page size "WIDTHxLENGTH". */
+static int ParsePageSize(const char *str, double *width, double *length)
+{
+    const char *end = NULL;
+    double w, l;
+
+    if (!TIFFToolsParseDouble(str, &end, -DBL_MAX, DBL_MAX, &w) ||
+        *end != 'x' ||
+        !TIFFToolsParseDouble(end + 1, NULL, -DBL_MAX, DBL_MAX, &l))
+    {
+        return 0;
+    }
+    *width = w;
+    *length = l;
+    return 1;
+}
+
+/* Parse an image number in a -N list, or exit. */
+static unsigned int ParseImageNumber(const char *str)
+{
+    uint32_t v;
+
+    if (!TIFFToolsParseUInt32(str, NULL, 0, UINT32_MAX, &v))
+    {
+        BadNumber("for -N", str);
+    }
+    return v;
+}
+
+/* Parse a -S column or row count, or exit. */
+static unsigned int ParseSections(const char *str)
+{
+    uint32_t v;
+
+    if (!TIFFToolsParseUInt32(str, NULL, 0, UINT32_MAX, &v))
+    {
+        BadNumber("for -S", str);
+    }
+    return v;
+}
+
 /* Functions written by Richard Nolde, with exceptions noted. */
-void process_command_opts(int argc, char *argv[], char *mp, char *mode,
-                          uint32_t *dirnum, uint16_t *defconfig,
-                          uint16_t *deffillorder, uint32_t *deftilewidth,
-                          uint32_t *deftilelength, uint32_t *defrowsperstrip,
-                          struct crop_mask *crop_data, struct pagedef *page,
-                          struct dump_opts *dump, unsigned int *imagelist,
-                          unsigned int *image_count)
+static void process_command_opts(
+    int argc, char *argv[], char *mp, char *mode, uint32_t *dirnum,
+    uint16_t *defconfig, uint16_t *deffillorder, uint32_t *deftilewidth,
+    uint32_t *deftilelength, uint32_t *defrowsperstrip,
+    struct crop_mask *crop_data, struct pagedef *page, struct dump_opts *dump,
+    unsigned int *imagelist, unsigned int *image_count)
 {
     int c;
     char *opt_offset = NULL; /* Position in string of value sought */
@@ -2319,7 +2401,11 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 break;
             case 'l':
                 outtiled = TRUE; /* tile length */
-                *deftilelength = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
+                                          deftilelength))
+                {
+                    BadNumber("for -l", optarg);
+                }
                 break;
             case 'p': /* planar configuration */
                 if (streq(optarg, "separate"))
@@ -2338,7 +2424,10 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 }
                 break;
             case 'r': /* rows/strip */
-                *defrowsperstrip = (uint32_t)atol(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, defrowsperstrip))
+                {
+                    BadNumber("for -r", optarg);
+                }
                 break;
             case 's': /* generate stripped output */
                 outtiled = FALSE;
@@ -2356,7 +2445,11 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 exit(EXIT_SUCCESS);
             case 'w': /* tile width */
                 outtiled = TRUE;
-                *deftilewidth = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
+                                          deftilewidth))
+                {
+                    BadNumber("for -w", optarg);
+                }
                 break;
             case 'z': /* regions of an image specified as
                          x1,y1,x2,y2:x3,y3,x4,y4 etc */
@@ -2366,11 +2459,7 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                      (opt_ptr = strtok(NULL, ":")), i++)
                 {
                     crop_data->regions++;
-                    if (sscanf(opt_ptr, "%lf,%lf,%lf,%lf",
-                               &crop_data->corners[i].X1,
-                               &crop_data->corners[i].Y1,
-                               &crop_data->corners[i].X2,
-                               &crop_data->corners[i].Y2) != 4)
+                    if (!ParseCorners(opt_ptr, &crop_data->corners[i]))
                     {
                         TIFFError("Unable to parse coordinates for region",
                                   "%u %s", i, optarg);
@@ -2512,9 +2601,11 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                     }
                     else
                     { /* Look for dump level specification */
-                        if (strncmp(opt_ptr, "lev", 3) == 0)
+                        if (strncmp(opt_ptr, "lev", 3) == 0 &&
+                            !TIFFToolsParseInt(opt_offset + 1, NULL, INT_MIN,
+                                               INT_MAX, &dump->level))
                         {
-                            dump->level = atoi(opt_offset + 1);
+                            BadNumber("for -D lev", optarg);
                         }
                         /* Look for input data dump file name */
                         if (strncmp(opt_ptr, "in", 2) == 0)
@@ -2530,9 +2621,11 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                                     PATH_MAX - 20);
                             dump->outfilename[PATH_MAX - 20] = '\0';
                         }
-                        if (strncmp(opt_ptr, "deb", 3) == 0)
+                        if (strncmp(opt_ptr, "deb", 3) == 0 &&
+                            !TIFFToolsParseInt(opt_offset + 1, NULL, INT_MIN,
+                                               INT_MAX, &dump->debug))
                         {
-                            dump->debug = atoi(opt_offset + 1);
+                            BadNumber("for -D debug", optarg);
                         }
                     }
                 }
@@ -2562,7 +2655,11 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                      ((opt_ptr != NULL) && (i < 4));
                      (opt_ptr = strtok(NULL, ",:")), i++)
                 {
-                    crop_data->margins[i] = atof(opt_ptr);
+                    if (!TIFFToolsParseDouble(opt_ptr, NULL, -DBL_MAX, DBL_MAX,
+                                              &crop_data->margins[i]))
+                    {
+                        BadNumber("for -m", opt_ptr);
+                    }
                 }
                 break;
             case 'E': /* edge reference */
@@ -2610,7 +2707,11 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 }
                 break;
             case 'H': /* set horizontal resolution to new value */
-                page->hres = atof(optarg);
+                if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
+                                          &page->hres))
+                {
+                    BadNumber("for -H", optarg);
+                }
                 page->mode |= PAGE_MODE_RESOLUTION;
                 break;
             case 'I': /* invert the color space, eg black to white */
@@ -2643,11 +2744,19 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 TIFFError("For valid options type", "tiffcrop -h");
                 exit(EXIT_FAILURE);
             case 'J': /* horizontal margin for sectioned output pages */
-                page->hmargin = atof(optarg);
+                if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
+                                          &page->hmargin))
+                {
+                    BadNumber("for -J", optarg);
+                }
                 page->mode |= PAGE_MODE_MARGINS;
                 break;
             case 'K': /* vertical margin for sectioned output pages*/
-                page->vmargin = atof(optarg);
+                if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
+                                          &page->vmargin))
+                {
+                    BadNumber("for -K", optarg);
+                }
                 page->mode |= PAGE_MODE_MARGINS;
                 break;
             case 'N': /* list of images to process */
@@ -2713,20 +2822,19 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                                 sep = strpbrk(opt_ptr, ":-");
                                 if (!sep)
                                 {
-                                    imagelist[i++] =
-                                        (unsigned int)atoi(opt_ptr);
+                                    imagelist[i++] = ParseImageNumber(opt_ptr);
                                 }
                                 else
                                 {
                                     *sep = '\0';
-                                    start = (unsigned int)atoi(opt_ptr);
+                                    start = ParseImageNumber(opt_ptr);
                                     if (!strcmp((sep + 1), "last"))
                                     {
                                         end = MAX_IMAGES;
                                     }
                                     else
                                     {
-                                        end = (unsigned int)atoi(sep + 1);
+                                        end = ParseImageNumber(sep + 1);
                                     }
                                     for (j = start;
                                          j <= end && j - start + i < MAX_IMAGES;
@@ -2762,7 +2870,7 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 }
                 break;
             case 'P': /* page size selection */
-                if (sscanf(optarg, "%lfx%lf", &page->width, &page->length) == 2)
+                if (ParsePageSize(optarg, &page->width, &page->length))
                 {
                     strcpy(page->name, "Custom");
                     page->mode |= PAGE_MODE_PAPERSIZE;
@@ -2826,13 +2934,13 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 if (sep)
                 {
                     *sep = '\0';
-                    page->cols = (unsigned int)atoi(optarg);
-                    page->rows = (unsigned int)atoi(sep + 1);
+                    page->cols = ParseSections(optarg);
+                    page->rows = ParseSections(sep + 1);
                 }
                 else
                 {
-                    page->cols = (unsigned int)atoi(optarg);
-                    page->rows = (unsigned int)atoi(optarg);
+                    page->cols = ParseSections(optarg);
+                    page->rows = page->cols;
                 }
                 if ((page->cols == 0) || (page->rows == 0))
                 {
@@ -2885,16 +2993,28 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                 }
                 break;
             case 'V': /* set vertical resolution to new value */
-                page->vres = atof(optarg);
+                if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
+                                          &page->vres))
+                {
+                    BadNumber("for -V", optarg);
+                }
                 page->mode |= PAGE_MODE_RESOLUTION;
                 break;
             case 'X': /* selection width */
                 crop_data->crop_mode |= CROP_WIDTH;
-                crop_data->width = atof(optarg);
+                if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
+                                          &crop_data->width))
+                {
+                    BadNumber("for -X", optarg);
+                }
                 break;
             case 'Y': /* selection length */
                 crop_data->crop_mode |= CROP_LENGTH;
-                crop_data->length = atof(optarg);
+                if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
+                                          &crop_data->length))
+                {
+                    BadNumber("for -Y", optarg);
+                }
                 break;
             case 'Z': /* zones of an image X:Y read as zone X of Y */
                 crop_data->crop_mode |= CROP_ZONES;
@@ -2911,8 +3031,14 @@ void process_command_opts(int argc, char *argv[], char *mp, char *mode,
                         exit(EXIT_FAILURE);
                     }
                     *opt_offset = '\0';
-                    crop_data->zonelist[i].position = atoi(opt_ptr);
-                    crop_data->zonelist[i].total = atoi(opt_offset + 1);
+                    if (!TIFFToolsParseInt(opt_ptr, NULL, INT_MIN, INT_MAX,
+                                           &crop_data->zonelist[i].position) ||
+                        !TIFFToolsParseInt(opt_offset + 1, NULL, INT_MIN,
+                                           INT_MAX,
+                                           &crop_data->zonelist[i].total))
+                    {
+                        BadNumber("for -Z", opt_ptr);
+                    }
                 }
                 /*  check for remaining elements over MAX_REGIONS */
                 if ((opt_ptr != NULL) && (i >= MAX_REGIONS))
@@ -3232,7 +3358,8 @@ int main(int argc, char *argv[])
                     snprintf(temp_filename, sizeof(temp_filename),
                              "%s-read-%03u.%s", dump.infilename, dump_images,
                              (dump.format == DUMP_TEXT) ? "txt" : "raw");
-                    if ((dump.infile = fopen(temp_filename, dump.mode)) == NULL)
+                    dump.infile = fopen(temp_filename, dump.mode);
+                    if (dump.infile == NULL)
                     {
                         TIFFError("Unable to open dump file for writing", "%s",
                                   temp_filename);
@@ -3255,8 +3382,8 @@ int main(int argc, char *argv[])
                     snprintf(temp_filename, sizeof(temp_filename),
                              "%s-write-%03u.%s", dump.outfilename, dump_images,
                              (dump.format == DUMP_TEXT) ? "txt" : "raw");
-                    if ((dump.outfile = fopen(temp_filename, dump.mode)) ==
-                        NULL)
+                    dump.outfile = fopen(temp_filename, dump.mode);
+                    if (dump.outfile == NULL)
                     {
                         TIFFError("Unable to open dump file for writing", "%s",
                                   temp_filename);
@@ -3283,12 +3410,10 @@ int main(int argc, char *argv[])
 
             /* Correct the image orientation if it was not ORIENTATION_TOPLEFT.
              */
-            if (image.adjustments != 0)
+            if (image.adjustments != 0 &&
+                correct_orientation(&image, &read_buff))
             {
-                if (correct_orientation(&image, &read_buff))
-                {
-                    TIFFError("main", "Unable to correct image orientation");
-                }
+                TIFFError("main", "Unable to correct image orientation");
             }
 
             if (getCropOffsets(&image, &crop, &dump))
@@ -3893,7 +4018,7 @@ static int extractContigSamplesBytes(uint8_t *in, uint8_t *out, uint32_t cols,
         return (1);
     }
 
-    bytes_per_sample = (int)((bps + 7) / 8);
+    bytes_per_sample = ((bps + 7) / 8);
     /* Optimize case for copying all samples */
     if (count == spp)
     {
@@ -4975,7 +5100,7 @@ static int extractContigSamplesToBuffer(uint8_t *out, uint8_t *in,
     tsample_t count = 1;
     uint8_t *src, *dst;
 
-    bytes_per_sample = (int)((bps + 7) / 8);
+    bytes_per_sample = ((bps + 7) / 8);
     {
         uint32_t bytes_per_pixel32;
         if (computeRowSize32(&bytes_per_pixel32, 1, spp, bps, __func__))
@@ -5105,7 +5230,7 @@ static int extractContigSamplesToTileBuffer(
     uint32_t dst_rowsize;
     uint8_t *src, *dst;
 
-    bytes_per_sample = (int)((bps + 7) / 8);
+    bytes_per_sample = ((bps + 7) / 8);
     {
         uint32_t bytes_per_pixel32;
         if (computeRowSize32(&bytes_per_pixel32, 1, spp, bps, __func__))
@@ -6776,7 +6901,7 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
         rps = length;
     }
 
-    bytes_per_sample = (int)((bps + 7) / 8);
+    bytes_per_sample = ((bps + 7) / 8);
     {
         uint32_t bytes_per_pixel32;
         if (computeRowSize32(&bytes_per_pixel32, 1, spp, bps, __func__))
@@ -6791,7 +6916,7 @@ static int readSeparateStripsIntoBuffer(TIFF *in, uint8_t *obuf,
     }
     else
     {
-        shift_width = (int)(bytes_per_sample + 1);
+        shift_width = (bytes_per_sample + 1);
     }
 
     if (computeRowSize32(&src_rowsize, width, 1, bps, __func__) ||
@@ -7264,7 +7389,7 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
             }
             else if (x1 > 0)
             {
-                crop->regionlist[i].x1 = (uint32_t)(x1 - 1);
+                crop->regionlist[i].x1 = (x1 - 1);
             }
 
             if (x2 > image->width - 1)
@@ -7273,7 +7398,7 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
             }
             else if (x2 > 0)
             {
-                crop->regionlist[i].x2 = (uint32_t)(x2 - 1);
+                crop->regionlist[i].x2 = (x2 - 1);
             }
 
             zwidth = crop->regionlist[i].x2 - crop->regionlist[i].x1 + 1;
@@ -7284,7 +7409,7 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
             }
             else if (y1 > 0)
             {
-                crop->regionlist[i].y1 = (uint32_t)(y1 - 1);
+                crop->regionlist[i].y1 = (y1 - 1);
             }
 
             if (y2 > image->length - 1)
@@ -7293,7 +7418,7 @@ static int computeInputPixelOffsets(struct crop_mask *crop,
             }
             else if (y2 > 0)
             {
-                crop->regionlist[i].y2 = (uint32_t)(y2 - 1);
+                crop->regionlist[i].y2 = (y2 - 1);
             }
 
             zlength = crop->regionlist[i].y2 - crop->regionlist[i].y1 + 1;
@@ -7748,10 +7873,10 @@ static int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 zwidth = crop->regionlist[i].x2 - crop->regionlist[i].x1 + 1;
 
                 /* This is passed to extractCropZone or extractCompositeZones */
-                crop->combined_length = (uint32_t)zlength;
+                crop->combined_length = zlength;
                 if (crop->exp_mode == COMPOSITE_IMAGES)
                 {
-                    if (safeAccumUInt32(&crop->combined_width, (uint32_t)zwidth,
+                    if (safeAccumUInt32(&crop->combined_width, zwidth,
                                         "getCropOffsets", "zone width"))
                     {
                         return -1;
@@ -7759,7 +7884,7 @@ static int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 }
                 else
                 {
-                    crop->combined_width = (uint32_t)zwidth;
+                    crop->combined_width = zwidth;
                 }
 
                 /* When the degrees clockwise rotation is 90 or 270, check the
@@ -7817,18 +7942,17 @@ static int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 /* This is passed to extractCropZone or extractCompositeZones */
                 if (crop->exp_mode == COMPOSITE_IMAGES)
                 {
-                    if (safeAccumUInt32(&crop->combined_length,
-                                        (uint32_t)zlength, "getCropOffsets",
-                                        "zone length"))
+                    if (safeAccumUInt32(&crop->combined_length, zlength,
+                                        "getCropOffsets", "zone length"))
                     {
                         return -1;
                     }
                 }
                 else
                 {
-                    crop->combined_length = (uint32_t)zlength;
+                    crop->combined_length = zlength;
                 }
-                crop->combined_width = (uint32_t)zwidth;
+                crop->combined_width = zwidth;
 
                 /* When the degrees clockwise rotation is 90 or 270, check the
                  * boundary */
@@ -7890,10 +8014,10 @@ static int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 zwidth = crop->regionlist[i].x2 - crop->regionlist[i].x1 + 1;
 
                 /* This is passed to extractCropZone or extractCompositeZones */
-                crop->combined_length = (uint32_t)zlength;
+                crop->combined_length = zlength;
                 if (crop->exp_mode == COMPOSITE_IMAGES)
                 {
-                    if (safeAccumUInt32(&crop->combined_width, (uint32_t)zwidth,
+                    if (safeAccumUInt32(&crop->combined_width, zwidth,
                                         "getCropOffsets", "zone width"))
                     {
                         return -1;
@@ -7901,7 +8025,7 @@ static int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 }
                 else
                 {
-                    crop->combined_width = (uint32_t)zwidth;
+                    crop->combined_width = zwidth;
                 }
 
                 /* When the degrees clockwise rotation is 90 or 270, check the
@@ -7974,18 +8098,17 @@ static int getCropOffsets(struct image_data *image, struct crop_mask *crop,
                 /* This is passed to extractCropZone or extractCompositeZones */
                 if (crop->exp_mode == COMPOSITE_IMAGES)
                 {
-                    if (safeAccumUInt32(&crop->combined_length,
-                                        (uint32_t)zlength, "getCropOffsets",
-                                        "zone length"))
+                    if (safeAccumUInt32(&crop->combined_length, zlength,
+                                        "getCropOffsets", "zone length"))
                     {
                         return -1;
                     }
                 }
                 else
                 {
-                    crop->combined_length = (uint32_t)zlength;
+                    crop->combined_length = zlength;
                 }
-                crop->combined_width = (uint32_t)zwidth;
+                crop->combined_width = zwidth;
 
                 /* When the degrees clockwise rotation is 90 or 270, check the
                  * boundary */
@@ -8006,8 +8129,8 @@ static int getCropOffsets(struct image_data *image, struct crop_mask *crop,
         {
             return (-1);
         }
-        crop->regionlist[i].width = (uint32_t)zwidth;
-        crop->regionlist[i].length = (uint32_t)zlength;
+        crop->regionlist[i].width = zwidth;
+        crop->regionlist[i].length = zlength;
         crop->regionlist[i].buffsize = buffsize;
         {
             uint64_t bufftotal64 =
@@ -8370,16 +8493,16 @@ static int computeOutputPixelOffsets(struct crop_mask *crop,
     /* build the list of offsets for each output section */
     for (k = 0, i = 0; i < orows; i++)
     {
-        y1 = (uint32_t)(olength * i);
-        y2 = (uint32_t)(olength * (i + 1) - 1);
+        y1 = (olength * i);
+        y2 = olength * (i + 1) - 1;
         if (y2 >= ilength)
         {
             y2 = ilength - 1;
         }
         for (j = 0; (j < ocols) && (k < MAX_SECTIONS); j++, k++)
         {
-            x1 = (uint32_t)(owidth * j);
-            x2 = (uint32_t)(owidth * (j + 1) - 1);
+            x1 = (owidth * j);
+            x2 = owidth * (j + 1) - 1;
             if (x2 >= iwidth)
             {
                 x2 = iwidth - 1;
@@ -8994,7 +9117,7 @@ static int extractCompositeRegions(struct image_data *image,
     spp = image->spp;
     count = spp;
 
-    bytes_per_sample = (int)((bps + 7) / 8);
+    bytes_per_sample = ((bps + 7) / 8);
     {
         uint32_t bytes_per_pixel32;
         if (computeRowSize32(&bytes_per_pixel32, 1, spp, bps, __func__))
@@ -12092,7 +12215,8 @@ static int rotateImage(uint16_t rotation, struct image_data *image,
     }
 
     /* Add 3 padding bytes for extractContigSamplesShifted32bits */
-    if (!(rbuff = (unsigned char *)limitMalloc(allocsize)))
+    rbuff = (unsigned char *)limitMalloc(allocsize);
+    if (!rbuff)
     {
         TIFFError("rotateImage",
                   "Unable to allocate rotation buffer of %" TIFF_SSIZE_FORMAT
@@ -12956,7 +13080,8 @@ static int mirrorImage(uint16_t spp, uint16_t bps, uint16_t mirror,
             }
             else
             { /* non 8 bit per sample  data */
-                if (!(line_buff = (unsigned char *)limitMalloc(padded_rowsize)))
+                line_buff = (unsigned char *)limitMalloc(padded_rowsize);
+                if (!line_buff)
                 {
                     TIFFError("mirrorImage",
                               "Unable to allocate mirror line buffer");

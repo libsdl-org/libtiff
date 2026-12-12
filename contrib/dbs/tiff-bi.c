@@ -42,7 +42,8 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    if ((tif = TIFFOpen(argv[1], "w")) == NULL)
+    tif = TIFFOpen(argv[1], "w");
+    if (tif == NULL)
     {
         fprintf(stderr, "can't open %s as a TIFF file\n", argv[1]);
         return 0;

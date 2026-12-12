@@ -266,3 +266,21 @@ TEST(Rgb2YCbCrConvert, MultipleInputsAppendDirectories)
     EXPECT_EQ(directoryCount(out), 2u);
     EXPECT_TRUE(tifftest::structurallySound(out));
 }
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(Rgb2YCbCrCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-h", "2x"}, {"-v", "65538"}, {"-r", "abc"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("rgb2ycbcr", argv), 1,
+                                         tifftest::Stream::Err, kUsage))
+            << args[0] << " " << args[1];
+    }
+}

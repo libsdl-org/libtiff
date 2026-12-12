@@ -67,7 +67,7 @@ static uint16_t badfaxrun;
 static uint32_t badfaxlines;
 static int compression_in;
 
-int copyFaxFile(TIFF *tifin, TIFF *tifout);
+static int copyFaxFile(TIFF *tifin, TIFF *tifout);
 static void usage(int code) TIFF_ATTRIBUTE((__noreturn__));
 
 /*
@@ -152,11 +152,16 @@ int main(int argc, char *argv[])
                 fillorder_in = FILLORDER_MSB2LSB;
                 break;
             case 'R': /* input resolution */
-                resY = (float)atof(optarg);
+                if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
+                                         &resY))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'X': /* input width */
-                xsize = (uint32_t)atoi(optarg);
-                if (xsize < 1 || xsize > 10000)
+                if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
+                                          &xsize) ||
+                    xsize < 1 || xsize > 10000)
                 {
                     fprintf(stderr,
                             "%s: The input width %s is not reasonable\n",
@@ -204,7 +209,10 @@ int main(int argc, char *argv[])
                 group3options_out &= ~(uint32_t)GROUP3OPT_FILLBITS;
                 break;
             case 'r': /* rows/strip */
-                defrowsperstrip = (uint32_t)atol(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &defrowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 's': /* stretch image by dup'ng scanlines */
                 stretch = 1;
@@ -423,7 +431,7 @@ fail:
     return (EXIT_FAILURE);
 }
 
-int copyFaxFile(TIFF *tifin, TIFF *tifout)
+static int copyFaxFile(TIFF *tifin, TIFF *tifout)
 {
     uint32_t row;
     uint32_t linesize = TIFFhowmany8(xsize);

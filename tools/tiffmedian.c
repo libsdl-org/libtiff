@@ -49,6 +49,7 @@
 #include <unistd.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 #include "tiffiop.h"
 
@@ -148,7 +149,11 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 'C': /* set colormap size */
-                num_colors = atoi(optarg);
+                if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
+                                       &num_colors))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 if (num_colors > MAX_CMAP_SIZE)
                 {
                     fprintf(stderr, "-C: colormap too big, max %d\n",
@@ -165,7 +170,10 @@ int main(int argc, char *argv[])
                 dither = 1;
                 break;
             case 'r': /* rows/strip */
-                rowsperstrip = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
@@ -390,18 +398,20 @@ static int processCompressOptions(char *opt)
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
@@ -911,18 +921,30 @@ static C_cell *create_colorcell(int red, int green, int blue)
             continue;
         }
         dist = 0;
-        if ((tmp = (int)(red - rm[i])) > 0 ||
-            (tmp = (int)(rm[i] - (red + MAX_COLOR / C_LEN - 1))) > 0)
+        tmp = red - rm[i];
+        if (tmp <= 0)
+        {
+            tmp = rm[i] - (red + MAX_COLOR / C_LEN - 1);
+        }
+        if (tmp > 0)
         {
             dist += tmp * tmp;
         }
-        if ((tmp = (int)(green - gm[i])) > 0 ||
-            (tmp = (int)(gm[i] - (green + MAX_COLOR / C_LEN - 1))) > 0)
+        tmp = green - gm[i];
+        if (tmp <= 0)
+        {
+            tmp = gm[i] - (green + MAX_COLOR / C_LEN - 1);
+        }
+        if (tmp > 0)
         {
             dist += tmp * tmp;
         }
-        if ((tmp = (int)(blue - bm[i])) > 0 ||
-            (tmp = (int)(bm[i] - (blue + MAX_COLOR / C_LEN - 1))) > 0)
+        tmp = blue - bm[i];
+        if (tmp <= 0)
+        {
+            tmp = bm[i] - (blue + MAX_COLOR / C_LEN - 1);
+        }
+        if (tmp > 0)
         {
             dist += tmp * tmp;
         }

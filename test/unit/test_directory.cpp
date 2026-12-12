@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <memory>
@@ -1652,7 +1653,14 @@ void writePage(TIFF *tif, int i, bool corrupted = false)
                << "can't parse the IFD number from PageName \""
                << (ptr != nullptr ? ptr : "(null)") << "\"";
     }
-    const int nthIfd = atoi(ptr);
+    // The number must be all of the PageName up to " th.".
+    char *end = nullptr;
+    const long nthIfd = std::strtol(ptr, &end, 10);
+    if (end == ptr || end != aux)
+    {
+        return ::testing::AssertionFailure()
+               << "can't parse the IFD number from PageName \"" << ptr << "\"";
+    }
     if (nthIfd == requested)
     {
         return ::testing::AssertionSuccess();

@@ -78,6 +78,9 @@ TEST(RawTiff, MinimalClassicLittleEndianReads)
     }
 }
 
+namespace
+{
+
 struct Format
 {
     const char *name;
@@ -90,6 +93,8 @@ void PrintTo(const Format &format, std::ostream *os) { *os << format.name; }
 class RawTiffFormat : public ::testing::TestWithParam<Format>
 {
 };
+
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(
     Formats, RawTiffFormat,

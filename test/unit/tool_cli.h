@@ -28,7 +28,7 @@
 
 #include <gtest/gtest.h>
 
-#if !defined(_WIN32)
+#ifndef _WIN32
 #include <sys/stat.h>
 #include <sys/types.h>
 #endif
@@ -71,7 +71,7 @@ inline bool getoptMentions(const std::string &errors, char letter)
  * executable needs is missing.  Never true elsewhere. */
 inline bool failedToLoad(const ToolResult &r)
 {
-#if defined(_WIN32)
+#ifdef _WIN32
     return !r.signalled && static_cast<unsigned>(r.exitCode) == 0xC0000135u;
 #else
     (void)r;
@@ -84,7 +84,7 @@ inline bool failedToLoad(const ToolResult &r)
  * available (Windows) or on failure. */
 inline bool makeFifo(const std::string &path)
 {
-#if defined(_WIN32)
+#ifdef _WIN32
     (void)path;
     return false;
 #else

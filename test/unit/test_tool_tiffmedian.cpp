@@ -318,3 +318,21 @@ TEST(TiffmedianCli, UnwritableOutputFails)
                                "tool_tiffmedian_cli_no_such_dir/out.tif"}),
         1, "tool_tiffmedian_cli_no_such_dir/out.tif"));
 }
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(TiffmedianCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-r", "abc"}, {"-C", "256x"}, {"-c", "zip:2.5"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("tiffmedian", argv), 1,
+                                         tifftest::Stream::Err, kCliUsage))
+            << args[0] << " " << args[1];
+    }
+}

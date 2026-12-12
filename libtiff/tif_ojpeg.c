@@ -1125,11 +1125,10 @@ static int OJPEGVGetField(TIFF *tif, uint32_t tag, va_list ap)
     switch (tag)
     {
         case TIFFTAG_JPEGIFOFFSET:
-            *va_arg(ap, uint64_t *) = (uint64_t)sp->jpeg_interchange_format;
+            *va_arg(ap, uint64_t *) = sp->jpeg_interchange_format;
             break;
         case TIFFTAG_JPEGIFBYTECOUNT:
-            *va_arg(ap, uint64_t *) =
-                (uint64_t)sp->jpeg_interchange_format_length;
+            *va_arg(ap, uint64_t *) = sp->jpeg_interchange_format_length;
             break;
         case TIFFTAG_YCBCRSUBSAMPLING:
             if (sp->subsamplingcorrect_done == 0)
@@ -1303,19 +1302,19 @@ static void OJPEGPrintDir(TIFF *tif, FILE *fd, long flags)
     if (TIFFFieldSet(tif, FIELD_OJPEG_JPEGINTERCHANGEFORMAT))
     {
         fprintf(fd, "  JpegInterchangeFormat: %" PRIu64 "\n",
-                (uint64_t)sp->jpeg_interchange_format);
+                sp->jpeg_interchange_format);
     }
     if (TIFFFieldSet(tif, FIELD_OJPEG_JPEGINTERCHANGEFORMATLENGTH))
     {
         fprintf(fd, "  JpegInterchangeFormatLength: %" PRIu64 "\n",
-                (uint64_t)sp->jpeg_interchange_format_length);
+                sp->jpeg_interchange_format_length);
     }
     if (TIFFFieldSet(tif, FIELD_OJPEG_JPEGQTABLES))
     {
         fprintf(fd, "  JpegQTables:");
         for (m = 0; m < sp->qtable_offset_count; m++)
         {
-            fprintf(fd, " %" PRIu64, (uint64_t)sp->qtable_offset[m]);
+            fprintf(fd, " %" PRIu64, sp->qtable_offset[m]);
         }
         fprintf(fd, "\n");
     }
@@ -1324,7 +1323,7 @@ static void OJPEGPrintDir(TIFF *tif, FILE *fd, long flags)
         fprintf(fd, "  JpegDcTables:");
         for (m = 0; m < sp->dctable_offset_count; m++)
         {
-            fprintf(fd, " %" PRIu64, (uint64_t)sp->dctable_offset[m]);
+            fprintf(fd, " %" PRIu64, sp->dctable_offset[m]);
         }
         fprintf(fd, "\n");
     }
@@ -1333,7 +1332,7 @@ static void OJPEGPrintDir(TIFF *tif, FILE *fd, long flags)
         fprintf(fd, "  JpegAcTables:");
         for (m = 0; m < sp->actable_offset_count; m++)
         {
-            fprintf(fd, " %" PRIu64, (uint64_t)sp->actable_offset[m]);
+            fprintf(fd, " %" PRIu64, sp->actable_offset[m]);
         }
         fprintf(fd, "\n");
     }
@@ -1416,19 +1415,13 @@ static int OJPEGPreDecode(TIFF *tif, uint16_t s)
     {
         OJPEGSubsamplingCorrect(tif);
     }
-    if (sp->readheader_done == 0)
+    if (sp->readheader_done == 0 && OJPEGReadHeaderInfo(tif) == 0)
     {
-        if (OJPEGReadHeaderInfo(tif) == 0)
-        {
-            return (0);
-        }
+        return (0);
     }
-    if (sp->sos_end[s].log == 0)
+    if (sp->sos_end[s].log == 0 && OJPEGReadSecondarySos(tif, s) == 0)
     {
-        if (OJPEGReadSecondarySos(tif, s) == 0)
-        {
-            return (0);
-        }
+        return (0);
     }
     if (isTiled(tif))
     {
@@ -1752,23 +1745,20 @@ static int OJPEGDecodeRaw(TIFF *tif, uint8_t *buf, tmsize_t cc, uint16_t s)
     n = cc;
     do
     {
-        if (sp->subsampling_convert_state == 0)
+        if (sp->subsampling_convert_state == 0 &&
+            jpeg_read_raw_data_encap(sp, &(sp->libjpeg_jpeg_decompress_struct),
+                                     (void *)sp->subsampling_convert_ycbcrimage,
+                                     (uint32_t)sp->subsampling_ver * 8) == 0)
         {
-            if (jpeg_read_raw_data_encap(
-                    sp, &(sp->libjpeg_jpeg_decompress_struct),
-                    (void *)sp->subsampling_convert_ycbcrimage,
-                    (uint32_t)sp->subsampling_ver * 8) == 0)
+            if (row < sp->image_length)
             {
-                if (row < sp->image_length)
-                {
-                    sp->error_in_raw_data_decoding = 1;
-                    return (0);
-                }
-                /* The JPEG frame ends inside this last tile or strip.
-                 * The remaining lines are padding and have no JPEG data. */
-                _TIFFmemset(m, 0, n);
-                return (1);
+                sp->error_in_raw_data_decoding = 1;
+                return (0);
             }
+            /* The JPEG frame ends inside this last tile or strip.
+             * The remaining lines are padding and have no JPEG data. */
+            _TIFFmemset(m, 0, n);
+            return (1);
         }
         oy = sp->subsampling_convert_ybuf +
              (size_t)sp->subsampling_convert_state * sp->subsampling_ver *
@@ -2189,15 +2179,13 @@ static void OJPEGSubsamplingCorrect(TIFF *tif)
                     mh, mv);
             }
         }
-        if (sp->subsampling_force_desubsampling_inside_decompression == 0)
+        if (sp->subsampling_force_desubsampling_inside_decompression == 0 &&
+            sp->subsampling_hor < sp->subsampling_ver)
         {
-            if (sp->subsampling_hor < sp->subsampling_ver)
-            {
-                TIFFWarningExtR(tif, module,
-                                "Subsampling values [%" PRIu8 ",%" PRIu8
-                                "] are not allowed in TIFF",
-                                sp->subsampling_hor, sp->subsampling_ver);
-            }
+            TIFFWarningExtR(tif, module,
+                            "Subsampling values [%" PRIu8 ",%" PRIu8
+                            "] are not allowed in TIFF",
+                            sp->subsampling_hor, sp->subsampling_ver);
         }
     }
     sp->subsamplingcorrect_done = 1;
@@ -2665,8 +2653,8 @@ static int OJPEGWriteHeaderInfo(TIFF *tif)
  * @brief Destroy the active old-style JPEG dependency session.
  * @ingroup libtiff_private_ojpeg
  *
- * Requires an active session, calls jpeg_destroy and clears the active
- * flag. Invalidates dependency-owned views; retains outer codec
+ * Requires an active session, calls jpeg_destroy_decompress and clears the
+ * active flag. Invalidates dependency-owned views; retains outer codec
  * tables/buffers for reuse or cleanup. No independent error status.
  *
  * @param[in,out] tif Non-NULL live handle with compatible old-style JPEG
@@ -2676,8 +2664,7 @@ static void OJPEGLibjpegSessionAbort(TIFF *tif)
 {
     OJPEGState *sp = (OJPEGState *)tif->tif_data;
     assert(sp->libjpeg_session_active != 0);
-    jpeg_destroy(
-        (tiff_ojpeg_common_struct *)(&(sp->libjpeg_jpeg_decompress_struct)));
+    jpeg_destroy_decompress(&sp->libjpeg_jpeg_decompress_struct);
     sp->libjpeg_session_active = 0;
 }
 
@@ -2855,7 +2842,7 @@ static int OJPEGReadHeaderInfoSec(TIFF *tif)
         sp->sof_marker_id = JPEG_MARKER_SOF0;
         for (o = 0; o < sp->samples_per_pixel; o++)
         {
-            sp->sof_c[o] = (uint8_t)o;
+            sp->sof_c[o] = o;
         }
         sp->sof_hv[0] =
             (uint8_t)((sp->subsampling_hor << 4) | sp->subsampling_ver);
@@ -3170,15 +3157,12 @@ static int OJPEGReadHeaderInfoSecStreamSof(TIFF *tif, uint8_t marker_id)
         return (0);
     }
     n = m / 3;
-    if (sp->subsamplingcorrect == 0)
+    if (sp->subsamplingcorrect == 0 && n != sp->samples_per_pixel)
     {
-        if (n != sp->samples_per_pixel)
-        {
-            TIFFErrorExtR(
-                tif, module,
-                "JPEG compressed data indicates unexpected number of samples");
-            return (0);
-        }
+        TIFFErrorExtR(
+            tif, module,
+            "JPEG compressed data indicates unexpected number of samples");
+        return (0);
     }
     /* P: Sample precision */
     if (OJPEGReadByte(sp, &o) == 0)

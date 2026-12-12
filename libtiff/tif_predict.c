@@ -976,7 +976,7 @@ static int fpAcc(TIFF *tif, uint8_t *cp0, tmsize_t cc)
     }
 
     _TIFFmemcpy(tmp, cp0, cc);
-    cp = (uint8_t *)cp0;
+    cp = cp0;
     count = 0;
 
 #if defined(__x86_64__) || (defined(_M_X64) && !defined(_M_ARM64EC))
@@ -1493,7 +1493,7 @@ static int fpDiff(TIFF *tif, uint8_t *cp0, tmsize_t cc)
     uint32_t bps = tif->tif_dir.td_bitspersample / 8;
     tmsize_t wc = cc / bps;
     tmsize_t count;
-    uint8_t *cp = (uint8_t *)cp0;
+    uint8_t *cp = cp0;
     uint8_t *tmp;
 
     if ((cc % (bps * stride)) != 0)
@@ -1523,7 +1523,7 @@ static int fpDiff(TIFF *tif, uint8_t *cp0, tmsize_t cc)
     }
     _TIFFfreeExt(tif, tmp);
 
-    cp = (uint8_t *)cp0;
+    cp = cp0;
     cp += cc - stride - 1;
     for (count = cc; count > stride; count -= stride)
     {

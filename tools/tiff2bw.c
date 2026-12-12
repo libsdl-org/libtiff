@@ -34,6 +34,7 @@
 #include <unistd.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 #include "tiffiop.h"
 
@@ -154,27 +155,27 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 'r': /* rows/strip */
-                rowsperstrip = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'R':
-                c = atoi(optarg);
-                if (c < 0 || c > 100)
+                if (!TIFFToolsParseInt(optarg, NULL, 0, 100, &c))
                 {
                     usage(EXIT_FAILURE);
                 }
                 red_percent = c;
                 break;
             case 'G':
-                c = atoi(optarg);
-                if (c < 0 || c > 100)
+                if (!TIFFToolsParseInt(optarg, NULL, 0, 100, &c))
                 {
                     usage(EXIT_FAILURE);
                 }
                 green_percent = c;
                 break;
             case 'B':
-                c = atoi(optarg);
-                if (c < 0 || c > 100)
+                if (!TIFFToolsParseInt(optarg, NULL, 0, 100, &c))
                 {
                     usage(EXIT_FAILURE);
                 }
@@ -442,7 +443,10 @@ static int processCompressOptions(char *opt)
         {
             if (isdigit((int)cp[1]))
             {
-                quality = atoi(cp + 1);
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (cp[1] == 'r')
             {
@@ -459,18 +463,20 @@ static int processCompressOptions(char *opt)
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }

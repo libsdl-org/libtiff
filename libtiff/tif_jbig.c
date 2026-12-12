@@ -193,7 +193,7 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
 
     jbg_dec_init(&decoder);
 
-#if defined(HAVE_JBG_NEWLEN)
+#ifdef HAVE_JBG_NEWLEN
     jbg_newlen(tif->tif_rawcp, (size_t)tif->tif_rawcc);
     /*
      * I do not check the return status of jbg_newlen because even if this
@@ -256,7 +256,7 @@ static int JBIGDecode(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
          * changed. We will handle both cases here.
          */
         TIFFErrorExtR(tif, "JBIG", "Error (%d) decoding: %s", decodeStatus,
-#if defined(JBG_EN)
+#ifdef JBG_EN
                       jbg_strerror(decodeStatus, JBG_EN)
 #else
                       jbg_strerror(decodeStatus)
@@ -776,7 +776,7 @@ static int JBIGDecodeT43(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
     bielen = (size_t)(tif->tif_rawcc - layout.bie);
 
     rows = (uint32_t)(size / scanline);
-#if defined(HAVE_JBG_NEWLEN)
+#ifdef HAVE_JBG_NEWLEN
     /* Only needed for VLENGTH=1 streams; see JBIGDecode(). */
     jbg_newlen(bie, bielen);
 #endif
@@ -802,7 +802,7 @@ static int JBIGDecodeT43(TIFF *tif, uint8_t *buffer, tmsize_t size, uint16_t s)
     if (status != JBG_EOK)
     {
         TIFFErrorExtR(tif, module, "Error (%d) decoding: %s", status,
-#if defined(JBG_EN)
+#ifdef JBG_EN
                       jbg_strerror(status, JBG_EN)
 #else
                       jbg_strerror(status)

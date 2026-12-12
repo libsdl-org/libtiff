@@ -115,16 +115,23 @@ add_executable(tiffsplit ../placeholder.h)
 target_sources(tiffsplit PRIVATE tiffsplit.c ${MSVC_RESOURCE_FILE})
 target_link_libraries(tiffsplit PRIVATE tiff tiff_port)
 
-foreach(target fax2tiff
+foreach(target fax2ps
+               fax2tiff
                pal2rgb
+               ppm2tiff
+               raw2tiff
                rgb2ycbcr
                thumbnail
+               tiff2bw
                tiff2pdf
                tiff2ps
                tiff2rgba
+               tiffcmp
                tiffcp
                tiffcrop
+               tiffdither
                tiffinfo
+               tiffmedian
                tiffset
                tiffsplit)
   target_sources(${target} PRIVATE ${TIFF_TOOLS_COMMON_SOURCES})
@@ -175,7 +182,7 @@ tiff_install_pdb(${libtiff_tools})
 
 if(OPENGL_SUPPORT)
   add_executable(tiffgt ../placeholder.h)
-  target_sources(tiffgt PRIVATE tiffgt.c)
+  target_sources(tiffgt PRIVATE tiffgt.c ${TIFF_TOOLS_COMMON_SOURCES})
   target_link_libraries(tiffgt PRIVATE tiff tiff_port)
   target_link_libraries(tiffgt PRIVATE OpenGL::GL GLUT::GLUT)
 

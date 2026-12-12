@@ -309,58 +309,54 @@ int main(int argc, char *argv[])
                     uint16_t nCount;
                     void *vPtr;
                     uint64_t *subIFDoffsets = NULL;
-                    if (TIFFGetField(tif, TIFFTAG_SUBIFD, &nCount, &vPtr))
+                    if (TIFFGetField(tif, TIFFTAG_SUBIFD, &nCount, &vPtr) &&
+                        nCount > 0)
                     {
-                        if (nCount > 0)
+                        tmsize_t subIFDoffsets_size = _TIFFMultiplySSize(
+                            tif, nCount, sizeof(uint64_t), "SubIFD offsets");
+                        if (subIFDoffsets_size == 0)
                         {
-                            tmsize_t subIFDoffsets_size = _TIFFMultiplySSize(
-                                tif, nCount, sizeof(uint64_t),
-                                "SubIFD offsets");
-                            if (subIFDoffsets_size == 0)
+                            break;
+                        }
+                        subIFDoffsets = (uint64_t *)_TIFFCheckMalloc(
+                            tif, nCount, sizeof(uint64_t), "SubIFD offsets");
+                        if (subIFDoffsets != NULL)
+                        {
+                            memcpy(subIFDoffsets, vPtr,
+                                   (size_t)subIFDoffsets_size);
+                            printf("--- SubIFD image descriptor tag within "
+                                   "TIFF directory %u with array of %d "
+                                   "SubIFD chains ---\n",
+                                   curdir, nCount);
+                            for (int i = 0; i < nCount; i++)
                             {
-                                break;
-                            }
-                            subIFDoffsets = (uint64_t *)_TIFFCheckMalloc(
-                                tif, nCount, sizeof(uint64_t),
-                                "SubIFD offsets");
-                            if (subIFDoffsets != NULL)
-                            {
-                                memcpy(subIFDoffsets, vPtr,
-                                       (size_t)subIFDoffsets_size);
-                                printf("--- SubIFD image descriptor tag within "
-                                       "TIFF directory %u with array of %d "
-                                       "SubIFD chains ---\n",
-                                       curdir, nCount);
-                                for (int i = 0; i < nCount; i++)
+                                offset = subIFDoffsets[i];
+                                int s = 0;
+                                if (TIFFSetSubDirectory(tif, offset))
                                 {
-                                    offset = subIFDoffsets[i];
-                                    int s = 0;
-                                    if (TIFFSetSubDirectory(tif, offset))
+                                    /* print info and check for SubIFD chain
+                                     */
+                                    do
                                     {
-                                        /* print info and check for SubIFD chain
-                                         */
-                                        do
-                                        {
-                                            printf("--- SubIFD %d of chain %d "
-                                                   "at offset 0x%" PRIx64
-                                                   " (%" PRIu64 "):\n",
-                                                   s, i, offset, offset);
-                                            tiffinfo(tif, order, flags, 0);
-                                            s++;
-                                        } while (TIFFReadDirectory(tif));
-                                    }
+                                        printf("--- SubIFD %d of chain %d "
+                                               "at offset 0x%" PRIx64
+                                               " (%" PRIu64 "):\n",
+                                               s, i, offset, offset);
+                                        tiffinfo(tif, order, flags, 0);
+                                        s++;
+                                    } while (TIFFReadDirectory(tif));
                                 }
-                                TIFFSetDirectory(tif, curdir);
-                                _TIFFfree(subIFDoffsets);
-                                subIFDoffsets = NULL;
                             }
-                            else
-                            {
-                                fprintf(stderr,
-                                        "Error: Could not allocate memory for "
-                                        "SubIFDs list. SubIFDs not parsed.\n");
-                                status = EXIT_FAILURE;
-                            }
+                            TIFFSetDirectory(tif, curdir);
+                            _TIFFfree(subIFDoffsets);
+                            subIFDoffsets = NULL;
+                        }
+                        else
+                        {
+                            fprintf(stderr,
+                                    "Error: Could not allocate memory for "
+                                    "SubIFDs list. SubIFDs not parsed.\n");
+                            status = EXIT_FAILURE;
                         }
                     }
                     printf("\n");

@@ -440,7 +440,7 @@ static uint64_t ReadDirectory(int fd, unsigned int ix, uint64_t off)
         }
         else
         {
-            n = (uint32_t)((tmsize_t)nread / direntrysize);
+            n = (uint32_t)(nread / direntrysize);
         }
 
         Error("Could only read %" PRIu32 " of %" PRIu16

@@ -20,6 +20,7 @@
 #include <string>
 
 #include <gtest/gtest.h>
+#include <vector>
 
 #include "tiff_image_compare.h"
 #include "tiffio.h"
@@ -182,4 +183,23 @@ TEST(Fax2PsConvert, MultipleInputsMakeOneDocument)
     EXPECT_TRUE(contains(result.output, "%%Page: 1 1\n")) << result.output;
     EXPECT_TRUE(contains(result.output, "%%Page: 2 2\n")) << result.output;
     EXPECT_EQ(countOccurrences(result.output, "%%Trailer"), 1u);
+}
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(Fax2PsCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-H", "abc"}, {"-W", "8.5in"}, {"-p", "65536"},
+        {"-x", "x"},   {"-y", ""},      {"-l", "12x"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("fax2ps", argv), 1,
+                                         tifftest::Stream::Err, kUsage))
+            << args[0] << " " << args[1];
+    }
 }

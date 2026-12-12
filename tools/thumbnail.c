@@ -826,25 +826,22 @@ static void setImage1(const uint8_t *br, uint32_t rw, uint32_t rh)
         {
             err -= limit;
             sy++;
-            if (err >= limit)
+            /* Cap at 256 rows but keep draining err so the Bresenham
+             * accumulator stays in [0, limit).  A premature break here
+             * would leave err >= limit and cause it to grow by
+             * (step - 255*limit) each outer iteration, overflowing. */
+            if (err >= limit && nrows < 256)
             {
-                /* Cap at 256 rows but keep draining err so the Bresenham
-                 * accumulator stays in [0, limit).  A premature break here
-                 * would leave err >= limit and cause it to grow by
-                 * (step - 255*limit) each outer iteration, overflowing. */
-                if (nrows < 256)
+                row_offset = _TIFFComputeRowOffset(NULL, bpr, (uint32_t)sy,
+                                                   "thumbnail row offset");
+                if (row_offset == 0 && sy != 0 && bpr != 0)
                 {
-                    row_offset = _TIFFComputeRowOffset(NULL, bpr, (uint32_t)sy,
-                                                       "thumbnail row offset");
-                    if (row_offset == 0 && sy != 0 && bpr != 0)
-                    {
-                        TIFFError("thumbnail",
-                                  "Integer overflow detected while calculating "
-                                  "row offset");
-                        exit(EXIT_FAILURE);
-                    }
-                    rows[nrows++] = br + row_offset;
+                    TIFFError("thumbnail",
+                              "Integer overflow detected while calculating "
+                              "row offset");
+                    exit(EXIT_FAILURE);
                 }
+                rows[nrows++] = br + row_offset;
             }
         }
         setrow(row, nrows, rows);
@@ -942,8 +939,8 @@ static int generateThumbnail(TIFF *in, TIFF *out)
     _TIFFfree(raster);
 
     TIFFSetField(out, TIFFTAG_SUBFILETYPE, FILETYPE_REDUCEDIMAGE);
-    TIFFSetField(out, TIFFTAG_IMAGEWIDTH, (uint32_t)tnw);
-    TIFFSetField(out, TIFFTAG_IMAGELENGTH, (uint32_t)tnh);
+    TIFFSetField(out, TIFFTAG_IMAGEWIDTH, tnw);
+    TIFFSetField(out, TIFFTAG_IMAGELENGTH, tnh);
     TIFFSetField(out, TIFFTAG_BITSPERSAMPLE, (uint16_t)8);
     TIFFSetField(out, TIFFTAG_SAMPLESPERPIXEL, (uint16_t)1);
     TIFFSetField(out, TIFFTAG_COMPRESSION, COMPRESSION_PACKBITS);

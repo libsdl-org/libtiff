@@ -1163,7 +1163,7 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
      */
     leftmost_fromskew = (int32_t)((uint32_t)img->col_offset % tw);
     leftmost_tw = (uint32_t)((int32_t)tw - leftmost_fromskew);
-    int64_t skew_i64 = (int64_t)toskew + (int64_t)(int32_t)leftmost_fromskew;
+    int64_t skew_i64 = (int64_t)toskew + (int64_t)leftmost_fromskew;
     if (skew_i64 > INT_MAX || skew_i64 < INT_MIN)
     {
         TIFFErrorExtR(tif, module, "%s: %s %" PRId64, TIFFFileName(tif),
@@ -1214,7 +1214,7 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
 
     for (row = 0; ret != 0 && row < hcpy; row += nrow)
     {
-        rowstoread = th - ((uint32_t)row + (uint32_t)img->row_offset) % th;
+        rowstoread = th - (row + (uint32_t)img->row_offset) % th;
         nrow = row + rowstoread > hcpy ? hcpy - row : rowstoread;
         fromskew = leftmost_fromskew;
         this_tw = leftmost_tw;
@@ -1224,11 +1224,12 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         /* wcpy: only write imagewidth if raster is bigger. */
         while (tocol < wcpy)
         {
-            if (_TIFFReadTileAndAllocBuffer(tif, (void **)&buf, bufsize, col,
-                                            (uint32_t)row +
-                                                (uint32_t)img->row_offset,
-                                            0, 0) == (tmsize_t)(-1) &&
-                (buf == NULL || img->stoponerr))
+            void *vbuf = buf;
+            const tmsize_t nread = _TIFFReadTileAndAllocBuffer(
+                tif, &vbuf, bufsize, col, row + (uint32_t)img->row_offset, 0,
+                0);
+            buf = (unsigned char *)vbuf;
+            if (nread == (tmsize_t)(-1) && (buf == NULL || img->stoponerr))
             {
                 ret = 0;
                 break;
@@ -1237,8 +1238,7 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
              * cannot wrap on 32-bit builds, and reject a start offset that
              * lies outside the tile buffer. This only validates where the
              * put routine starts reading, not how far it reads. */
-            const uint32_t trow =
-                ((uint32_t)row + (uint32_t)img->row_offset) % th;
+            const uint32_t trow = (row + (uint32_t)img->row_offset) % th;
             uint64_t pos64;
             if (ycbcr_subsampled)
             {
@@ -1273,7 +1273,7 @@ static int gtTileContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                  */
                 fromskew = (int32_t)(tw - (wcpy - tocol));
                 this_tw = (uint32_t)((int32_t)tw - fromskew);
-                this_toskew = (int32_t)(toskew + (int32_t)(uint32_t)fromskew);
+                this_toskew = toskew + (int32_t)(uint32_t)fromskew;
             }
             tmsize_t roffset = (tmsize_t)y * rwidth + tocol;
             (*put)(img, p_raster_start + roffset, tocol, y, this_tw, nrow,
@@ -1433,7 +1433,7 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
      */
     leftmost_fromskew = (int32_t)((uint32_t)img->col_offset % tw);
     leftmost_tw = (uint32_t)((int32_t)tw - leftmost_fromskew);
-    int64_t skew_i64 = (int64_t)toskew + (int64_t)(int32_t)leftmost_fromskew;
+    int64_t skew_i64 = (int64_t)toskew + (int64_t)leftmost_fromskew;
     if (skew_i64 > INT_MAX || skew_i64 < INT_MIN)
     {
         TIFFErrorExtR(tif, module, "%s: %s %" PRId64, TIFFFileName(tif),
@@ -1449,7 +1449,7 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
     }
     for (row = 0; ret != 0 && row < hcpy; row += nrow)
     {
-        rowstoread = th - ((uint32_t)row + (uint32_t)img->row_offset) % th;
+        rowstoread = th - (row + (uint32_t)img->row_offset) % th;
         nrow = row + rowstoread > hcpy ? hcpy - row : rowstoread;
         fromskew = leftmost_fromskew;
         this_tw = leftmost_tw;
@@ -1461,11 +1461,12 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
         {
             if (buf == NULL)
             {
-                if (_TIFFReadTileAndAllocBuffer(
-                        tif, (void **)&buf, bufsize, col,
-                        (uint32_t)((int32_t)row + img->row_offset), 0,
-                        0) == (tmsize_t)(-1) &&
-                    (buf == NULL || img->stoponerr))
+                void *vbuf = NULL;
+                const tmsize_t nread = _TIFFReadTileAndAllocBuffer(
+                    tif, &vbuf, bufsize, col,
+                    (uint32_t)((int32_t)row + img->row_offset), 0, 0);
+                buf = (unsigned char *)vbuf;
+                if (nread == (tmsize_t)(-1) && (buf == NULL || img->stoponerr))
                 {
                     ret = 0;
                     break;
@@ -1512,7 +1513,7 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
             if (alpha &&
                 TIFFReadTile(tif, pa, col,
                              (uint32_t)((int32_t)row + img->row_offset), 0,
-                             (uint16_t)colorchannels) == (tmsize_t)(-1) &&
+                             colorchannels) == (tmsize_t)(-1) &&
                 img->stoponerr)
             {
                 ret = 0;
@@ -1550,7 +1551,7 @@ static int gtTileSeparate(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                  */
                 fromskew = (int32_t)(tw - (wcpy - tocol));
                 this_tw = (uint32_t)((int32_t)tw - fromskew);
-                this_toskew = (int32_t)(toskew + (int32_t)(uint32_t)fromskew);
+                this_toskew = toskew + (int32_t)(uint32_t)fromskew;
             }
             tmsize_t roffset = (tmsize_t)y * rwidth + tocol;
             (*put)(img, p_raster_start + roffset, tocol, y, this_tw, nrow,
@@ -1759,13 +1760,14 @@ static int gtStripContig(TIFFRGBAImage *img, uint32_t *raster, uint32_t rwidth,
                           TIFFFileName(tif));
             return 0;
         }
-        if (_TIFFReadEncodedStripAndAllocBuffer(
-                tif,
-                TIFFComputeStrip(tif,
-                                 (uint32_t)((int32_t)row + img->row_offset), 0),
-                (void **)(&buf), maxstripsize,
-                size_to_read) == (tmsize_t)(-1) &&
-            (buf == NULL || img->stoponerr))
+        void *vbuf = buf;
+        const tmsize_t nread = _TIFFReadEncodedStripAndAllocBuffer(
+            tif,
+            TIFFComputeStrip(tif, (uint32_t)((int32_t)row + img->row_offset),
+                             0),
+            &vbuf, maxstripsize, size_to_read);
+        buf = (unsigned char *)vbuf;
+        if (nread == (tmsize_t)(-1) && (buf == NULL || img->stoponerr))
         {
             ret = 0;
             break;
@@ -1969,10 +1971,12 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
         }
         if (buf == NULL)
         {
-            if (_TIFFReadEncodedStripAndAllocBuffer(
-                    tif, TIFFComputeStrip(tif, offset_row, 0), (void **)&buf,
-                    bufsize, temp * scanline) == (tmsize_t)(-1) &&
-                (buf == NULL || img->stoponerr))
+            void *vbuf = NULL;
+            const tmsize_t nread = _TIFFReadEncodedStripAndAllocBuffer(
+                tif, TIFFComputeStrip(tif, offset_row, 0), &vbuf, bufsize,
+                temp * scanline);
+            buf = (unsigned char *)vbuf;
+            if (nread == (tmsize_t)(-1) && (buf == NULL || img->stoponerr))
             {
                 ret = 0;
                 break;
@@ -2013,16 +2017,14 @@ static int gtStripSeparate(TIFFRGBAImage *img, uint32_t *raster,
             ret = 0;
             break;
         }
-        if (alpha)
+        if (alpha &&
+            TIFFReadEncodedStrip(
+                tif, TIFFComputeStrip(tif, offset_row, colorchannels), pa,
+                temp * scanline) == (tmsize_t)(-1) &&
+            img->stoponerr)
         {
-            if (TIFFReadEncodedStrip(
-                    tif, TIFFComputeStrip(tif, offset_row, colorchannels), pa,
-                    temp * scanline) == (tmsize_t)(-1) &&
-                img->stoponerr)
-            {
-                ret = 0;
-                break;
-            }
+            ret = 0;
+            break;
         }
 
         /* For SEPARATE the pos-offset is per sample and should not be
@@ -3770,8 +3772,8 @@ DECLAREContigPutFunc(putcontig8bitCIELab8)
     {
         for (x = w; x > 0; --x)
         {
-            TIFFCIELabToXYZ(img->cielab, (unsigned char)pp[0],
-                            (signed char)pp[1], (signed char)pp[2], &X, &Y, &Z);
+            TIFFCIELabToXYZ(img->cielab, pp[0], (signed char)pp[1],
+                            (signed char)pp[2], &X, &Y, &Z);
             TIFFXYZToRGB(img->cielab, X, Y, Z, &r, &g, &b);
             *cp++ = PACK(r, g, b);
             pp += 3;
@@ -3825,7 +3827,7 @@ DECLAREContigPutFunc(putcontig8bitCIELab16)
     {
         for (x = w; x > 0; --x)
         {
-            TIFFCIELab16ToXYZ(img->cielab, (uint16_t)wp[0], (int16_t)wp[1],
+            TIFFCIELab16ToXYZ(img->cielab, wp[0], (int16_t)wp[1],
                               (int16_t)wp[2], &X, &Y, &Z);
             TIFFXYZToRGB(img->cielab, X, Y, Z, &r, &g, &b);
             *cp++ = PACK(r, g, b);
@@ -5332,12 +5334,10 @@ static int PickContigCase(TIFFRGBAImage *img)
                             img->put.contig = putRGBUAcontig16bittile;
                         }
                     }
-                    else if (img->samplesperpixel >= 3)
+                    else if (img->samplesperpixel >= 3 &&
+                             BuildMapBitdepth16To8(img))
                     {
-                        if (BuildMapBitdepth16To8(img))
-                        {
-                            img->put.contig = putRGBcontig16bittile;
-                        }
+                        img->put.contig = putRGBcontig16bittile;
                     }
                     break;
                 default:
@@ -5345,18 +5345,16 @@ static int PickContigCase(TIFFRGBAImage *img)
             }
             break;
         case PHOTOMETRIC_SEPARATED:
-            if (img->samplesperpixel >= 4 && buildMap(img))
+            if (img->samplesperpixel >= 4 && buildMap(img) &&
+                img->bitspersample == 8)
             {
-                if (img->bitspersample == 8)
+                if (!img->Map)
                 {
-                    if (!img->Map)
-                    {
-                        img->put.contig = putRGBcontig8bitCMYKtile;
-                    }
-                    else
-                    {
-                        img->put.contig = putRGBcontig8bitCMYKMaptile;
-                    }
+                    img->put.contig = putRGBcontig8bitCMYKtile;
+                }
+                else
+                {
+                    img->put.contig = putRGBcontig8bitCMYKMaptile;
                 }
             }
             break;
@@ -5416,33 +5414,29 @@ static int PickContigCase(TIFFRGBAImage *img)
             }
             break;
         case PHOTOMETRIC_YCBCR:
-            if ((img->bitspersample == 8) && (img->samplesperpixel == 3))
+            if ((img->bitspersample == 8) && (img->samplesperpixel == 3) &&
+                initYCbCrConversion(img) != 0)
             {
-                if (initYCbCrConversion(img) != 0)
+                uint16_t SubsamplingHor;
+                uint16_t SubsamplingVer;
+                TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING,
+                                      &SubsamplingHor, &SubsamplingVer);
+                /* Validate that the image dimensions are compatible with
+                the subsampling block. All putcontig8bitYCbCrXYtile routines
+                assume width >= X and height >= Y. checkYCbCrSupport()
+                has already rejected such images via TIFFRGBAImageOK();
+                this check is retained as a safeguard. */
+                if (img->width < SubsamplingHor || img->height < SubsamplingVer)
                 {
-                    uint16_t SubsamplingHor;
-                    uint16_t SubsamplingVer;
-                    TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING,
-                                          &SubsamplingHor, &SubsamplingVer);
-                    /* Validate that the image dimensions are compatible with
-                    the subsampling block. All putcontig8bitYCbCrXYtile routines
-                    assume width >= X and height >= Y. checkYCbCrSupport()
-                    has already rejected such images via TIFFRGBAImageOK();
-                    this check is retained as a safeguard. */
-                    if (img->width < SubsamplingHor ||
-                        img->height < SubsamplingVer)
-                    {
-                        TIFFErrorExtR(
-                            img->tif, module,
-                            "%s: YCbCr subsampling (%u,%u) incompatible "
-                            "with image size %ux%u",
-                            TIFFFileName(img->tif), SubsamplingHor,
-                            SubsamplingVer, img->width, img->height);
-                        return 0;
-                    }
-                    img->put.contig =
-                        ycbcrContigPutRoutine(SubsamplingHor, SubsamplingVer);
+                    TIFFErrorExtR(img->tif, module,
+                                  "%s: YCbCr subsampling (%u,%u) incompatible "
+                                  "with image size %ux%u",
+                                  TIFFFileName(img->tif), SubsamplingHor,
+                                  SubsamplingVer, img->width, img->height);
+                    return 0;
                 }
+                img->put.contig =
+                    ycbcrContigPutRoutine(SubsamplingHor, SubsamplingVer);
             }
             break;
         case PHOTOMETRIC_CIELAB:
@@ -5547,15 +5541,13 @@ static int PickSeparateCase(TIFFRGBAImage *img)
             }
             break;
         case PHOTOMETRIC_YCBCR:
-            if ((img->bitspersample == 8) && (img->samplesperpixel == 3))
+            if ((img->bitspersample == 8) && (img->samplesperpixel == 3) &&
+                initYCbCrConversion(img) != 0)
             {
-                if (initYCbCrConversion(img) != 0)
-                {
-                    uint16_t hs, vs;
-                    TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING,
-                                          &hs, &vs);
-                    img->put.separate = ycbcrSeparatePutRoutine(hs, vs);
-                }
+                uint16_t hs, vs;
+                TIFFGetFieldDefaulted(img->tif, TIFFTAG_YCBCRSUBSAMPLING, &hs,
+                                      &vs);
+                img->put.separate = ycbcrSeparatePutRoutine(hs, vs);
             }
             break;
         default:

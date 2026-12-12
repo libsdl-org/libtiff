@@ -413,8 +413,8 @@ int TIFFYCbCrToRGBInit(TIFFYCbCrToRGB *ycbcr, float *luma, float *refBlackWhite)
                                                 refBlackWhite[3] - 128.0f, 127),
                                          -128.0f * 32, 128.0f * 32);
 
-            ycbcr->Cr_r_tab[i] = (int32_t)((D1 * Cr + ONE_HALF) >> SHIFT);
-            ycbcr->Cb_b_tab[i] = (int32_t)((D3 * Cb + ONE_HALF) >> SHIFT);
+            ycbcr->Cr_r_tab[i] = ((D1 * Cr + ONE_HALF) >> SHIFT);
+            ycbcr->Cb_b_tab[i] = ((D3 * Cb + ONE_HALF) >> SHIFT);
             ycbcr->Cr_g_tab[i] = D2 * Cr;
             ycbcr->Cb_g_tab[i] = D4 * Cb + ONE_HALF;
             ycbcr->Y_tab[i] = (int32_t)CLAMPw(

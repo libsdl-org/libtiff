@@ -47,6 +47,7 @@
 #include <GL/glut.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 #include "tiffiop.h"
 
@@ -120,7 +121,10 @@ int main(int argc, char *argv[])
         switch (c)
         {
             case 'd':
-                dirnum = atoi(optarg);
+                if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX, &dirnum))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'e':
                 oerror = TIFFSetErrorHandler(oerror);

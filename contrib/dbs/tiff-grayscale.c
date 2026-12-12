@@ -23,6 +23,8 @@
  * SOFTWARE.
  */
 
+#include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +36,7 @@
 #define HEIGHT WIDTH
 
 static char *programName;
-void Usage(void) TIFF_ATTRIBUTE((__noreturn__));
+static void Usage(void) TIFF_ATTRIBUTE((__noreturn__));
 
 int main(int argc, char **argv)
 {
@@ -54,7 +56,17 @@ int main(int argc, char **argv)
 
     if (!strcmp(argv[1], "-depth"))
     {
-        bits_per_pixel = atoi(argv[2]);
+        char *end = NULL;
+        long long depth;
+
+        errno = 0;
+        depth = strtoll(argv[2], &end, 10);
+        if (errno != 0 || end == argv[2] || *end != '\0' || depth < INT_MIN ||
+            depth > INT_MAX)
+        {
+            Usage();
+        }
+        bits_per_pixel = (int)depth;
     }
     else
     {
@@ -96,7 +108,8 @@ int main(int argc, char **argv)
     refblackwhite[0] = 0.0f;
     refblackwhite[1] = (float)((1UL << bits_per_pixel) - 1);
 
-    if ((tif = TIFFOpen(argv[3], "w")) == NULL)
+    tif = TIFFOpen(argv[3], "w");
+    if (tif == NULL)
     {
         fprintf(stderr, "can't open %s as a TIFF file\n", argv[3]);
         free(gray);
@@ -159,7 +172,7 @@ int main(int argc, char **argv)
     return 0;
 }
 
-void Usage(void)
+static void Usage(void)
 {
     fprintf(stderr, "Usage: %s -depth (8 | 4 | 2) tiff-image\n", programName);
     exit(0);

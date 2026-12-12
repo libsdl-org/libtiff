@@ -401,12 +401,9 @@ unsigned char *TIFFGetOvrBlock(TIFFOvrCache *psCache, int iTileX, int iTileY,
     uint64_t nRowOffset;
     tmsize_t nRowOffsetSize;
 
-    if (iTileY > psCache->nBlockOffset + 1)
+    if (iTileY > psCache->nBlockOffset + 1 && !TIFFWriteOvrRow(psCache))
     {
-        if (!TIFFWriteOvrRow(psCache))
-        {
-            return NULL;
-        }
+        return NULL;
     }
 
     assert(iTileX >= 0 && iTileX < psCache->nBlocksPerRow);
@@ -509,12 +506,9 @@ unsigned char *TIFFGetOvrBlock_Subsampled(TIFFOvrCache *psCache, int iTileX,
     uint64_t nRowOffset;
     tmsize_t nRowOffsetSize;
 
-    if (iTileY > psCache->nBlockOffset + 1)
+    if (iTileY > psCache->nBlockOffset + 1 && !TIFFWriteOvrRow(psCache))
     {
-        if (!TIFFWriteOvrRow(psCache))
-        {
-            return NULL;
-        }
+        return NULL;
     }
 
     assert(iTileX >= 0 && iTileX < psCache->nBlocksPerRow);

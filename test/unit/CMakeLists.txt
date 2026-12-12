@@ -217,6 +217,13 @@ endif()
 # own test, unit_tool_<tool>, by filtering on the GoogleTest suite names
 # found in its source file, so the suites run in parallel as before.
 if(tiff-tools)
+  # The number parsing and other functions shared by the tools.
+  tiff_public_test(tools_common)
+  target_sources(unit_tools_common PRIVATE tools_common.c)
+  target_include_directories(unit_tools_common PRIVATE
+                             ${CMAKE_CURRENT_SOURCE_DIR}/../../tools)
+  tiff_target_compile_as_cxx(unit_tools_common)
+
   set(tiff_tool_suites
       tiffcp tiffdump tiffinfo tiffsplit tiff2rgba tiff2bw tiffcrop tiff2ps
       tiff2pdf ppm2tiff fax2tiff tiffmedian pal2rgb tiffcmp tiffset

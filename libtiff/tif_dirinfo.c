@@ -256,6 +256,8 @@ static const TIFFField tiffFields[] = {
     {TIFFTAG_CURRENTICCPROFILE, -1, -1, TIFF_UNDEFINED, 0, TIFF_SETGET_C16_UINT8,  FIELD_CUSTOM, 1, 1, "CurrentICCProfile", NULL},
     {TIFFTAG_CURRENTPREPROFILEMATRIX, -1, -1, TIFF_SRATIONAL, 0, TIFF_SETGET_C16_FLOAT,  FIELD_CUSTOM, 1, 1, "CurrentPreProfileMatrix", NULL},
     {TIFFTAG_PERSAMPLE, 0, 0, TIFF_SHORT, 0, TIFF_SETGET_UNDEFINED,  FIELD_PSEUDO, TRUE, FALSE, "PerSample", NULL},
+/* Disabled until #633: these tags can break compatibility (#575). */
+/* NOLINTNEXTLINE(readability-avoid-unconditional-preprocessor-if) */
 #if 0
     /* begin DNG 1.2.0.0 tags */
     {TIFFTAG_COLORIMETRICREFERENCE, 1, 1, TIFF_SHORT, 0, TIFF_SETGET_UINT16,  FIELD_CUSTOM, 1, 0, "ColorimetricReference", NULL},
@@ -328,6 +330,8 @@ static const TIFFField tiffFields[] = {
     /* begin TIFF/EP tags */
     {TIFFTAG_EP_CFAREPEATPATTERNDIM, 2, 2, TIFF_SHORT, 0, TIFF_SETGET_C0_UINT16,  FIELD_CUSTOM, 1, 0, "EP CFARepeatPatternDim", NULL},
     {TIFFTAG_EP_CFAPATTERN, -1, -1, TIFF_BYTE, 0, TIFF_SETGET_C16_UINT8,  FIELD_CUSTOM, 1, 1, "EP CFAPattern", NULL},
+/* Disabled until #633: these tags can break compatibility (#575). */
+/* NOLINTNEXTLINE(readability-avoid-unconditional-preprocessor-if) */
 #if 0
     /* TIFFTAG_EP_BATTERYLEVEL can be RATIONAL or ASCII.
      * LibTiff defines it as ASCII and converts RATIONAL to an ASCII string. */
@@ -1077,13 +1081,10 @@ static const TIFFField *_TIFFFindFieldByName(TIFF *tif, const char *field_name,
 const TIFFField *TIFFFieldWithTag(TIFF *tif, uint32_t tag)
 {
     const TIFFField *fip = TIFFFindField(tif, tag, TIFF_ANY);
-    if (!fip)
+    if (!fip && tif->tif_warn_about_unknown_tags)
     {
-        if (tif->tif_warn_about_unknown_tags)
-        {
-            TIFFWarningExtR(tif, "TIFFFieldWithTag",
-                            "Warning, unknown tag 0x%x", (unsigned int)tag);
-        }
+        TIFFWarningExtR(tif, "TIFFFieldWithTag", "Warning, unknown tag 0x%x",
+                        (unsigned int)tag);
     }
     return (fip);
 }
@@ -1091,13 +1092,10 @@ const TIFFField *TIFFFieldWithTag(TIFF *tif, uint32_t tag)
 const TIFFField *TIFFFieldWithName(TIFF *tif, const char *field_name)
 {
     const TIFFField *fip = _TIFFFindFieldByName(tif, field_name, TIFF_ANY);
-    if (!fip)
+    if (!fip && tif->tif_warn_about_unknown_tags)
     {
-        if (tif->tif_warn_about_unknown_tags)
-        {
-            TIFFWarningExtR(tif, "TIFFFieldWithName", "Warning, unknown tag %s",
-                            field_name);
-        }
+        TIFFWarningExtR(tif, "TIFFFieldWithName", "Warning, unknown tag %s",
+                        field_name);
     }
     return (fip);
 }

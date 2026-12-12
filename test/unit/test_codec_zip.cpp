@@ -207,6 +207,9 @@ TEST_F(Zip, DefaultCodecTagValuesArePinned)
     TIFFClose(tif);
 }
 
+namespace
+{
+
 struct Format
 {
     const char *name;
@@ -226,6 +229,8 @@ class ZipFormat : public ::testing::TestWithParam<Format>
         }
     }
 };
+
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(Formats, ZipFormat,
                          ::testing::Values(Format{"ClassicLE", "wl"},

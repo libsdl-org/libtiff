@@ -114,7 +114,7 @@ static tmsize_t _tiffReadProc(thandle_t fd, void *buf, tmsize_t size)
     for (bytes_read = 0; bytes_read < bytes_total; bytes_read += (size_t)count)
     {
         char *buf_offset = (char *)buf + bytes_read;
-        size_t io_size = (size_t)(bytes_total - bytes_read);
+        size_t io_size = bytes_total - bytes_read;
         if (io_size > TIFF_IO_MAX)
         {
             io_size = TIFF_IO_MAX;
@@ -170,7 +170,7 @@ static tmsize_t _tiffWriteProc(thandle_t fd, void *buf, tmsize_t size)
          bytes_written += (size_t)count)
     {
         const char *buf_offset = (char *)buf + bytes_written;
-        size_t io_size = (size_t)(bytes_total - bytes_written);
+        size_t io_size = bytes_total - bytes_written;
         if (io_size > TIFF_IO_MAX)
         {
             io_size = TIFF_IO_MAX;
@@ -294,8 +294,7 @@ static int _tiffMapProc(thandle_t fd, void **pbase, toff_t *psize)
     {
         fd_as_handle_union_t fdh;
         fdh.h = fd;
-        *pbase =
-            (void *)mmap(0, (size_t)sizem, PROT_READ, MAP_SHARED, fdh.fd, 0);
+        *pbase = mmap(0, (size_t)sizem, PROT_READ, MAP_SHARED, fdh.fd, 0);
         if (*pbase != (void *)-1)
         {
             *psize = (toff_t)sizem;
@@ -396,6 +395,43 @@ TIFF *TIFFOpen(const char *name, const char *mode)
     return TIFFOpenExt(name, mode, NULL);
 }
 
+/**
+ * @brief Describe an errno value without strerror()'s shared buffer.
+ * @ingroup libtiff_private_diagnostics
+ *
+ * Uses strerror_r() where the build found it, in its GNU form (which may
+ * return a static string instead of filling buf) or its POSIX form, since
+ * strerror() need not be thread-safe. Falls back to strerror() on platforms
+ * without strerror_r().
+ *
+ * @param[in] err Positive errno value.
+ * @param[out] buf Writable buffer for the message.
+ * @param[in] bufsize Size of buf in bytes; positive.
+ * @return The message: buf, or a string owned by the C library. Never NULL.
+ */
+static const char *unixErrorString(int err, char *buf, size_t bufsize)
+{
+    /* The result is stored in a variable of the type the build found, so
+     * that if the other form is declared the build fails, rather than
+     * comparing a pointer with 0 or returning an int as a pointer. */
+#if defined(HAVE_STRERROR_R) && defined(STRERROR_R_CHAR_P)
+    const char *msg = strerror_r(err, buf, bufsize);
+    return msg;
+#elif defined(HAVE_STRERROR_R)
+    const int rc = strerror_r(err, buf, bufsize);
+    if (rc != 0)
+    {
+        snprintf(buf, bufsize, "Error %d", err);
+    }
+    return buf;
+#else
+    (void)buf;
+    (void)bufsize;
+    /* NOLINTNEXTLINE(concurrency-mt-unsafe) */
+    return strerror(err);
+#endif
+}
+
 TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
 {
     static const char module[] = "TIFFOpen";
@@ -416,10 +452,12 @@ TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
     fd = open(name, m, 0666);
     if (fd < 0)
     {
-        if (errno > 0 && strerror(errno) != NULL)
+        const int err = errno;
+        if (err > 0)
         {
+            char buf[256];
             _TIFFErrorEarly(opts, NULL, module, "%s: %s", name,
-                            strerror(errno));
+                            unixErrorString(err, buf, sizeof(buf)));
         }
         else
         {
@@ -428,7 +466,7 @@ TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
         return ((TIFF *)0);
     }
 
-    tif = TIFFFdOpenExt((int)fd, name, mode, opts);
+    tif = TIFFFdOpenExt(fd, name, mode, opts);
     if (!tif)
     {
         close(fd);

@@ -42,6 +42,7 @@
 #include <io.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 #include "tiffiop.h"
 
@@ -418,16 +419,31 @@ int main(int argc, char **argv)
         switch (c)
         {
             case 'H': /* page height */
-                pageHeight = (float)atof(optarg);
+                if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
+                                         &pageHeight))
+                {
+                    free(pages);
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'S': /* scale to page */
                 scaleToPage = 1;
                 break;
             case 'W': /* page width */
-                pageWidth = (float)atof(optarg);
+                if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
+                                         &pageWidth))
+                {
+                    free(pages);
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'p': /* print specific page */
-                pageNumber = (uint16_t)atoi(optarg);
+                if (!TIFFToolsParseUInt16(optarg, NULL, 0, UINT16_MAX,
+                                          &pageNumber))
+                {
+                    free(pages);
+                    usage(EXIT_FAILURE);
+                }
                 {
                     uint16_t *newpages = (uint16_t *)realloc(
                         pages, (size_t)(npages + 1) * sizeof(uint16_t));
@@ -445,13 +461,28 @@ int main(int argc, char **argv)
                 dowarnings = 1;
                 break;
             case 'x':
-                defxres = (float)atof(optarg);
+                if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
+                                         &defxres))
+                {
+                    free(pages);
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'y':
-                defyres = (float)atof(optarg);
+                if (!TIFFToolsParseFloat(optarg, NULL, -FLT_MAX, FLT_MAX,
+                                         &defyres))
+                {
+                    free(pages);
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'l':
-                maxline = atoi(optarg);
+                if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
+                                       &maxline))
+                {
+                    free(pages);
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'h':
                 free(pages);

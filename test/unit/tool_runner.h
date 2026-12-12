@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-#if defined(_WIN32)
+#ifdef _WIN32
 /* Keep windows.h from defining the min/max macros, which break
  * std::min/std::max in the suites that include this header. */
 #ifndef NOMINMAX
@@ -58,7 +58,7 @@ inline std::string toolPath(const char *name)
     std::string path = TIFFTEST_TOOLS_DIR;
     path += '/';
     path += name;
-#if defined(_WIN32)
+#ifdef _WIN32
     path += ".exe";
 #endif
     return path;
@@ -97,7 +97,7 @@ inline std::string captureName(const char *channel)
 {
     static int counter = 0;
     std::ostringstream name;
-#if defined(_WIN32)
+#ifdef _WIN32
     const int pid = _getpid();
 #else
     const long pid = static_cast<long>(getpid());
@@ -108,7 +108,7 @@ inline std::string captureName(const char *channel)
 
 } // namespace internal
 
-#if defined(_WIN32)
+#ifdef _WIN32
 
 /* Quote one argument for a Windows command line (MSVCRT argv rules). */
 inline std::string quoteArgument(const std::string &arg)

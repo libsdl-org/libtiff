@@ -553,6 +553,9 @@ TEST_F(Lerc, AdditionalCompressionRoundTripsAndPersists)
     }
 }
 
+namespace
+{
+
 struct Format
 {
     const char *name;
@@ -572,6 +575,8 @@ class LercFormat : public ::testing::TestWithParam<Format>
         }
     }
 };
+
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(Formats, LercFormat,
                          ::testing::Values(Format{"ClassicLE", "wl"},

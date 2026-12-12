@@ -207,6 +207,9 @@ TEST_F(Lzw, MaxCompressionRatioIsPinned)
     TIFFClose(tif);
 }
 
+namespace
+{
+
 struct Format
 {
     const char *name;
@@ -226,6 +229,8 @@ class LzwFormat : public ::testing::TestWithParam<Format>
         }
     }
 };
+
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(Formats, LzwFormat,
                          ::testing::Values(Format{"ClassicLE", "wl"},

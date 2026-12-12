@@ -22,6 +22,7 @@
  * SOFTWARE.
  */
 
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,7 +36,7 @@
 #define HEIGHT 512
 #define TIFF_GAMMA 2.2
 
-void Usage(void) TIFF_ATTRIBUTE((__noreturn__));
+static void Usage(void) TIFF_ATTRIBUTE((__noreturn__));
 static char *programName;
 
 int main(int argc, char **argv)
@@ -59,7 +60,15 @@ int main(int argc, char **argv)
         case 4:
             if (!strcmp(argv[1], "-gamma"))
             {
-                image_gamma = atof(argv[2]);
+                char *end = NULL;
+
+                errno = 0;
+                image_gamma = strtod(argv[2], &end);
+                if (errno != 0 || end == argv[2] || *end != '\0' ||
+                    !isfinite(image_gamma))
+                {
+                    Usage();
+                }
                 input_file = argv[3];
             }
             else
@@ -91,7 +100,8 @@ int main(int argc, char **argv)
     refblackwhite[4] = 0.0f;
     refblackwhite[5] = 255.0f;
 
-    if ((tif = TIFFOpen(input_file, "w")) == NULL)
+    tif = TIFFOpen(input_file, "w");
+    if (tif == NULL)
     {
         fprintf(stderr, "can't open %s as a TIFF file\n", input_file);
         exit(0);
@@ -219,7 +229,7 @@ int main(int argc, char **argv)
     exit(0);
 }
 
-void Usage(void)
+static void Usage(void)
 {
     fprintf(stderr, "Usage: %s -gamma gamma tiff-image\n", programName);
     exit(0);

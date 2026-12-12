@@ -72,7 +72,7 @@ endif
 # processes, so they need the tools to be built.  They link nothing but
 # the public library, so they are built into one program, unit_tools.
 if TIFF_TOOLS
-check_PROGRAMS += unit_tools
+check_PROGRAMS += unit_tools unit_tools_common
 endif
 
 # The addtiffo and iptcutil suites drive contrib tools, which are only
@@ -340,6 +340,12 @@ if HAVE_JPEGTURBO_LOSSLESS_16
 unit_tools_CPPFLAGS += -DTIFFTEST_HAVE_JPEG16
 endif
 unit_tools_LDADD = libtifftestsupport.la \
+	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
+
+# The number parsing and other functions shared by the tools.
+unit_tools_common_SOURCES = test_tools_common.cpp tools_common.c
+unit_tools_common_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/tools
+unit_tools_common_LDADD = libtifftestsupport.la \
 	$(top_builddir)/libtiff/libtiff.la $(GTEST_LIBS)
 
 unit_tool_addtiffo_SOURCES = test_tool_addtiffo.cpp tool_runner.h

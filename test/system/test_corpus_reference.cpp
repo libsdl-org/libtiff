@@ -120,7 +120,7 @@ void expectStrile(TIFF *tif, const Directory &directory, std::istream &values)
     {
         return;
     }
-#if !defined(TIFFTEST_HAVE_JPEG16)
+#ifndef TIFFTEST_HAVE_JPEG16
     // 16-bit (lossless) JPEG needs libjpeg-turbo 3.0 or later.
     if (directory.compression == COMPRESSION_JPEG && directory.bits == 16)
     {

@@ -81,7 +81,7 @@ typedef void (*TIFFFaxFillFunc)(unsigned char *buf, uint32_t *runs,
 /*
  * The default run filler; made external for other decoders.
  */
-#if defined(__cplusplus)
+#ifdef __cplusplus
 extern "C"
 {
 #endif
@@ -109,7 +109,7 @@ extern "C"
      */
     extern void _TIFFFax3fillruns(unsigned char *buf, uint32_t *runs,
                                   uint32_t *erun, uint32_t lastx);
-#if defined(__cplusplus)
+#ifdef __cplusplus
 }
 #endif
 
@@ -262,7 +262,8 @@ extern const TIFFFaxTabEnt TIFFFaxBlackTable[];
             else                                                               \
             {                                                                  \
                 BitAcc |= ((uint32_t)bitmap[*cp++]) << BitsAvail;              \
-                if ((BitsAvail += 8) < (n))                                    \
+                BitsAvail += 8;                                                \
+                if (BitsAvail < (n))                                           \
                 {                                                              \
                     if (EndOfData())                                           \
                     {                                                          \

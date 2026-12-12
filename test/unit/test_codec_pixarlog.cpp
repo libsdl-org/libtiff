@@ -505,6 +505,9 @@ TEST_F(PixarLog, QualityPseudoTagAcceptedAndHarmless)
     TIFFClose(r);
 }
 
+namespace
+{
+
 struct Format
 {
     const char *name;
@@ -525,6 +528,8 @@ class PixarLogFormat : public ::testing::TestWithParam<Format>
         }
     }
 };
+
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(Formats, PixarLogFormat,
                          ::testing::Values(Format{"ClassicLE", "wl", true},

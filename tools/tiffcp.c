@@ -354,7 +354,11 @@ int main(int argc, char *argv[])
                 break;
             case 'l': /* tile length */
                 outtiled = TRUE;
-                deftilelength = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
+                                          &deftilelength))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'o': /* initial directory offset */
                 if (!ParseOffset(optarg, &diroff))
@@ -377,7 +381,10 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 'r': /* rows/strip */
-                defrowsperstrip = (uint32_t)atol(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &defrowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 's': /* generate stripped output */
                 outtiled = FALSE;
@@ -387,7 +394,11 @@ int main(int argc, char *argv[])
                 break;
             case 'w': /* tile width */
                 outtiled = TRUE;
-                deftilewidth = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX,
+                                          &deftilewidth))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'B':
                 if (strlen(mode) < (sizeof(mode) - 1))
@@ -511,22 +522,34 @@ int main(int argc, char *argv[])
 
 static void processZIPOptions(char *cp)
 {
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         do
         {
             cp++;
             if (isdigit((int)*cp))
             {
-                defpredictor = (uint16_t)atoi(cp);
+                if (!TIFFToolsParseSuboptUInt16(cp, 0, UINT16_MAX,
+                                                &defpredictor))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (*cp == 'p')
             {
-                defpreset = atoi(++cp);
+                if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX,
+                                             &defpreset))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (*cp == 's')
             {
-                subcodec = atoi(++cp);
+                if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX, &subcodec))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else
             {
@@ -538,22 +561,33 @@ static void processZIPOptions(char *cp)
 
 static void processLERCOptions(char *cp)
 {
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         do
         {
             cp++;
             if (isdigit((int)*cp))
             {
-                max_z_error = atof(cp);
+                if (!TIFFToolsParseSuboptDouble(cp, 0, DBL_MAX, &max_z_error))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (*cp == 's')
             {
-                subcodec = atoi(++cp);
+                if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX, &subcodec))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (*cp == 'p')
             {
-                defpreset = atoi(++cp);
+                if (!TIFFToolsParseSuboptInt(++cp, INT_MIN, INT_MAX,
+                                             &defpreset))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else
             {
@@ -565,7 +599,8 @@ static void processLERCOptions(char *cp)
 
 static void processG3Options(char *cp)
 {
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         if (defg3opts == (uint32_t)-1)
         {
@@ -613,7 +648,10 @@ static int processCompressOptions(char *opt)
         {
             if (isdigit((int)cp[1]))
             {
-                quality = atoi(cp + 1);
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (cp[1] == 'r')
             {
@@ -639,9 +677,10 @@ static int processCompressOptions(char *opt)
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &defpredictor))
         {
-            defpredictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         defcompression = COMPRESSION_LZW;
     }
@@ -1782,20 +1821,15 @@ static int tiffcp(TIFF *in, TIFF *out)
             CopyTag(TIFFTAG_FAXDCS, 1, TIFF_ASCII);
             break;
         case COMPRESSION_LERC:
-            if (max_z_error > 0)
+            if (max_z_error > 0 &&
+                TIFFSetField(out, TIFFTAG_LERC_MAXZERROR, max_z_error) != 1)
             {
-                if (TIFFSetField(out, TIFFTAG_LERC_MAXZERROR, max_z_error) != 1)
-                {
-                    return FALSE;
-                }
+                return FALSE;
             }
-            if (subcodec != -1)
+            if (subcodec != -1 &&
+                TIFFSetField(out, TIFFTAG_LERC_ADD_COMPRESSION, subcodec) != 1)
             {
-                if (TIFFSetField(out, TIFFTAG_LERC_ADD_COMPRESSION, subcodec) !=
-                    1)
-                {
-                    return FALSE;
-                }
+                return FALSE;
             }
             if (preset != -1)
             {
@@ -1838,13 +1872,10 @@ static int tiffcp(TIFF *in, TIFF *out)
             if (compression == COMPRESSION_ADOBE_DEFLATE ||
                 compression == COMPRESSION_DEFLATE)
             {
-                if (subcodec != -1)
+                if (subcodec != -1 &&
+                    TIFFSetField(out, TIFFTAG_DEFLATE_SUBCODEC, subcodec) != 1)
                 {
-                    if (TIFFSetField(out, TIFFTAG_DEFLATE_SUBCODEC, subcodec) !=
-                        1)
-                    {
-                        return FALSE;
-                    }
+                    return FALSE;
                 }
             }
             if (preset != -1)
@@ -2594,7 +2625,7 @@ DECLAREreadFunc(readSeparateStripsIntoBuffer)
     (void)imagewidth;
     if (scanline)
     {
-        uint8_t *bufp = (uint8_t *)buf;
+        uint8_t *bufp = buf;
         uint32_t row;
         tsample_t s;
         for (row = 0; row < imagelength; row++)
@@ -2670,7 +2701,7 @@ DECLAREreadFunc(readContigTilesIntoBuffer)
     uint32_t tilew = _TIFFCastSSizeToUInt32(TIFFTileRowSize(in),
                                             "readContigTilesIntoBuffer");
     int64_t iskew = (int64_t)imagew - (int64_t)tilew;
-    uint8_t *bufp = (uint8_t *)buf;
+    uint8_t *bufp = buf;
     uint32_t tw, tl;
     uint32_t row;
 
@@ -2750,7 +2781,7 @@ DECLAREreadFunc(readSeparateTilesIntoBuffer)
     int64_t iskew;
     tsize_t tilesize = TIFFTileSize(in);
     tdata_t tilebuf;
-    uint8_t *bufp = (uint8_t *)buf;
+    uint8_t *bufp = buf;
     uint32_t tw, tl;
     uint32_t row;
     uint16_t bps = 0, bytes_per_sample;
@@ -3030,9 +3061,9 @@ DECLAREwriteFunc(writeBufferToSeparateStrips)
                     _TIFFfree(obuf);
                     return 0;
                 }
-                cpContigBufToSeparateBuf(
-                    (uint8_t *)obuf, (uint8_t *)buf + in_offset, nrows,
-                    imagewidth, 0, 0, spp, bytes_per_sample);
+                cpContigBufToSeparateBuf((uint8_t *)obuf, buf + in_offset,
+                                         nrows, imagewidth, 0, 0, spp,
+                                         bytes_per_sample);
             }
             if (TIFFWriteEncodedStrip(out, strip++, obuf, stripsize) < 0)
             {
@@ -3056,7 +3087,7 @@ DECLAREwriteFunc(writeBufferToContigTiles)
     int64_t iskew = (int64_t)imagew - (int64_t)tilew;
     tsize_t tilesize = TIFFTileSize(out);
     tdata_t obuf;
-    uint8_t *bufp = (uint8_t *)buf;
+    uint8_t *bufp = buf;
     uint32_t tl, tw;
     uint32_t row;
 
@@ -3140,7 +3171,7 @@ DECLAREwriteFunc(writeBufferToSeparateTiles)
     int64_t iskew;
     tsize_t tilesize = TIFFTileSize(out);
     tdata_t obuf;
-    uint8_t *bufp = (uint8_t *)buf;
+    uint8_t *bufp = buf;
     uint32_t tl, tw;
     uint32_t row;
     uint16_t bps = 0, bytes_per_sample;

@@ -22,6 +22,8 @@
  * SOFTWARE.
  */
 
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,7 +35,7 @@
 #define SCALE(x) ((x) * 257L)
 
 static char *programName;
-void Usage(void) TIFF_ATTRIBUTE((__noreturn__));
+static void Usage(void) TIFF_ATTRIBUTE((__noreturn__));
 
 int main(int argc, char **argv)
 {
@@ -52,7 +54,17 @@ int main(int argc, char **argv)
 
     if (!strcmp(argv[1], "-depth"))
     {
-        bits_per_pixel = atoi(argv[2]);
+        char *end = NULL;
+        long long depth;
+
+        errno = 0;
+        depth = strtoll(argv[2], &end, 10);
+        if (errno != 0 || end == argv[2] || *end != '\0' || depth < INT_MIN ||
+            depth > INT_MAX)
+        {
+            Usage();
+        }
+        bits_per_pixel = (int)depth;
     }
     else
     {
@@ -274,7 +286,8 @@ int main(int argc, char **argv)
             break;
     }
 
-    if ((tif = TIFFOpen(argv[3], "w")) == NULL)
+    tif = TIFFOpen(argv[3], "w");
+    if (tif == NULL)
     {
         fprintf(stderr, "can't open %s as a TIFF file\n", argv[3]);
         free(red);
@@ -345,7 +358,7 @@ int main(int argc, char **argv)
     return 0;
 }
 
-void Usage(void)
+static void Usage(void)
 {
     fprintf(stderr, "Usage: %s -depth (8 | 4 | 2 | 1) tiff-image\n",
             programName);

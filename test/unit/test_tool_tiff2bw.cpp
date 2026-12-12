@@ -321,3 +321,22 @@ TEST(Tiff2BwCli, UnwritableOutputFails)
                             "tool_tiff2bw_cli_no_such_dir/out.tif"}),
         1, "tool_tiff2bw_cli_no_such_dir/out.tif"));
 }
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(Tiff2BwCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-r", "abc"}, {"-R", "50%"},    {"-G", "101"},
+        {"-B", "-1"},  {"-c", "jpeg:q"}, {"-c", "lzw:2x"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("tiff2bw", argv), 1,
+                                         tifftest::Stream::Err, kCliUsage))
+            << args[0] << " " << args[1];
+    }
+}

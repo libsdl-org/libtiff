@@ -33,6 +33,7 @@
 #include <unistd.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 #include "tiffiop.h"
 
@@ -196,7 +197,8 @@ static uint32_t group3options = 0;
 
 static void processG3Options(char *cp)
 {
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         do
         {
@@ -243,18 +245,20 @@ static int processCompressOptions(char *opt)
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }
@@ -304,10 +308,17 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 'r': /* rows/strip */
-                rowsperstrip = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 't':
-                threshold = atoi(optarg);
+                if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
+                                       &threshold))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 if (threshold < 0)
                 {
                     threshold = 0;

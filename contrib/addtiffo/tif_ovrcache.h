@@ -37,7 +37,7 @@
 
 #include "tiffio.h"
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 extern "C"
 {
 #endif
@@ -88,7 +88,7 @@ extern "C"
                                 unsigned short *, unsigned short *, int, int,
                                 int);
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 }
 #endif
 

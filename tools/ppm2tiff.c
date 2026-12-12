@@ -43,6 +43,7 @@
 #include <io.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 
 #ifndef EXIT_SUCCESS
@@ -161,6 +162,43 @@ static void pack_words(unsigned char *buf, unsigned int smpls, uint16_t bps)
     }
 }
 
+/*
+ * Read an unsigned decimal header value after any white space, as
+ * fscanf(" %u") does, but without its sign, and rejecting a value that
+ * does not fit, which is undefined for fscanf().
+ */
+static int ReadHeaderValue(FILE *in, unsigned int *value)
+{
+    unsigned long long v = 0;
+    int digits = 0;
+    int c;
+
+    do
+    {
+        c = fgetc(in);
+    } while (c != EOF && isspace(c));
+    while (c != EOF && isdigit(c))
+    {
+        v = v * 10 + (unsigned long long)(c - '0');
+        if (v > UINT_MAX)
+        {
+            return 0;
+        }
+        digits++;
+        c = fgetc(in);
+    }
+    if (c != EOF)
+    {
+        ungetc(c, in);
+    }
+    if (digits == 0)
+    {
+        return 0;
+    }
+    *value = (unsigned int)v;
+    return 1;
+}
+
 static void BadPPM(const char *file) TIFF_ATTRIBUTE((__noreturn__));
 
 static void BadPPM(const char *file)
@@ -196,7 +234,11 @@ int main(int argc, char *argv[])
     TIFF *out;
     FILE *in;
     int close_in = 0; /* in was opened here, rather than stdin */
-    unsigned int w, h, prec, row;
+    /* Set by ReadHeaderValue(); initialised because MSVC's Debug build
+     * does not see that BadPPM(), called when a read fails, does not
+     * return, and reports C4701. */
+    unsigned int w = 0, h = 0, prec = 0;
+    unsigned int row;
     const char *infile;
     int c;
 #if !HAVE_DECL_OPTARG
@@ -221,10 +263,17 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 'r': /* rows/strip */
-                rowsperstrip = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'R': /* resolution */
-                resolution = atof(optarg);
+                if (!TIFFToolsParseDouble(optarg, NULL, -DBL_MAX, DBL_MAX,
+                                          &resolution))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
@@ -328,7 +377,7 @@ int main(int argc, char *argv[])
     }
     if (pbm)
     {
-        if (fscanf(in, " %u %u", &w, &h) != 2)
+        if (!ReadHeaderValue(in, &w) || !ReadHeaderValue(in, &h))
         {
             BadPPM(infile);
         }
@@ -341,7 +390,8 @@ int main(int argc, char *argv[])
     }
     else
     {
-        if (fscanf(in, " %u %u %u", &w, &h, &prec) != 3)
+        if (!ReadHeaderValue(in, &w) || !ReadHeaderValue(in, &h) ||
+            !ReadHeaderValue(in, &prec))
         {
             BadPPM(infile);
         }
@@ -543,7 +593,8 @@ int main(int argc, char *argv[])
 static void processG3Options(char *cp)
 {
     g3opts = 0;
-    if ((cp = strchr(cp, ':')))
+    cp = strchr(cp, ':');
+    if (cp)
     {
         do
         {
@@ -587,7 +638,10 @@ static int processCompressOptions(char *opt)
         {
             if (isdigit((unsigned char)cp[1]))
             {
-                quality = atoi(cp + 1);
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (cp[1] == 'r')
             {
@@ -613,18 +667,20 @@ static int processCompressOptions(char *opt)
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }

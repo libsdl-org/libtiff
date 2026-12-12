@@ -147,6 +147,12 @@
 #undef HAVE_SETMODE
 
 /**
+ * @brief Define to 1 if you have the strerror_r function.
+ * @ingroup libtiff_private_configuration
+ */
+#undef HAVE_STRERROR_R
+
+/**
  * @brief Define to 1 if you have the snprintf function.
  * @ingroup libtiff_private_configuration
  */
@@ -255,6 +261,12 @@
 #undef STRIP_SIZE_DEFAULT
 
 /**
+ * @brief Define to 1 if strerror_r returns char *.
+ * @ingroup libtiff_private_configuration
+ */
+#undef STRERROR_R_CHAR_P
+
+/**
  * @brief Limit the number of IFDs the library may traverse in a file.
  * @ingroup libtiff_private_configuration
  */
@@ -322,7 +334,7 @@
  */
 #undef _LARGE_FILES
 
-#if !defined(__MINGW32__)
+#ifndef __MINGW32__
 /**
  * @brief Provide the printf conversion fragment for size_t, without a percent sign.
  * @ingroup libtiff_private_configuration
@@ -335,7 +347,7 @@
  * @ingroup libtiff_private_configuration
  */
 #  define TIFF_SSIZE_FORMAT PRId64
-#  if defined(__MINGW32__)
+#  ifdef __MINGW32__
 /**
  * @brief Provide the printf conversion fragment for size_t, without a percent sign.
  * @ingroup libtiff_private_configuration
@@ -348,7 +360,7 @@
  * @ingroup libtiff_private_configuration
  */
 #  define TIFF_SSIZE_FORMAT PRId32
-#  if defined(__MINGW32__)
+#  ifdef __MINGW32__
 /**
  * @brief Provide the printf conversion fragment for size_t, without a percent sign.
  * @ingroup libtiff_private_configuration

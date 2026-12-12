@@ -203,3 +203,28 @@ TEST(Tiff2PsCli, NonTiffInputShowsUsageAndFails)
     EXPECT_TRUE(tifftest::contains(result.errors, "Not a TIFF"))
         << result.errors;
 }
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(Tiff2PsCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-b", "abc"}, {"-d", "1x"}, {"-i", "yes"}, {"-h", "11in"}, {"-H", "x"},
+        {"-W", "x"},   {"-L", "x"},  {"-l", "x"},   {"-w", "x"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("tiff2ps", argv), 1,
+                                         tifftest::Stream::Err, kCliUsage))
+            << args[0] << " " << args[1];
+    }
+}
+
+TEST(Tiff2PsCli, NonNumericRotationFails)
+{
+    EXPECT_TRUE(tifftest::failsWith(runTool("tiff2ps", {"-r", "90x", "in.tif"}),
+                                    1, "Rotation angle must be"));
+}

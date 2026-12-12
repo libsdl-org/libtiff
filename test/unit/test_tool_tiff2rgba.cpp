@@ -294,3 +294,21 @@ TEST(Tiff2RgbaCli, UnwritableOutputFails)
                               "tool_tiff2rgba_cli_no_such_dir/out.tif"}),
         1, "tool_tiff2rgba_cli_no_such_dir/out.tif"));
 }
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(Tiff2RgbaCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {{"-r", "abc"},
+                                                         {"-B", "255x"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("tiff2rgba", argv), 1,
+                                         tifftest::Stream::Err, kCliUsage))
+            << args[0] << " " << args[1];
+    }
+}

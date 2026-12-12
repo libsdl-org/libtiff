@@ -317,3 +317,38 @@ TEST(Ppm2TiffCli, UnwritableOutputFails)
                              "tool_ppm2tiff_cli_no_such_dir/out.tif"}),
         1, "tool_ppm2tiff_cli_no_such_dir/out.tif"));
 }
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(Ppm2TiffCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-r", "abc"}, {"-R", "72dpi"}, {"-c", "lzw:2x"}, {"-c", "jpeg:1e2"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("ppm2tiff", argv), 1,
+                                         tifftest::Stream::Err, kCliUsage))
+            << args[0] << " " << args[1];
+    }
+}
+
+/* Header values must be unsigned decimal numbers that fit; fscanf("%u")
+ * accepted a sign and overflowed silently. */
+TEST(Ppm2TiffCli, InvalidHeaderValuesFail)
+{
+    tifftest::ScratchFiles scratch;
+    const std::string in = scratch.add("tool_ppm2tiff_cli_header.ppm");
+    const std::string out = scratch.add("tool_ppm2tiff_cli_header_out.tif");
+    for (const char *header : {"P5\n-2 2\n255\n", "P5\n2 +2\n255\n",
+                               "P5\n4294967296 2\n255\n", "P4\n2 x\n"})
+    {
+        ASSERT_TRUE(tifftest::writeTextFile(in, header));
+        EXPECT_TRUE(tifftest::failsWith(runTool("ppm2tiff", {in, out}), 1,
+                                        "Not a PPM file."))
+            << header;
+    }
+}

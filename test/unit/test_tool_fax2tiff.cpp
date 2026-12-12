@@ -15,6 +15,7 @@
 #include <string>
 
 #include <gtest/gtest.h>
+#include <vector>
 
 #include "tiff_image_compare.h"
 #include "tiffio.h"
@@ -178,4 +179,29 @@ TEST(Fax2TiffCli, UnwritableOutputFails)
         runTool("fax2tiff", {"-o", "tool_fax2tiff_cli_no_such_dir/out.tif",
                              imagePath("miniswhite-1c-1b.g3")}),
         1, "Can not create or open tool_fax2tiff_cli_no_such_dir/out.tif"));
+}
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(Fax2TiffCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-R", "abc"}, {"-r", "16x"}, {"-r", "-2"}, {"-r", "4294967296"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("fax2tiff", argv), 1,
+                                         tifftest::Stream::Err, kCliUsage))
+            << args[0] << " " << args[1];
+    }
+}
+
+TEST(Fax2TiffCli, NonNumericWidthFails)
+{
+    EXPECT_TRUE(
+        tifftest::failsWith(runTool("fax2tiff", {"-X", "1728x", "in.g3"}), 1,
+                            "The input width 1728x is not reasonable"));
 }

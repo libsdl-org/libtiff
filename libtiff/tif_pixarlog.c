@@ -1037,7 +1037,8 @@ static int PixarLogMakeTables(TIFF *tif, PixarLogState *sp)
     }
 
     /* The truncating division is intended: it defines the encoding. */
-    Fltsize = (float)(int)(lt2size / 2);
+    /* NOLINTNEXTLINE(bugprone-integer-division) */
+    Fltsize = (float)(lt2size / 2);
 
     sp->ToLinearF = ToLinearF;
     sp->ToLinear16 = ToLinear16;

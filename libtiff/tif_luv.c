@@ -850,7 +850,8 @@ static int LogL16Encode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
             }
             while (i < beg)
             { /* write out non-run */
-                if ((j = beg - i) > 127)
+                j = beg - i;
+                if (j > 127)
                 {
                     j = 127;
                 }
@@ -1082,7 +1083,8 @@ static int LogLuvEncode32(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
             }
             while (i < beg)
             { /* write out non-run */
-                if ((j = beg - i) > 127)
+                j = beg - i;
+                if (j > 127)
                 {
                     j = 127;
                 }
@@ -1596,7 +1598,7 @@ static void L16toY(LogLuvState *sp, uint8_t *op, tmsize_t n)
 static void L16toGry(LogLuvState *sp, uint8_t *op, tmsize_t n)
 {
     int16_t *l16 = (int16_t *)sp->tbuf;
-    uint8_t *gp = (uint8_t *)op;
+    uint8_t *gp = op;
 
     while (n-- > 0)
     {
@@ -1796,22 +1798,22 @@ static
         v = V_NEU;
     }
 
-    if ((double)v < (double)UV_VSTART)
+    if (v < (double)UV_VSTART)
     {
         return oog_encode(u, v);
     }
     vi = (unsigned int)tiff_itrunc(
-        ((double)v - (double)UV_VSTART) * (1. / (double)UV_SQSIZ), em);
+        (v - (double)UV_VSTART) * (1. / (double)UV_SQSIZ), em);
     if (vi >= UV_NVS)
     {
         return oog_encode(u, v);
     }
-    if ((double)u < (double)uv_row[vi].ustart)
+    if (u < (double)uv_row[vi].ustart)
     {
         return oog_encode(u, v);
     }
-    ui = tiff_itrunc(
-        ((double)u - (double)uv_row[vi].ustart) * (1. / (double)UV_SQSIZ), em);
+    ui = tiff_itrunc((u - (double)uv_row[vi].ustart) * (1. / (double)UV_SQSIZ),
+                     em);
     if (ui >= uv_row[vi].nus)
     {
         return oog_encode(u, v);
@@ -2016,7 +2018,7 @@ static void Luv24toLuv48(LogLuvState *sp, uint8_t *op, tmsize_t n)
 static void Luv24toRGB(LogLuvState *sp, uint8_t *op, tmsize_t n)
 {
     uint32_t *luv = (uint32_t *)sp->tbuf;
-    uint8_t *rgb = (uint8_t *)op;
+    uint8_t *rgb = op;
 
     while (n-- > 0)
     {
@@ -2300,7 +2302,7 @@ static void Luv32toLuv48(LogLuvState *sp, uint8_t *op, tmsize_t n)
 static void Luv32toRGB(LogLuvState *sp, uint8_t *op, tmsize_t n)
 {
     uint32_t *luv = (uint32_t *)sp->tbuf;
-    uint8_t *rgb = (uint8_t *)op;
+    uint8_t *rgb = op;
 
     while (n-- > 0)
     {
@@ -2558,9 +2560,11 @@ static int LogL16InitState(TIFF *tif)
     }
     _TIFFfreeExt(tif, sp->tbuf);
     sp->tbuf = NULL;
-    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(int16_t)) == 0 ||
-        (sp->tbuf = _TIFFmallocExt(tif, sp->tbuflen *
-                                            (tmsize_t)sizeof(int16_t))) == NULL)
+    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(int16_t)) != 0)
+    {
+        sp->tbuf = _TIFFmallocExt(tif, sp->tbuflen * (tmsize_t)sizeof(int16_t));
+    }
+    if (sp->tbuf == NULL)
     {
         TIFFErrorExtR(tif, module, "No space for SGILog translation buffer");
         return (0);
@@ -2715,10 +2719,12 @@ static int LogLuvInitState(TIFF *tif)
     }
     _TIFFfreeExt(tif, sp->tbuf);
     sp->tbuf = NULL;
-    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(uint32_t)) ==
-            0 ||
-        (sp->tbuf = _TIFFmallocExt(
-             tif, sp->tbuflen * (tmsize_t)sizeof(uint32_t))) == NULL)
+    if (multiply_ms(tif, module, sp->tbuflen, (tmsize_t)sizeof(uint32_t)) != 0)
+    {
+        sp->tbuf =
+            _TIFFmallocExt(tif, sp->tbuflen * (tmsize_t)sizeof(uint32_t));
+    }
+    if (sp->tbuf == NULL)
     {
         TIFFErrorExtR(tif, module, "No space for SGILog translation buffer");
         return (0);
@@ -3142,26 +3148,19 @@ static int LogLuvVSetField(TIFF *tif, uint32_t tag, va_list ap)
                 isTiled(tif) ? TIFFTileSize(tif) : (tmsize_t)-1;
             tif->tif_dir.td_scanlinesize = TIFFScanlineSize(tif);
             /*
-             * pixel_size, tfunc and tbuf depend on the data format: redo
-             * the codec setup if it has already been done.
+             * pixel_size, tfunc and tbuf belong to the old data format.
+             * Redo the decoder setup before the next row is decoded.
+             * If that fails, drop the setup and invalidate the current
+             * strip and tile so the next read retries setup instead of
+             * using the half-updated state.
              */
             if (sp->user_datafmt != old_datafmt &&
-                (tif->tif_flags & TIFF_CODERSETUP))
+                (tif->tif_flags & TIFF_CODERSETUP) && !LogLuvSetupDecode(tif))
             {
-                /*
-                 * pixel_size, tfunc and tbuf belong to the old data format.
-                 * Redo the decoder setup before the next row is decoded.
-                 * If that fails, drop the setup and invalidate the current
-                 * strip and tile so the next read retries setup instead of
-                 * using the half-updated state.
-                 */
-                if (!LogLuvSetupDecode(tif))
-                {
-                    tif->tif_flags &= ~TIFF_CODERSETUP;
-                    tif->tif_dir.td_curstrip = NOSTRIP;
-                    tif->tif_dir.td_curtile = NOTILE;
-                    return (0);
-                }
+                tif->tif_flags &= ~TIFF_CODERSETUP;
+                tif->tif_dir.td_curstrip = NOSTRIP;
+                tif->tif_dir.td_curtile = NOTILE;
+                return (0);
             }
             return (1);
         case TIFFTAG_SGILOGENCODE:

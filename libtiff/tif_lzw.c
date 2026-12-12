@@ -475,7 +475,7 @@ static int LZWPreDecode(TIFF *tif, uint16_t s)
 #if WORDS_BIGENDIAN
 #define GetNextData(nextdata, bp) memcpy(&nextdata, bp, sizeof(nextdata))
 #elif SIZEOF_WORDTYPE == 8
-#if defined(_M_X64)
+#ifdef _M_X64
 /* bp can be at any byte of the input, so copy rather than dereference. */
 #define GetNextData(nextdata, bp)                                              \
     memcpy(&(nextdata), bp, sizeof(nextdata));                                 \
@@ -492,7 +492,7 @@ static int LZWPreDecode(TIFF *tif, uint16_t s)
                (((uint64_t)bp[6]) << 8) | (((uint64_t)bp[7]))
 #endif
 #elif SIZEOF_WORDTYPE == 4
-#if defined(_M_X86)
+#ifdef _M_X86
 /* bp can be at any byte of the input, so copy rather than dereference. */
 #define GetNextData(nextdata, bp)                                              \
     memcpy(&(nextdata), bp, sizeof(nextdata));                                 \
@@ -586,7 +586,7 @@ static int LZWDecode(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
 {
     static const char module[] = "LZWDecode";
     LZWCodecState *sp = LZWDecoderState(tif);
-    uint8_t *op = (uint8_t *)op0;
+    uint8_t *op = op0;
     tmsize_t occ = occ0;
     uint8_t *bp;
     long nbits, nextbits, nbitsmask;
@@ -654,7 +654,7 @@ static int LZWDecode(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
         sp->dec_restart = 0;
     }
 
-    bp = (uint8_t *)tif->tif_rawcp;
+    bp = tif->tif_rawcp;
     sp->dec_bitsleft +=
         (((uint64_t)tif->tif_rawcc - (uint64_t)sp->old_tif_rawcc) << 3);
     uint64_t dec_bitsleft = sp->dec_bitsleft;
@@ -927,8 +927,8 @@ too_short_buffer:
 }
 
 after_loop:
-    tif->tif_rawcc -= (tmsize_t)((uint8_t *)bp - tif->tif_rawcp);
-    tif->tif_rawcp = (uint8_t *)bp;
+    tif->tif_rawcc -= (tmsize_t)(bp - tif->tif_rawcp);
+    tif->tif_rawcp = bp;
     sp->old_tif_rawcc = tif->tif_rawcc;
     sp->dec_bitsleft = dec_bitsleft;
     sp->lzw_nbits = (unsigned short)nbits;
@@ -1037,7 +1037,7 @@ static int LZWDecodeCompat(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
 {
     static const char module[] = "LZWDecodeCompat";
     LZWCodecState *sp = LZWDecoderState(tif);
-    uint8_t *op = (uint8_t *)op0;
+    uint8_t *op = op0;
     tmsize_t occ = occ0;
     uint8_t *tp;
     uint8_t *bp;
@@ -1104,7 +1104,7 @@ static int LZWDecodeCompat(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
         sp->dec_restart = 0;
     }
 
-    bp = (uint8_t *)tif->tif_rawcp;
+    bp = tif->tif_rawcp;
 
     sp->dec_bitsleft +=
         (((uint64_t)tif->tif_rawcc - (uint64_t)sp->old_tif_rawcc) << 3);
@@ -1253,8 +1253,8 @@ static int LZWDecodeCompat(TIFF *tif, uint8_t *op0, tmsize_t occ0, uint16_t s)
         }
     }
 
-    tif->tif_rawcc -= (tmsize_t)((uint8_t *)bp - tif->tif_rawcp);
-    tif->tif_rawcp = (uint8_t *)bp;
+    tif->tif_rawcc -= (tmsize_t)(bp - tif->tif_rawcp);
+    tif->tif_rawcp = bp;
 
     sp->old_tif_rawcc = tif->tif_rawcc;
     sp->dec_bitsleft = dec_bitsleft;
@@ -1529,7 +1529,8 @@ static int LZWEncode(TIFF *tif, uint8_t *bp, tmsize_t cc, uint16_t s)
                  * Avoid pointer arithmetic because of
                  * wraparound problems with segments.
                  */
-                if ((h -= (int)disp) < 0)
+                h -= (int)disp;
+                if (h < 0)
                 {
                     h += HSIZE;
                 }

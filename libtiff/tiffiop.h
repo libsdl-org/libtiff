@@ -1178,38 +1178,6 @@ struct TIFFOpenOptions
          ? (t)(((t)(v)) * ((t)(m)))                                            \
          : (t)0)
 
-/*
- * Overflow-safe computation of uint32_t parameters: (index % count) *
- * dimension. Sets `result` to the product, or 0 when either operand is 0.
- * Evaluates to 0 on success, nonzero on overflow.
- */
-/**
- * @brief Compute (index modulo count) times dimension with a checked product.
- * @ingroup libtiff_private_state
- *
- * If dimension is zero or index % count is zero, sets result to zero and
- * returns zero without calling _TIFFMultiply32(); count must be nonzero unless
- * dimension is zero. index and count may be evaluated twice. On overflow
- * _TIFFMultiply32() emits an error and result becomes zero. Does not allocate
- * or transfer storage ownership.
- * Use side-effect-free macro arguments.
- *
- * @param[in,out] tif Handle used by _TIFFMultiply32() for error reporting.
- * @param[in] module Non-NULL diagnostic module name.
- * @param[in] index Unsigned 32-bit index.
- * @param[in] count Positive unsigned divisor unless dimension is zero.
- * @param[in] dimension Unsigned 32-bit multiplier.
- * @param[out] result Assignable uint32_t lvalue receiving the product or
- * zero.
- * @return Zero on success; nonzero if the checked nonzero product
- * overflows.
- */
-#define TIFFSafeModMul32(tif, module, index, count, dimension, result)         \
-    ((dimension) == 0 || ((index) % (count) == 0)                              \
-         ? ((result) = 0, 0)                                                   \
-         : (((result) = _TIFFMultiply32((tif), (index) % (count), (dimension), \
-                                        (module))) == 0))
-
 /**
  * @brief Select the first operand if it is greater, otherwise the second.
  * @ingroup libtiff_private_state
@@ -1288,7 +1256,7 @@ struct TIFFOpenOptions
   Windows read/write APIs support only 'unsigned int' rather than 'size_t'.
   Windows off_t is only 32-bit, even in 64-bit builds.
 */
-#if defined(HAVE_FSEEKO)
+#ifdef HAVE_FSEEKO
 /*
   Use fseeko() and ftello() if they are available since they use
   'off_t' rather than 'long'.  It is wrong to use fseeko() and
@@ -1300,7 +1268,7 @@ struct TIFFOpenOptions
   does not distribute the CRT (it is supplied by Microsoft) so the correct CRT
   must be available on the target computer in order for the program to run.
 */
-#if defined(HAVE_FSEEKO)
+#ifdef HAVE_FSEEKO
 /**
  * @brief Map stream seeking to the available large-file stdio interface.
  * @ingroup libtiff_private_state
@@ -1503,7 +1471,7 @@ typedef size_t TIFFIOSize_t;
  * 13 on clang 12.
  */
 #if defined(__has_attribute) && defined(__clang__)
-#if defined(__apple_build_version__)
+#ifdef __apple_build_version__
 #define TIFF_CLANG_HAS_UNSIGNED_SHIFT_BASE (__clang_major__ >= 13)
 #else
 #define TIFF_CLANG_HAS_UNSIGNED_SHIFT_BASE (__clang_major__ >= 12)
@@ -1661,7 +1629,7 @@ typedef size_t TIFFIOSize_t;
 #define TIFF_ANALYZER_IGNORE_END
 #endif
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 extern "C"
 {
 #endif
@@ -3394,6 +3362,10 @@ extern "C"
      */
     extern int TIFFInitOJPEG(TIFF *tif, int scheme);
 #endif
+    /* Documented in tif_read.c. */
+    extern int TIFFFillStrip(TIFF *tif, uint32_t strip);
+    extern int TIFFFillTile(TIFF *tif, uint32_t tile);
+
 #ifdef JPEG_SUPPORT
     /**
      * @brief Allocate JPEG-in-TIFF codec state and install method chains.
@@ -3698,7 +3670,38 @@ extern "C"
     _TIFFReadDirEntryCheckedRational(TIFF *tif, TIFFDirEntry *direntry,
                                      double *value);
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 }
 #endif
+
+/**
+ * @brief Compute (index modulo count) times dimension with a checked product.
+ * @ingroup libtiff_private_state
+ *
+ * If dimension is zero or index % count is zero, sets *result to zero and
+ * returns zero without calling _TIFFMultiply32(); count must be nonzero unless
+ * dimension is zero. On overflow _TIFFMultiply32() emits an error and *result
+ * becomes zero. Does not allocate or transfer storage ownership.
+ *
+ * @param[in,out] tif Handle used by _TIFFMultiply32() for error reporting.
+ * @param[in] module Non-NULL diagnostic module name.
+ * @param[in] index Unsigned 32-bit index.
+ * @param[in] count Positive unsigned divisor unless dimension is zero.
+ * @param[in] dimension Unsigned 32-bit multiplier.
+ * @param[out] result Non-NULL pointer receiving the product or zero.
+ * @return Zero on success; nonzero if the checked nonzero product
+ * overflows.
+ */
+static inline int TIFFSafeModMul32(TIFF *tif, const char *module,
+                                   uint32_t index, uint32_t count,
+                                   uint32_t dimension, uint32_t *result)
+{
+    if (dimension == 0 || index % count == 0)
+    {
+        *result = 0;
+        return 0;
+    }
+    *result = _TIFFMultiply32(tif, index % count, dimension, module);
+    return *result == 0;
+}
 #endif /* _TIFFIOP_ */

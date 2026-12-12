@@ -736,3 +736,23 @@ TEST(Tiff2PdfCli, UnwritableOutputFails)
                              imagePath("minisblack-1c-8b.tiff")}),
         1, "Can't open output file"));
 }
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(Tiff2PdfCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-q", "abc"}, {"-q", "65536"}, {"-x", "300dpi"},
+        {"-y", ""},    {"-w", "8.5x"},  {"-l", "11in"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("-o");
+        argv.emplace_back("out.pdf");
+        argv.emplace_back(imagePath("minisblack-1c-8b.tiff"));
+        EXPECT_TRUE(tifftest::showsUsage(runTool("tiff2pdf", argv), 1,
+                                         tifftest::Stream::Err, kCliUsage))
+            << args[0] << " " << args[1];
+    }
+}

@@ -306,6 +306,9 @@ TEST_F(Zstd, StoredOutOfRangeLevelStillEncodes)
     TIFFClose(r);
 }
 
+namespace
+{
+
 struct Format
 {
     const char *name;
@@ -325,6 +328,8 @@ class ZstdFormat : public ::testing::TestWithParam<Format>
         }
     }
 };
+
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(Formats, ZstdFormat,
                          ::testing::Values(Format{"ClassicLE", "wl"},

@@ -126,7 +126,7 @@ typedef void *tdata_t;
  * By default tif_unix.c is assumed.
  */
 
-#if defined(_WIN32)
+#ifdef _WIN32
 #if !defined(__CYGWIN) && !defined(AVOID_WIN32_FILEIO) &&                      \
     !defined(USE_WIN32_FILEIO)
 /**
@@ -137,7 +137,7 @@ typedef void *tdata_t;
 #endif
 #endif
 
-#if defined(USE_WIN32_FILEIO)
+#ifdef USE_WIN32_FILEIO
 /**
  * @brief Limit Windows header declarations requested by this header.
  * @ingroup libtiff_public_data
@@ -845,7 +845,7 @@ typedef enum
  * with the wrong function (-Wmismatched-dealloc) or used after it has been
  * released (-Wuse-after-free).
  */
-#if defined(__has_attribute)
+#ifdef __has_attribute
 #if __has_attribute(__malloc__)
 #define TIFF_ATTRIBUTE_MALLOC __attribute__((__malloc__))
 #endif

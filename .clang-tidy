@@ -26,10 +26,8 @@ Checks: >
   bugprone-*,
   -bugprone-easily-swappable-parameters,
   -bugprone-reserved-identifier,
-  -bugprone-assignment-in-if-condition,
   -bugprone-signed-bitwise,
   -bugprone-unchecked-optional-access,
-  -bugprone-unchecked-string-to-number-conversion,
   performance-*,
   -performance-enum-size,
   -performance-no-int-to-ptr,
@@ -52,15 +50,20 @@ Checks: >
   misc-unused-alias-decls,
   misc-unused-parameters,
   misc-unused-using-decls,
+  misc-use-internal-linkage,
+  readability-avoid-unconditional-preprocessor-if,
   readability-container-data-pointer,
   readability-duplicate-include,
   readability-inconsistent-ifelse-braces,
+  readability-redundant-casting,
   readability-redundant-control-flow,
   readability-redundant-lambda-parameter-list,
   readability-redundant-member-init,
+  readability-redundant-nested-if,
   readability-redundant-string-cstr,
   readability-simplify-boolean-expr,
-  readability-suspicious-call-argument
+  readability-suspicious-call-argument,
+  readability-use-concise-preprocessor-directives
 
 # bugprone-* not applicable:
 #   easily-swappable-parameters: the public API has many such functions,
@@ -74,10 +77,6 @@ Checks: >
 #   unchecked-optional-access: std::optional is only used by the unit
 #     tests, which check it with ASSERT_TRUE(x.has_value()); the check
 #     does not recognise GoogleTest assertions, so reports every access.
-#
-# bugprone-* deferred (approximate number of findings when deferred):
-#   assignment-in-if-condition (76),
-#   unchecked-string-to-number-conversion (130)
 #
 # performance-* not applicable:
 #   enum-size: changing the size of the public C enums would break the ABI.
@@ -102,6 +101,27 @@ Checks: >
 #     parameter types are set by the function pointer type, and public
 #     functions such as TIFFCIELabToRGBInit(), whose signatures cannot
 #     change; it cannot tell these apart.
+#   misc-include-cleaner (5353 findings): would need a mapping for every
+#     system and codec header.
+#   misc-predictable-rand: its one finding is the PDF file identifier in
+#     tiff2pdf, which need not be unpredictable.
+#   misc-static-assert: needs C11 _Static_assert; libtiff is C99.
+#   readability-isolate-declaration, readability-math-missing-parentheses,
+#     readability-implicit-bool-conversion: style rules that conflict with
+#     the existing code (751, 869 and 564 findings).
+# misc-* and readability-* not yet decided (#1131), worth enabling only if
+# the result reads better on a sample:
+#   readability-else-after-return (134), readability-trivial-switch (18),
+#   readability-avoid-nested-conditional-operator (16)
+#
+# Other groups not enabled:
+#   concurrency-mt-unsafe: the tools and tests are single-threaded; worth
+#     enabling for libtiff/ only, once strerror() in tif_unix.c is
+#     replaced (#1133).
+#   android-cloexec-*: its findings are in the tools, tests and contrib,
+#     which do not run other programs; the library's open() is #1132.
+#   cppcoreguidelines-*, modernize-*: C++ style rules, and the only C++
+#     code is the C++ stream interface and the unit tests.
 
 CheckOptions:
   # Products of constants, such as 100 * 1024 * 1024, are fixed values

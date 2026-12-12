@@ -35,8 +35,6 @@
 #include <limits.h>
 #include <stdio.h>
 
-int TIFFFillStrip(TIFF *tif, uint32_t strip);
-int TIFFFillTile(TIFF *tif, uint32_t tile);
 static int TIFFStartStrip(TIFF *tif, uint32_t strip);
 static int TIFFStartTile(TIFF *tif, uint32_t tile);
 static int TIFFCheckRead(TIFF *, int);
@@ -516,7 +514,7 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
      * Do we want to treat this strip as one whole chunk or
      * read it a few lines at a time?
      */
-#if defined(CHUNKY_STRIP_READ_SUPPORT)
+#ifdef CHUNKY_STRIP_READ_SUPPORT
     whole_strip = TIFFGetStrileByteCount(tif, strip) < 10 || isMapped(tif);
     if (td->td_compression == COMPRESSION_LERC ||
         td->td_compression == COMPRESSION_JBIG)
@@ -561,7 +559,7 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
                 return (0);
             }
         }
-#if defined(CHUNKY_STRIP_READ_SUPPORT)
+#ifdef CHUNKY_STRIP_READ_SUPPORT
         else
         {
             if (!TIFFFillStripPartial(tif, strip, read_ahead, 1))
@@ -572,7 +570,7 @@ static int TIFFSeek(TIFF *tif, uint32_t row, uint16_t sample)
 #endif
     }
 
-#if defined(CHUNKY_STRIP_READ_SUPPORT)
+#ifdef CHUNKY_STRIP_READ_SUPPORT
     /*
     ** If we already have some data loaded, do we need to read some more?
     */
@@ -645,7 +643,8 @@ int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
     {
         return (-1);
     }
-    if ((e = TIFFSeek(tif, row, sample)) != 0)
+    e = TIFFSeek(tif, row, sample);
+    if (e != 0)
     {
         /*
          * Decompress desired row into user buffer.
@@ -968,12 +967,15 @@ static tmsize_t TIFFReadRawStrip1(TIFF *tif, uint32_t strip, void *buf,
     }
     else
     {
+        const uint64_t offset = TIFFGetStrileOffset(tif, strip);
         tmsize_t ma = 0;
         tmsize_t n;
-        if ((TIFFGetStrileOffset(tif, strip) > (uint64_t)TIFF_TMSIZE_T_MAX) ||
-            ((ma = (tmsize_t)TIFFGetStrileOffset(tif, strip)) >
-             tif->tif_size) ||
-            (ma > TIFF_TMSIZE_T_MAX - size))
+        if (offset <= (uint64_t)TIFF_TMSIZE_T_MAX)
+        {
+            ma = (tmsize_t)offset;
+        }
+        if (offset > (uint64_t)TIFF_TMSIZE_T_MAX || ma > tif->tif_size ||
+            ma > TIFF_TMSIZE_T_MAX - size)
         {
             n = 0;
         }
@@ -1655,11 +1657,15 @@ static tmsize_t TIFFReadRawTile1(TIFF *tif, uint32_t tile, void *buf,
     }
     else
     {
-        tmsize_t ma = 0; /* assigned in if-condition below */
+        const uint64_t offset = TIFFGetStrileOffset(tif, tile);
+        tmsize_t ma = 0;
         tmsize_t n;
-        if ((TIFFGetStrileOffset(tif, tile) > (uint64_t)TIFF_TMSIZE_T_MAX) ||
-            ((ma = (tmsize_t)TIFFGetStrileOffset(tif, tile)) > tif->tif_size) ||
-            (ma > TIFF_TMSIZE_T_MAX - size))
+        if (offset <= (uint64_t)TIFF_TMSIZE_T_MAX)
+        {
+            ma = (tmsize_t)offset;
+        }
+        if (offset > (uint64_t)TIFF_TMSIZE_T_MAX || ma > tif->tif_size ||
+            ma > TIFF_TMSIZE_T_MAX - size)
         {
             n = 0;
         }
@@ -2115,7 +2121,7 @@ static int TIFFStartStrip(TIFF *tif, uint32_t strip)
     }
     tif->tif_dir.td_curstrip = strip;
     if (TIFFSafeModMul32(tif, module, strip, td->td_stripsperimage,
-                         td->td_rowsperstrip, tif->tif_dir.td_row))
+                         td->td_rowsperstrip, &tif->tif_dir.td_row))
     {
         return 0;
     }
@@ -2208,7 +2214,7 @@ static int TIFFStartTile(TIFF *tif, uint32_t tile)
         return 0;
     }
     if (TIFFSafeModMul32(tif, module, tile, howmany32, td->td_tilelength,
-                         tif->tif_dir.td_row))
+                         &tif->tif_dir.td_row))
     {
         return 0;
     }
@@ -2219,7 +2225,7 @@ static int TIFFStartTile(TIFF *tif, uint32_t tile)
         return 0;
     }
     if (TIFFSafeModMul32(tif, module, tile, howmany32, td->td_tilewidth,
-                         tif->tif_dir.td_col))
+                         &tif->tif_dir.td_col))
     {
         return 0;
     }
@@ -2542,7 +2548,7 @@ void _TIFFSwab24BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)
                         " is not a multiple of 3. Result might be incorrect",
                         cc);
     }
-    TIFFSwabArrayOfTriples((uint8_t *)buf, cc / 3);
+    TIFFSwabArrayOfTriples(buf, cc / 3);
 }
 
 void _TIFFSwab32BitData(TIFF *tif, uint8_t *buf, tmsize_t cc)

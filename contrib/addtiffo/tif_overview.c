@@ -343,7 +343,7 @@ uint32_t TIFF_WriteOverview(TIFF *hTIFF, uint32_t nXSize, uint32_t nYSize,
                      TIFFFileName(hTIFF));
         exit(-1);
     }
-    TIFFSetDirectory(hTIFF, (tdir_t)(iNumDir - 1));
+    TIFFSetDirectory(hTIFF, (iNumDir - 1));
 
     nOffset = TIFFCurrentDirOffset(hTIFF);
     if (nOffset > UINT32_MAX)

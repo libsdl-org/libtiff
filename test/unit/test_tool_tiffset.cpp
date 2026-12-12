@@ -20,6 +20,7 @@
 #include <system_error>
 
 #include <gtest/gtest.h>
+#include <vector>
 
 #include "tiff_image_compare.h"
 #include "tiffio.h"
@@ -402,4 +403,49 @@ TEST_F(TiffSet, SetVariableCountTagThenAnother)
     ASSERT_EQ(result.exitCode, 0) << result.errors;
     EXPECT_EQ(shortField(copy_, TIFFTAG_SAMPLEFORMAT), SAMPLEFORMAT_INT);
     EXPECT_EQ(description(copy_), "after");
+}
+
+/* Tag values must be numbers within the range of the tag's type; atoi()
+ * took "abc" as 0 and wrapped values that did not fit. */
+TEST_F(TiffSet, InvalidTagValuesFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-s", "ImageDescription", "x"}, /* ASCII: not parsed */
+        {"-s", "274", "abc"},            /* SHORT */
+        {"-s", "274", "65536"},          /* SHORT */
+        {"-s", "274", "-1"},             /* SHORT */
+        {"-s", "282", "72dpi"},          /* RATIONAL */
+        {"-s", "BitsPerSample", "8x"},   /* SHORT */
+    };
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.push_back(copy_);
+        const ToolResult result = runTool("tiffset", argv);
+        if (args[1] == "ImageDescription")
+        {
+            EXPECT_EQ(result.exitCode, 0) << result.errors;
+            continue;
+        }
+        EXPECT_TRUE(failsWith(result, 1, "Invalid value"))
+            << args[1] << " " << args.back();
+    }
+}
+
+TEST_F(TiffSet, InvalidDirectoryNumbersFail)
+{
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-d", "0x", "-s", "274", "1", copy_}), 1,
+                  "Failed to set directory=0x"));
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-sd", "-8", "-s", "274", "1", copy_}), 1,
+                  "Failed to set sub directory=-8"));
+}
+
+TEST_F(TiffSet, InvalidCountFails)
+{
+    /* SampleFormat takes a count, then that many values. */
+    EXPECT_TRUE(
+        failsWith(runTool("tiffset", {"-s", "SampleFormat", "1x", "1", copy_}),
+                  1, "Invalid count"));
 }

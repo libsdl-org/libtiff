@@ -401,3 +401,21 @@ TEST(TiffcmpCompare, UnsupportedBitDepthExitsTwo)
             << result.errors;
     }
 }
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(TiffcmpCli, InvalidNumbersShowUsageAndFail)
+{
+    const std::vector<std::vector<std::string>> cases = {{"-z", "abc"},
+                                                         {"-z", "99999999999"}};
+    for (const auto &args : cases)
+    {
+        std::vector<std::string> argv = args;
+        argv.emplace_back("in.tif");
+        argv.emplace_back("out.tif");
+        EXPECT_TRUE(tifftest::showsUsage(runTool("tiffcmp", argv), 2,
+                                         tifftest::Stream::Err, kUsage))
+            << args[0] << " " << args[1];
+    }
+}

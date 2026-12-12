@@ -93,7 +93,10 @@ int main(int argc, char *argv[])
         switch (c)
         {
             case 'C': /* force colormap interpretation */
-                cmap = atoi(optarg);
+                if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX, &cmap))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'c': /* compression scheme */
                 if (!processCompressOptions(optarg))
@@ -116,7 +119,10 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 'r': /* rows/strip */
-                rowsperstrip = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'h':
                 usage(EXIT_SUCCESS);
@@ -364,7 +370,10 @@ static int processCompressOptions(char *opt)
         {
             if (isdigit((int)cp[1]))
             {
-                quality = atoi(cp + 1);
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (cp[1] == 'r')
             {
@@ -381,18 +390,20 @@ static int processCompressOptions(char *opt)
     else if (strneq(opt, "lzw", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_LZW;
     }
     else if (strneq(opt, "zip", 3))
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }

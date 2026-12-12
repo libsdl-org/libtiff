@@ -848,7 +848,7 @@ typedef enum
     TIFF_SETGET_OTHER = 51
 } TIFFSetGetFieldType;
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 extern "C"
 {
 #endif
@@ -1227,7 +1227,7 @@ extern "C"
     extern int _TIFFRemoveEntryFromDirectoryListByOffset(TIFF *tif,
                                                          uint64_t diroff);
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 }
 #endif
 #endif /* _TIFFDIR_ */

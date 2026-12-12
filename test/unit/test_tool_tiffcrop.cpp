@@ -347,7 +347,7 @@ INSTANTIATE_TEST_SUITE_P(Images, TiffcropZones,
 
 void setEnvVar(const char *name, const char *value)
 {
-#if defined(_WIN32)
+#ifdef _WIN32
     _putenv_s(name, value);
 #else
     setenv(name, value, 1);
@@ -356,7 +356,7 @@ void setEnvVar(const char *name, const char *value)
 
 void unsetEnvVar(const char *name)
 {
-#if defined(_WIN32)
+#ifdef _WIN32
     _putenv_s(name, "");
 #else
     unsetenv(name);
@@ -684,4 +684,35 @@ TEST(TiffcropCli, UnwritableOutputFails)
         runTool("tiffcrop", {imagePath("minisblack-1c-8b.tiff"),
                              "tool_tiffcrop_cli_no_such_dir/out.tif"}),
         1, "Unable to open output file"));
+}
+
+/* A numeric option argument that is not a number, has trailing
+ * characters, or does not fit its type, is rejected rather than taken as
+ * a different value. */
+TEST(TiffcropCli, InvalidNumbersFail)
+{
+    const std::vector<std::vector<std::string>> cases = {
+        {"-l", "16x"}, {"-w", "abc"},        {"-r", "-2"},  {"-H", "300dpi"},
+        {"-V", ""},    {"-J", "x"},          {"-K", "x"},   {"-X", "1in"},
+        {"-Y", "x"},   {"-m", "1,2,x,4"},    {"-N", "1,x"}, {"-N", "1-x"},
+        {"-S", "2:x"}, {"-S", "4294967296"}, {"-Z", "1:x"}, {"-D", "lev=x"}};
+    for (const auto &args : cases)
+    {
+        EXPECT_TRUE(tifftest::failsWith(
+            runTool("tiffcrop", {args[0], args[1], "in.tif", "out.tif"}), 1,
+            "Invalid number"))
+            << args[0] << " " << args[1];
+    }
+}
+
+/* A -z region or -P page size that is not a list of numbers is rejected,
+ * rather than read up to the first character that is not a number. */
+TEST(TiffcropCli, InvalidRegionAndPageSizeFail)
+{
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffcrop", {"-z", "1,2,3,4x", "in.tif", "out.tif"}), 1,
+        "Unable to parse coordinates for region"));
+    EXPECT_TRUE(tifftest::failsWith(
+        runTool("tiffcrop", {"-P", "8.5x11in", "in.tif", "out.tif"}), 1,
+        "Invalid paper size"));
 }

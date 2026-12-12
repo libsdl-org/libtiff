@@ -235,14 +235,12 @@ void *_TIFFcallocExt(TIFF *tif, tmsize_t nmemb, tmsize_t siz)
     {
         return NULL;
     }
-    if (tif != NULL && tif->tif_max_single_mem_alloc > 0)
+    if (tif != NULL && tif->tif_max_single_mem_alloc > 0 &&
+        nmemb * siz > tif->tif_max_single_mem_alloc)
     {
-        if (nmemb * siz > tif->tif_max_single_mem_alloc)
-        {
-            _TIFFEmitErrorAboveMaxSingleMemAlloc(tif, "_TIFFcallocExt",
-                                                 nmemb * siz);
-            return NULL;
-        }
+        _TIFFEmitErrorAboveMaxSingleMemAlloc(tif, "_TIFFcallocExt",
+                                             nmemb * siz);
+        return NULL;
     }
     if (tif != NULL && tif->tif_max_cumulated_mem_alloc > 0)
     {
@@ -829,7 +827,12 @@ TIFF *TIFFClientOpenExt(const char *name, const char *mode,
             if (tif->tif_flags & TIFF_MAPPED)
             {
                 toff_t n;
-                if (TIFFMapFileContents(tif, (void **)(&tif->tif_base), &n))
+                /* Map through a void * rather than casting &tif_base, which
+                 * is a uint8_t *, to void **. */
+                void *base = tif->tif_base;
+                const int mapped = TIFFMapFileContents(tif, &base, &n);
+                tif->tif_base = (uint8_t *)base;
+                if (mapped)
                 {
                     tif->tif_size = (tmsize_t)n;
                     assert((toff_t)tif->tif_size == n);

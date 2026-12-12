@@ -389,6 +389,9 @@ TEST_F(Jpeg, GreyMultiStripRoundTripWithinTolerance)
     EXPECT_LE(maxAbsDiff(out, pixels), kGreyTolerance);
 }
 
+namespace
+{
+
 struct Format
 {
     const char *name;
@@ -408,6 +411,8 @@ class JpegFormat : public ::testing::TestWithParam<Format>
         }
     }
 };
+
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(Formats, JpegFormat,
                          ::testing::Values(Format{"ClassicLE", "wl"},
@@ -2522,10 +2527,15 @@ TEST_F(Jpeg, FillOrderLsbIsNotAppliedWhenWriting)
               kGreyTolerance);
 }
 
+namespace
+{
+
 class JpegFillOrder : public Jpeg,
                       public ::testing::WithParamInterface<const char *>
 {
 };
+
+} // namespace
 
 TEST_P(JpegFillOrder, BitReversedStripsAndTablesDecode)
 {

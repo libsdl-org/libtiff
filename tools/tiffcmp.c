@@ -35,6 +35,7 @@
 #include <unistd.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 
 #ifndef EXIT_SUCCESS
@@ -107,7 +108,11 @@ int main(int argc, char *argv[])
                 stopondiff = 0;
                 break;
             case 'z':
-                stopondiff = atoi(optarg);
+                if (!TIFFToolsParseInt(optarg, NULL, INT_MIN, INT_MAX,
+                                       &stopondiff))
+                {
+                    usage(2);
+                }
                 break;
             case 't':
                 stoponfirsttag = 0;

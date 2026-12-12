@@ -36,7 +36,7 @@
  *    Nothing below this line should need to be changed by the user.
  **********************************************************************/
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 extern "C"
 {
 #endif
@@ -45,7 +45,7 @@ extern "C"
     extern TIFF *XTIFFFdOpen(int fd, const char *name, const char *mode);
     extern void XTIFFClose(TIFF *tif);
 
-#if defined(__cplusplus)
+#ifdef __cplusplus
 }
 #endif
 

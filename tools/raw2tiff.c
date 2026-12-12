@@ -49,6 +49,7 @@
 #include <io.h>
 #endif
 
+#include "tiff_tools.h"
 #include "tiffio.h"
 #include "tiffiop.h"
 
@@ -118,19 +119,38 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 'r': /* rows/strip */
-                rowsperstrip = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'H': /* size of input image file header */
-                hdr_size = atoi(optarg);
+            {
+                int size;
+                if (!TIFFToolsParseInt(optarg, NULL, 0, INT_MAX, &size))
+                {
+                    usage(EXIT_FAILURE);
+                }
+                hdr_size = size;
                 break;
+            }
             case 'w': /* input image width */
-                width = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX, &width))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'l': /* input image length */
-                length = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX, &length))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'b': /* number of bands in input image */
-                nbands = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseUInt32(optarg, NULL, 0, UINT32_MAX, &nbands))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'd': /* type of samples in input image */
                 if (strncmp(optarg, "byte", 4) == 0)
@@ -738,7 +758,7 @@ static int guessSize(int fd, TIFFDataType dtype, _TIFF_off_t hdr_size,
                 }
                 do
                 {
-                    uint64_t seek_row = (uint32_t)((h - 1) / 2);
+                    uint64_t seek_row = ((h - 1) / 2);
                     uint64_t data_offset64 = _TIFFMultiply64(
                         NULL, seek_row, scanlinesize, "scanline file offset");
                     uint64_t seek_offset64 =
@@ -977,7 +997,10 @@ static int processCompressOptions(char *opt)
         {
             if (isdigit((unsigned char)cp[1]))
             {
-                quality = atoi(cp + 1);
+                if (!TIFFToolsParseSuboptInt(cp + 1, 0, INT_MAX, &quality))
+                {
+                    usage(EXIT_FAILURE);
+                }
             }
             else if (cp[1] == 'r')
             {
@@ -994,18 +1017,20 @@ static int processCompressOptions(char *opt)
     else if (strncmp(opt, "lzw", 3) == 0)
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_LZW;
     }
     else if (strncmp(opt, "zip", 3) == 0)
     {
         char *cp = strchr(opt, ':');
-        if (cp)
+        if (cp &&
+            !TIFFToolsParseSuboptUInt16(cp + 1, 0, UINT16_MAX, &predictor))
         {
-            predictor = (uint16_t)atoi(cp + 1);
+            usage(EXIT_FAILURE);
         }
         compression = COMPRESSION_ADOBE_DEFLATE;
     }

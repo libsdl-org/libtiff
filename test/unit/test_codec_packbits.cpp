@@ -215,6 +215,9 @@ TEST_F(PackBits, RunsDoNotCrossRowBoundaries)
     EXPECT_EQ(wire, (std::vector<uint8_t>{0xFF, 0x07, 0xFF, 0x07}));
 }
 
+namespace
+{
+
 struct Format
 {
     const char *name;
@@ -234,6 +237,8 @@ class PackBitsFormat : public ::testing::TestWithParam<Format>
         }
     }
 };
+
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(Formats, PackBitsFormat,
                          ::testing::Values(Format{"ClassicLE", "wl"},

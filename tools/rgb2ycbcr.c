@@ -110,23 +110,28 @@ int main(int argc, char *argv[])
                 }
                 break;
             case 'h':
-                horizSubSampling = (uint16_t)atoi(optarg);
-                if (horizSubSampling != 1 && horizSubSampling != 2 &&
-                    horizSubSampling != 4)
+                if (!TIFFToolsParseUInt16(optarg, NULL, 0, UINT16_MAX,
+                                          &horizSubSampling) ||
+                    (horizSubSampling != 1 && horizSubSampling != 2 &&
+                     horizSubSampling != 4))
                 {
                     usage(EXIT_FAILURE);
                 }
                 break;
             case 'v':
-                vertSubSampling = (uint16_t)atoi(optarg);
-                if (vertSubSampling != 1 && vertSubSampling != 2 &&
-                    vertSubSampling != 4)
+                if (!TIFFToolsParseUInt16(optarg, NULL, 0, UINT16_MAX,
+                                          &vertSubSampling) ||
+                    (vertSubSampling != 1 && vertSubSampling != 2 &&
+                     vertSubSampling != 4))
                 {
                     usage(EXIT_FAILURE);
                 }
                 break;
             case 'r':
-                rowsperstrip = (uint32_t)atoi(optarg);
+                if (!TIFFToolsParseRowsPerStrip(optarg, &rowsperstrip))
+                {
+                    usage(EXIT_FAILURE);
+                }
                 break;
             case 'z': /* CCIR Rec 601-1 w/ headroom/footroom */
                 refBlackWhite[0] = 16.0f;
