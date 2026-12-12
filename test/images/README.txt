@@ -33,3 +33,7 @@ G3 Fax files :
 
 deflate-last-strip-extra-data.tiff is
 https://github.com/OSGeo/gdal/blob/master/autotest/alg/data/utmsmall_near.tiff
+
+ojpeg_separate_planes_missing_sos.tiff is an OSS-Fuzz testcase (#1104): an
+old-style JPEG image, 57037x1 in tiles one pixel wide with separate planes,
+whose data has no scan for the second and third planes.

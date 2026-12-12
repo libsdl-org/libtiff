@@ -1434,6 +1434,42 @@ TEST(CodecUnset, UnsetDoesNotUseRegisteredNoneCodec)
     EXPECT_EQ(back, strip);
 }
 
+/*
+ * An OJPEG image with separate planes finds the scan of each later plane by
+ * reading on from the previous one, through the data of every strile.
+ * When the scan is missing, the search failed for each strile of the plane
+ * in turn, so reading the image took time quadratic in the number of
+ * striles: an OSS-Fuzz testcase with 57037 tiles per plane ran for many
+ * minutes (#1104).  A failed search is now remembered, and each later
+ * strile of the plane fails at once.  If this regresses, the test runs
+ * until the ctest timeout.
+ */
+TEST(OjpegDecode, MissingPlaneScanFailsWithoutRescanning)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    const std::string path =
+        tifftest::imagePath("ojpeg_separate_planes_missing_sos.tiff");
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFOpenExt(path.c_str(), "r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    uint32_t width = 0;
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGEWIDTH, &width), 1);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &length), 1);
+    ASSERT_EQ(TIFFNumberOfTiles(t), 3u * 57037u);
+
+    std::vector<uint32_t> raster(static_cast<size_t>(width) * length);
+    /* As the OSS-Fuzz harness does, do not stop on errors: the failed
+     * tiles are tolerated, so the read still reports success. */
+    EXPECT_EQ(TIFFReadRGBAImage(t, width, length, raster.data(), 0), 1);
+    EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 1"));
+    EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 2"));
+}
+
 /* ------------------------------------------------------------------ */
 /* Leaving a codec restores the default post-decoding step             */
 /* ------------------------------------------------------------------ */

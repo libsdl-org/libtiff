@@ -622,6 +622,9 @@ typedef struct
     {
         /** @brief Nonzero when this scan snapshot is valid. */
         uint8_t log;
+        /** @brief Nonzero when the search for this scan failed; the
+         * search reads the same data each time, so it is not repeated. */
+        uint8_t search_failed;
         /** @brief Current/snapshotted interchange or strile input source. */
         OJPEGStateInBufferSource in_buffer_source;
         /** @brief Next/snapshotted strile input index. */
@@ -1419,9 +1422,25 @@ static int OJPEGPreDecode(TIFF *tif, uint16_t s)
     {
         return (0);
     }
-    if (sp->sos_end[s].log == 0 && OJPEGReadSecondarySos(tif, s) == 0)
+    if (sp->sos_end[s].log == 0)
     {
-        return (0);
+        /*
+         * The search reads on from the previous plane's scan, through
+         * every strile of the data, so repeating a failed search for each
+         * strile of the plane would take time quadratic in the number of
+         * striles (#1104).
+         */
+        if (sp->sos_end[s].search_failed == 0 &&
+            OJPEGReadSecondarySos(tif, s) == 0)
+        {
+            sp->sos_end[s].search_failed = 1;
+        }
+        if (sp->sos_end[s].search_failed != 0)
+        {
+            TIFFErrorExtR(tif, "OJPEGPreDecode",
+                          "Cannot find the scan of sample %" PRIu16, s);
+            return (0);
+        }
     }
     if (isTiled(tif))
     {
