@@ -2922,13 +2922,16 @@ static int JPEGPreDecode(TIFF *tif, uint16_t s)
     }
     if (sp->cinfo.d.image_width == sp->strile_width &&
         sp->cinfo.d.image_height > sp->strile_height &&
+        sp->cinfo.d.image_height <= td->td_rowsperstrip &&
         tif->tif_dir.td_row + sp->strile_height == td->td_imagelength &&
         !isTiled(tif))
     {
         /* Some files have a last strip, that should be truncated, */
         /* but their JPEG codestream has still the maximum strip */
         /* height. Warn about this as this is non compliant, but */
-        /* we can safely recover from that. */
+        /* we can safely recover from that. A codestream taller */
+        /* than RowsPerStrip is not one of those, and libjpeg would */
+        /* size its buffers from that height (#967). */
         TIFFWarningExtR(tif, module,
                         "JPEG strip size exceeds expected dimensions,"
                         " expected %" PRIu32 "x%" PRIu32 ", got %ux%u",
