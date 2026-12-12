@@ -880,7 +880,9 @@ typedef struct
  * computed with floating-point arithmetic.  It is computed only from
  * constants, so its value does not depend on the input.
  */
+#if defined(__GNUC__) && __GNUC__ >= 13
 TIFF_ANALYZER_IGNORE("-Wanalyzer-imprecise-fp-arithmetic")
+#endif
 /**
  * @brief Build linear/log companding tables for PixarLog sample formats.
  * @ingroup libtiff_private_pixarlog
@@ -1049,7 +1051,9 @@ static int PixarLogMakeTables(TIFF *tif, PixarLogState *sp)
 
     return 1;
 }
+#if defined(__GNUC__) && __GNUC__ >= 13
 TIFF_ANALYZER_IGNORE_END
+#endif
 
 #define PixarLogDecoderState(tif) ((PixarLogState *)(tif)->tif_data)
 #define PixarLogEncoderState(tif) ((PixarLogState *)(tif)->tif_data)
