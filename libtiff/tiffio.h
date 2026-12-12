@@ -3661,7 +3661,9 @@ extern int TIFFReadRGBAImageOriented(TIFF *tif, uint32_t rwidth,
      * @brief Check preliminary RGBA compatibility of the current directory.
      * @ingroup libtiff_public_rgba
      *
-     * Examines compression availability, bit/sample formats, photometric
+     * Examines compression availability (a codec that is not configured, or
+     * a scheme with no strip or tile decoder for the image's layout, is
+     * rejected), bit/sample formats, photometric
      * interpretation, and selected channel/layout constraints, including
      * the YCbCr sample depth, subsampling and planar configuration and
      * whether the image is at least one subsampling block in size. A positive

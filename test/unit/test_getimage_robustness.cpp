@@ -1178,6 +1178,55 @@ TEST(GetImageOverflow, HugeDimensionsRejectedCleanlyBeforeAllocation)
  * files are opened with "rc" (no strip chopping), since the default
  * chopping would split the strip below the limit.
  */
+/*
+ * A Compression value with no codec in the library cannot be decoded, so
+ * the image is refused before any tile buffer is allocated.  The buffer
+ * would be sized from TileWidth x TileLength alone: here 1 GiB for a
+ * 16x16 image with three bytes of tile data, allocated and zeroed for
+ * every tile before the decode failed (#1108, and #954 with Compression
+ * 0).  The allocation limit turns any such attempt into an error.
+ */
+TEST(GetImageOK, RejectsSchemeWithoutCodecBeforeAllocating)
+{
+    for (uint16_t compression : {uint16_t{0}, uint16_t{34999}})
+    {
+        SCOPED_TRACE(compression);
+        RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+        const uint8_t data[] = {1, 2, 3};
+        const uint64_t offset = raw.addData(data, sizeof(data));
+        raw.addIfd({
+            raw.entryLong(TIFFTAG_IMAGEWIDTH, {16}),
+            raw.entryLong(TIFFTAG_IMAGELENGTH, {16}),
+            raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+            raw.entryShort(TIFFTAG_COMPRESSION, {compression}),
+            raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+            raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+            raw.entryLong(TIFFTAG_TILEWIDTH, {65536}),
+            raw.entryLong(TIFFTAG_TILELENGTH, {16384}),
+            raw.entryLong(TIFFTAG_TILEOFFSETS, {static_cast<uint32_t>(offset)}),
+            raw.entryLong(TIFFTAG_TILEBYTECOUNTS, {sizeof(data)}),
+        });
+        MemoryTiff mt;
+        mt.data() = raw.bytes();
+        ErrorCapture cap;
+        TIFFOpenOptionsSetMaxSingleMemAlloc(cap.options(), 1024 * 1024);
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+
+        char emsg[kEmsgSize] = "";
+        EXPECT_EQ(TIFFRGBAImageOK(tif.get(), emsg), 0);
+        EXPECT_STREQ(emsg,
+                     "Sorry, requested compression method has no tile decoder");
+
+        const Mark m = mark(cap);
+        std::vector<uint32_t> raster(16 * 16, kPoison);
+        EXPECT_EQ(TIFFReadRGBAImage(tif.get(), 16, 16, raster.data(), 1), 0);
+        const auto errors = errorsSince(cap, m);
+        EXPECT_FALSE(anyContains(errors, "byte limit defined in open options"));
+        EXPECT_TRUE(anyContains(errors, "has no tile decoder"));
+    }
+}
+
 TEST(GetImageAllocLimits, MaxSingleMemAllocGovernsStripBuffer)
 {
     constexpr uint32_t w = 64;
