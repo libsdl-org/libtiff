@@ -1184,13 +1184,10 @@ static void cpExifWarnMakerNote(TIFF *in)
 }
 
 /*
- * Decide whether an EXIF tag of the directory the input is positioned in
- * can be copied to the output, warning once about each tag that cannot
- * when warn is set.  The MakerNote may hold absolute file offsets that
- * silently go stale when its payload is copied into another file, so it
- * is never copied.  IFD-valued tags, such as the Interoperability IFD
- * link, would be copied as a stale file offset.  Tags that are not in
- * libtiff's EXIF field table cannot be written to the output directory.
+ * Return whether tag is in libtiff's EXIF field table.  A field that is
+ * not anonymous is not necessarily an EXIF field: when reading a custom
+ * directory, libtiff also registers known main-IFD tags, such as
+ * DNGVersion, which the output EXIF directory cannot hold.
  */
 static int cpIsExifTableTag(uint32_t tag)
 {
@@ -1211,6 +1208,15 @@ static int cpIsExifTableTag(uint32_t tag)
     return FALSE;
 }
 
+/*
+ * Decide whether an EXIF tag of the directory the input is positioned in
+ * can be copied to the output, warning once about each tag that cannot
+ * when warn is set.  The MakerNote may hold absolute file offsets that
+ * silently go stale when its payload is copied into another file, so it
+ * is never copied.  IFD-valued tags, such as the Interoperability IFD
+ * link, would be copied as a stale file offset.  Tags that are not in
+ * libtiff's EXIF field table cannot be written to the output directory.
+ */
 static int cpExifTagCopyable(TIFF *in, uint32_t tag, int warn)
 {
     const TIFFField *fip = TIFFFieldWithTag(in, tag);
