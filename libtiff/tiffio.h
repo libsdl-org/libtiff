@@ -3186,13 +3186,13 @@ extern "C"
      * its private tags, and no compression (COMPRESSION_NONE, the TIFF
      * default) is used until Compression is set again. A custom entry frees
      * its owned value and compacts the value list without unregistering its
-     * descriptor. Marks the directory dirty even when a known custom value
-     * was absent. Does not persist changes, or enforce setter mutability
-     * rules except for a set Compression tag, which cannot be removed once
-     * writing has started; unsetting Compression when it is already absent
-     * succeeds and changes nothing. Unknown-tag warnings follow
-     * TIFFFieldWithTag(). No rollback or general resource-reset operation is
-     * provided.
+     * descriptor. Marks the directory dirty for every known tag, even when
+     * no value was present. Does not persist changes, or enforce setter
+     * mutability rules except for a set Compression tag, which cannot be
+     * removed once writing has started; unsetting Compression when it is
+     * already absent succeeds and leaves the codec in place. Unknown-tag
+     * warnings follow TIFFFieldWithTag(). No rollback or general
+     * resource-reset operation is provided.
      *
      * @param[in,out] tif Non-NULL live TIFF handle; accessed without internal
      * locking.

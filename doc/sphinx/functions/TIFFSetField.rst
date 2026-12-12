@@ -44,7 +44,7 @@ codec-specific tags, as changing the compression with :c:func:`TIFFSetField`
 does; no compression is then used until the tag is set again. Like
 :c:func:`TIFFSetField`, it fails to remove a set Compression tag once image
 data have been written; unsetting Compression when it is already absent
-succeeds and changes nothing.
+succeeds and leaves the codec in place.
 
 The tags understood by :program:`libtiff`, the number of parameter values,
 and the expected types for the parameter values are shown below.
