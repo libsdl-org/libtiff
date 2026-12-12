@@ -66,53 +66,57 @@
  * @brief Discard an old allocation and copy a replacement byte product.
  * @ingroup libtiff_private_memory
  *
- * Detaches and clears *vpp before checking/copying, and frees the old
- * allocation only after the copy, so the source may alias it. With a
- * non-NULL source, checks the product silently through
+ * Frees the old allocation only after the copy, so the source may alias it.
+ * With a non-NULL source, checks the product silently through
  * _TIFFMultiplySSize(NULL, ..., NULL) and allocates only a positive valid
- * result. Failure leaves *vpp NULL and does not preserve old contents. An
+ * result. Failure returns NULL and does not preserve old contents. An
  * allocator limit may report a diagnostic, but other size/allocation failures
  * have no direct diagnostic. The replacement uses the matching _TIFFfreeExt()
  * context.
  *
+ * The old and new pointers are passed by value, not through a void **, so
+ * that callers holding a typed pointer (uint16_t *, float *, ...) do not
+ * store a void * through an lvalue of another pointer type.
+ *
  * @param[in,out] tif Matching live accounting handle, or NULL.
- * @param[in,out] vpp Non-NULL owner slot for a compatible allocation, or a
- * NULL allocation.
+ * @param[in] old Compatible allocation to free, or NULL.
  * @param[in] vp Readable source, or NULL to clear; may point into the old
  * allocation.
  * @param[in] nmemb Count representable by tmsize_t for the checked product.
  * @param[in] elem_size Element byte size representable by tmsize_t.
+ * @return The new allocation, or NULL if vp is NULL, the size is zero or
+ * invalid, or allocation failed.
  */
-static void setByteArray(TIFF *tif, void **vpp, const void *vp, size_t nmemb,
-                         size_t elem_size)
+static void *setByteArray(TIFF *tif, void *old, const void *vp, size_t nmemb,
+                          size_t elem_size)
 {
-    void *old = *vpp;
-    *vpp = NULL;
+    void *new_array = NULL;
     if (vp)
     {
         tmsize_t bytes = _TIFFMultiplySSize(NULL, (tmsize_t)nmemb,
                                             (tmsize_t)elem_size, NULL);
         if (bytes)
         {
-            *vpp = _TIFFmallocExt(tif, bytes);
+            new_array = _TIFFmallocExt(tif, bytes);
         }
-        if (*vpp)
+        if (new_array)
         {
-            _TIFFmemcpy(*vpp, vp, bytes);
+            _TIFFmemcpy(new_array, vp, bytes);
         }
     }
     if (old)
     {
         _TIFFfreeExt(tif, old);
     }
+    return new_array;
 }
 void _TIFFsetByteArray(void **vpp, const void *vp, uint32_t n)
 {
-    setByteArray(NULL, vpp, vp, n, 1);
+    *vpp = setByteArray(NULL, *vpp, vp, n, 1);
 }
 void _TIFFsetByteArrayExt(TIFF *tif, void **vpp, const void *vp, uint32_t n)
 {
-    setByteArray(tif, vpp, vp, n, 1);
+    *vpp = setByteArray(tif, *vpp, vp, n, 1);
 }
 
 /**
@@ -124,34 +128,34 @@ void _TIFFsetByteArrayExt(TIFF *tif, void **vpp, const void *vp, uint32_t n)
  * allocation and leaves a NULL result slot. Returns no status.
  *
  * @param[in,out] tif Matching live accounting handle, or NULL.
- * @param[in,out] cpp Non-NULL owned-allocation slot; cleared before copying.
+ * @param[in,out] cpp Non-NULL owned-allocation slot; replaced after copying.
  * @param[in] cp Readable source, or NULL to clear; may point into the old
  * allocation.
  * @param[in] n Number of bytes; no terminator is added.
  */
 static void _TIFFsetNString(TIFF *tif, char **cpp, const char *cp, uint32_t n)
 {
-    setByteArray(tif, (void **)cpp, cp, n, 1);
+    *cpp = (char *)setByteArray(tif, *cpp, cp, n, 1);
 }
 
 void _TIFFsetShortArray(uint16_t **wpp, const uint16_t *wp, uint32_t n)
 {
-    setByteArray(NULL, (void **)wpp, wp, n, sizeof(uint16_t));
+    *wpp = (uint16_t *)setByteArray(NULL, *wpp, wp, n, sizeof(uint16_t));
 }
 void _TIFFsetShortArrayExt(TIFF *tif, uint16_t **wpp, const uint16_t *wp,
                            uint32_t n)
 {
-    setByteArray(tif, (void **)wpp, wp, n, sizeof(uint16_t));
+    *wpp = (uint16_t *)setByteArray(tif, *wpp, wp, n, sizeof(uint16_t));
 }
 
 void _TIFFsetLongArray(uint32_t **lpp, const uint32_t *lp, uint32_t n)
 {
-    setByteArray(NULL, (void **)lpp, lp, n, sizeof(uint32_t));
+    *lpp = (uint32_t *)setByteArray(NULL, *lpp, lp, n, sizeof(uint32_t));
 }
 void _TIFFsetLongArrayExt(TIFF *tif, uint32_t **lpp, const uint32_t *lp,
                           uint32_t n)
 {
-    setByteArray(tif, (void **)lpp, lp, n, sizeof(uint32_t));
+    *lpp = (uint32_t *)setByteArray(tif, *lpp, lp, n, sizeof(uint32_t));
 }
 
 /**
@@ -163,7 +167,7 @@ void _TIFFsetLongArrayExt(TIFF *tif, uint32_t **lpp, const uint32_t *lp,
  * allocation and leaves a NULL result slot. Returns no status.
  *
  * @param[in,out] tif Matching live accounting handle, or NULL.
- * @param[in,out] lpp Non-NULL owned-allocation slot; cleared before copying.
+ * @param[in,out] lpp Non-NULL owned-allocation slot; replaced after copying.
  * @param[in] lp Readable source, or NULL to clear; may point into the old
  * allocation.
  * @param[in] n Number of uint64_t elements.
@@ -171,26 +175,26 @@ void _TIFFsetLongArrayExt(TIFF *tif, uint32_t **lpp, const uint32_t *lp,
 static void _TIFFsetLong8Array(TIFF *tif, uint64_t **lpp, const uint64_t *lp,
                                uint32_t n)
 {
-    setByteArray(tif, (void **)lpp, lp, n, sizeof(uint64_t));
+    *lpp = (uint64_t *)setByteArray(tif, *lpp, lp, n, sizeof(uint64_t));
 }
 
 void _TIFFsetFloatArray(float **fpp, const float *fp, uint32_t n)
 {
-    setByteArray(NULL, (void **)fpp, fp, n, sizeof(float));
+    *fpp = (float *)setByteArray(NULL, *fpp, fp, n, sizeof(float));
 }
 void _TIFFsetFloatArrayExt(TIFF *tif, float **fpp, const float *fp, uint32_t n)
 {
-    setByteArray(tif, (void **)fpp, fp, n, sizeof(float));
+    *fpp = (float *)setByteArray(tif, *fpp, fp, n, sizeof(float));
 }
 
 void _TIFFsetDoubleArray(double **dpp, const double *dp, uint32_t n)
 {
-    setByteArray(NULL, (void **)dpp, dp, n, sizeof(double));
+    *dpp = (double *)setByteArray(NULL, *dpp, dp, n, sizeof(double));
 }
 void _TIFFsetDoubleArrayExt(TIFF *tif, double **dpp, const double *dp,
                             uint32_t n)
 {
-    setByteArray(tif, (void **)dpp, dp, n, sizeof(double));
+    *dpp = (double *)setByteArray(tif, *dpp, dp, n, sizeof(double));
 }
 
 /**
@@ -1335,7 +1339,7 @@ static int _TIFFVSetField(TIFF *tif, uint32_t tag, va_list ap)
                     ma = (uint32_t)len;
                 }
                 tv->count = (int)ma;
-                setByteArray(tif, &tv->value, mb, ma, 1);
+                tv->value = setByteArray(tif, tv->value, mb, ma, 1);
                 if (!tv->value && ma != 0)
                 {
                     removeCustomValue(td, iCustom);

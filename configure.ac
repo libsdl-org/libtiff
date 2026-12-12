@@ -298,6 +298,7 @@ AC_DEFINE_UNQUOTED(TIFF_SSIZE_T,$SSIZE_T,[Signed size type])
 
 dnl Checks for library functions.
 AC_CHECK_FUNCS([mmap setmode])
+AC_FUNC_STRERROR_R
 
 dnl Will use local replacements for unavailable functions
 AC_REPLACE_FUNCS(getopt)
