@@ -55,7 +55,9 @@ Software configuration changes
   the CMake options extra-warnings, broken-warnings, fatal-warnings and
   cxx-compat-warnings.  As with CMake, each flag is checked and used only if
   the compiler supports it.  The default warnings are now the same as CMake's
-  (-Wall and others, but no longer -W)
+  (-Wall and others, but no longer -W).  configure no longer adds warning
+  flags for compilers other than GCC and Clang (the Solaris, Digital Unix,
+  AIX, IRIX, HP-UX and Cray compilers), as CMake does not
 
 * cmake: check for fseeko(), as configure does, so that large files use
   fseeko() and ftello() rather than fseek() and ftell() (tiff2pdf output
