@@ -29,7 +29,7 @@
 #include <iomanip>
 
 /* MemorySanitizer builds can mark individual bits uninitialised. */
-#if defined(__has_feature)
+#ifdef __has_feature
 #if __has_feature(memory_sanitizer)
 #include <sanitizer/msan_interface.h>
 #define TIFFTEST_HAVE_MSAN 1
