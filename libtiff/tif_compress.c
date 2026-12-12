@@ -315,6 +315,13 @@ void _TIFFSetDefaultCompressionState(TIFF *tif)
     tif->tif_flags &= ~(TIFF_NOBITREV | TIFF_NOREADRAW | TIFF_UPSAMPLED);
 }
 
+void _TIFFSetNoCompressionScheme(TIFF *tif)
+{
+    _TIFFSetDefaultCompressionState(tif);
+    tif->tif_getmaxcompressionratio = _TIFFGetMaxCompressionRatioOne;
+    (void)TIFFInitDumpMode(tif, COMPRESSION_NONE);
+}
+
 int TIFFSetCompressionScheme(TIFF *tif, int scheme)
 {
     const TIFFCodec *c = TIFFFindCODEC((uint16_t)scheme);

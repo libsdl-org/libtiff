@@ -1977,6 +1977,25 @@ extern "C"
      */
     extern void _TIFFSetDefaultCompressionState(TIFF *tif);
     /**
+     * @brief Install the built-in no-compression codec.
+     * @ingroup libtiff_private_codecs
+     *
+     * Resets the codec methods as _TIFFSetDefaultCompressionState() does,
+     * reports a maximum compression ratio of one, and installs the built-in
+     * dump-mode methods. Unlike TIFFSetCompressionScheme() with
+     * COMPRESSION_NONE, it does not consult the codec registry, so an
+     * application codec registered for COMPRESSION_NONE is never used: the
+     * installed codec owns no state and needs no cleanup. Used when
+     * Compression is unset, where the cleared field bit means nothing would
+     * release a stateful codec. Does not change td_compression or field
+     * bits, allocate, perform I/O or report diagnostics, and cannot fail.
+     * Caller must clean up the previous codec first.
+     *
+     * @param[in,out] tif Non-NULL live handle whose codec methods and flags
+     * are overwritten; serialise access externally.
+     */
+    extern void _TIFFSetNoCompressionScheme(TIFF *tif);
+    /**
      * @brief Patch an existing field in the current on-file IFD.
      * @ingroup libtiff_private_ifd_writing
      *

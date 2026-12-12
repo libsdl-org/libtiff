@@ -1828,13 +1828,18 @@ int TIFFUnsetField(TIFF *tif, uint32_t tag)
          * does, and fall back to no compression, the TIFF default. Leaving
          * the codec in place would let a later TIFFSetField() of
          * Compression install a new codec on top of its tag methods.
+         *
+         * The fallback is the built-in codec, not whatever the registry
+         * holds for COMPRESSION_NONE: with the field bit cleared, a later
+         * TIFFSetField() does not release the installed codec, so it must
+         * own no state and leave the tag methods alone.
          */
         if (!OkToChangeTag(tif, tag))
         {
             return 0;
         }
         ReleaseCompressionScheme(tif);
-        (void)TIFFSetCompressionScheme(tif, COMPRESSION_NONE);
+        _TIFFSetNoCompressionScheme(tif);
         td->td_compression = COMPRESSION_NONE;
     }
 

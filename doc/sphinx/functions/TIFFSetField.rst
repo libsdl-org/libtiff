@@ -42,7 +42,9 @@ structure. If it is a custom field, it is removed from the list of known tags.
 Unsetting :c:macro:`TIFFTAG_COMPRESSION` also releases the codec and its
 codec-specific tags, as changing the compression with :c:func:`TIFFSetField`
 does; no compression is then used until the tag is set again. Like
-:c:func:`TIFFSetField`, it fails once image data have been written.
+:c:func:`TIFFSetField`, it fails to remove a set Compression tag once image
+data have been written; unsetting Compression when it is already absent
+succeeds and changes nothing.
 
 The tags understood by :program:`libtiff`, the number of parameter values,
 and the expected types for the parameter values are shown below.

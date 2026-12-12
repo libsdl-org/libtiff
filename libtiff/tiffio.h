@@ -3188,15 +3188,18 @@ extern "C"
      * its owned value and compacts the value list without unregistering its
      * descriptor. Marks the directory dirty even when a known custom value
      * was absent. Does not persist changes, or enforce setter mutability
-     * rules except for Compression, which cannot be unset once writing has
-     * started. Unknown-tag warnings follow TIFFFieldWithTag(). No rollback or
-     * general resource-reset operation is provided.
+     * rules except for a set Compression tag, which cannot be removed once
+     * writing has started; unsetting Compression when it is already absent
+     * succeeds and changes nothing. Unknown-tag warnings follow
+     * TIFFFieldWithTag(). No rollback or general resource-reset operation is
+     * provided.
      *
      * @param[in,out] tif Non-NULL live TIFF handle; accessed without internal
      * locking.
      * @param[in] tag Tag number whose descriptor is registered.
      * @return One for a known descriptor even if no value was present; zero for
-     * an unknown tag, or for Compression once writing has started.
+     * an unknown tag, or for removing a set Compression tag once writing has
+     * started.
      */
     extern int TIFFUnsetField(TIFF *tif, uint32_t tag);
     /**
