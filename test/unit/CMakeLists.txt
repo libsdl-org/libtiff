@@ -4,27 +4,9 @@
 # against tiff_unit (a static archive exposing the library internals), or,
 # for black-box tests of the public API, against the regular tiff library.
 
-# Warnings for the unit tests.  cmake/CompilerChecks.cmake applies the
-# extra-warnings and fatal-warnings options to C sources only; apply their
-# equivalents to the C++ test sources here.
-set(tiff_unit_warnings)
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
-   CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  list(APPEND tiff_unit_warnings -Wall)
-  if(extra-warnings)
-    list(APPEND tiff_unit_warnings -Wextra)
-  endif()
-  if(fatal-warnings)
-    list(APPEND tiff_unit_warnings -Werror)
-  endif()
-  # GCC 11 reports false -Wstringop-overread warnings inside libstdc++'s
-  # std::vector::insert when optimising (Ubuntu 22.04 Release CI build);
-  # GCC 13 does not.
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
-     CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
-    list(APPEND tiff_unit_warnings -Wno-stringop-overread)
-  endif()
-endif()
+# Warnings for the unit tests: the C++ equivalents of the warning options
+# (see cmake/CompilerChecks.cmake).
+tiff_cxx_warning_flags(tiff_unit_warnings)
 
 # tiff_test_support provides the shared helpers (in-memory TIFF, diagnostic
 # capture, diagnostic checks) used by all the unit tests.  It uses only the

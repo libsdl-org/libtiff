@@ -854,6 +854,38 @@ Hardening
 
     How to initialise automatic variables when hardening [zero]
 
+Compiler Warnings
+.................
+
+With GCC and Clang, a basic set of warnings (including ``-Wall``) is
+always used.  These options add more, with the same flags as the CMake
+options of the same names (``extra-warnings``, ``broken-warnings``,
+``fatal-warnings`` and ``cxx-compat-warnings``).  Each flag is used only
+if the compiler supports it.
+
+.. option:: --enable-extra-warnings
+
+    Enable extra compiler warnings [disabled]
+
+    The CI builds use this with :option:`--enable-fatal-warnings`, so the
+    source is expected to build without these warnings.
+
+.. option:: --enable-broken-warnings
+
+    Enable compiler warnings which warn erroneously or are broken on some
+    platforms [disabled]
+
+.. option:: --enable-fatal-warnings
+
+    Make compiler warnings errors (``-Werror``) [disabled]
+
+    The flag is added after all of the configuration checks, so it does not
+    affect them.
+
+.. option:: --enable-cxx-compat-warnings
+
+    Warn about C code which is not valid C++ (``-Wc++-compat``) [disabled]
+
 .. _build-configure-codecs:
 
 Codec Support

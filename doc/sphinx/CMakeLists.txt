@@ -153,9 +153,20 @@ if (BUILD_SPHINX AND SPHINX_BUILD)
     add_dependencies(${PROJECT_NAME}-doc-locallinkcheck tiff-doc-doxygen)
   endif()
 elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/html-prebuilt/")
+  # The manual pages and HTML manual in a release distribution, built when
+  # it was made.
   install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/html-prebuilt/"
           DESTINATION "${CMAKE_INSTALL_DOCDIR}/manual/html"
           COMPONENT "runtime")
+  file(GLOB prebuilt_man_pages
+       "${CMAKE_CURRENT_SOURCE_DIR}/man-prebuilt/*.1"
+       "${CMAKE_CURRENT_SOURCE_DIR}/man-prebuilt/*.3tiff")
+  foreach (man ${prebuilt_man_pages})
+    string(REGEX REPLACE ".*\\.([0-9])[a-z]*\$" "\\1" man_section "${man}")
+    install(FILES "${man}"
+            DESTINATION "${CMAKE_INSTALL_MANDIR}/man${man_section}"
+            COMPONENT "runtime")
+  endforeach()
 else()
   message(WARNING "Manual pages and HTML manual will not be generated or installed")
 endif()

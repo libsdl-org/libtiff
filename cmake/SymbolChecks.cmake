@@ -36,6 +36,10 @@ else()
     set(HAVE_DECL_OPTARG 0)
 endif()
 
+# Check for fseeko (and ftello), which use off_t rather than long; the
+# equivalent of Autoconf AC_FUNC_FSEEKO
+check_symbol_exists(fseeko "stdio.h" HAVE_FSEEKO)
+
 # Check for mmap
 check_symbol_exists(mmap "sys/mman.h" HAVE_MMAP)
 

@@ -56,8 +56,9 @@ Autotools
 Use ``--enable-unit-tests``.  In the default (auto) mode the tests are
 skipped unless their requirements are found.  The requirements are:
 
-- C++ support (``--enable-cxx``),
-- GoogleTest, located with ``pkg-config``.
+- a C++ compiler (the C++ stream API, ``--enable-cxx``, is not needed),
+- GoogleTest, located with ``pkg-config``,
+- the tests (``--disable-tests`` disables the unit tests too).
 
 The white-box tests link ``libtiff_unit``, a static, never-installed
 convenience copy of the library built only when the unit tests are

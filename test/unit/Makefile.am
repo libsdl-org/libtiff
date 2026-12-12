@@ -29,7 +29,7 @@ EXTRA_DIST = \
 if TIFF_UNITTESTS
 
 # gtest requires C++14 or later; the unit tests use C++20.
-AM_CXXFLAGS = -std=gnu++20
+AM_CXXFLAGS = -std=gnu++20 $(TIFF_CXX_WARNINGS)
 AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_builddir)/libtiff $(GTEST_CFLAGS)
 
 # Shared helpers (in-memory TIFF, diagnostic capture) linked into every test.

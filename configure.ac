@@ -107,9 +107,6 @@ dnl Checks for programs.
 AC_PROG_CC
 AM_PROG_CC_C_O  # Necessary if objects are placed in subdirectories.
 
-dnl We want warnings. As many warnings as possible.
-VL_PROG_CC_WARNINGS()
-
 dnl Checks for programs
 AC_PROG_INSTALL
 AC_PROG_LN_S
@@ -791,6 +788,7 @@ dnl Check for liblerc.
 dnl ---------------------------------------------------------------------------
 
 HAVE_LERC=no
+lerc_cxx_link=no
 
 AC_ARG_ENABLE(lerc,
       AS_HELP_STRING([--disable-lerc],
@@ -808,11 +806,35 @@ if test "x$enable_lerc" != "xno" ; then
     LDFLAGS="-L$with_lerc_lib_dir $LDFLAGS"
   fi
 
-  lerc_lib_name="LercLib"
-  AC_CHECK_LIB("$lerc_lib_name", lerc_decode, [lerc_lib=yes], [lerc_lib=no],)
-  if test "$lerc_lib" = "no" ; then
-    lerc_lib_name="Lerc"
+  lerc_lib=no
+  for lerc_lib_name in LercLib Lerc; do
     AC_CHECK_LIB("$lerc_lib_name", lerc_decode, [lerc_lib=yes], [lerc_lib=no],)
+    if test "$lerc_lib" = "yes" ; then
+      break
+    fi
+  done
+
+  dnl libLerc is written in C++.  A static libLerc cannot be linked
+  dnl without the C++ runtime library, so if it cannot be linked alone, try
+  dnl each C++ runtime library with it.  The runtime library is then linked
+  dnl with libtiff, and passed on (by libtool and in libtiff-4.pc) to
+  dnl anything linking a static libtiff.
+  if test "$lerc_lib" = "no" ; then
+    for lerc_cxx_lib in -lstdc++ -lc++; do
+      for lerc_lib_name in LercLib Lerc; do
+        AC_MSG_CHECKING([for lerc_decode in -l$lerc_lib_name with $lerc_cxx_lib])
+        tiff_save_LIBS="$LIBS"
+        LIBS="-l$lerc_lib_name $lerc_cxx_lib $LIBS"
+        AC_LINK_IFELSE([AC_LANG_CALL([], [lerc_decode])],
+                       [lerc_lib=yes], [])
+        LIBS="$tiff_save_LIBS"
+        AC_MSG_RESULT([$lerc_lib])
+        if test "$lerc_lib" = "yes" ; then
+          lerc_cxx_link=yes
+          break 2
+        fi
+      done
+    done
   fi
   if test "$lerc_lib" = "no" -a "x$with_lerc_lib_dir" != "x"; then
     AC_MSG_ERROR([lerc library not found at $with_lerc_lib_dir])
@@ -845,17 +867,27 @@ fi
 
 if test "$HAVE_LERC" = "yes" ; then
   AC_DEFINE(LERC_SUPPORT,1,[Support lerc compression])
-  LIBS="-l${lerc_lib_name} $LIBS"
-  tiff_libs_private="-l${lerc_lib_name} ${tiff_libs_private}"
+  if test "$lerc_cxx_link" = "yes"; then
+    LIBS="-l${lerc_lib_name} ${lerc_cxx_lib} $LIBS"
+    tiff_libs_private="-l${lerc_lib_name} ${lerc_cxx_lib} ${tiff_libs_private}"
+  else
+    LIBS="-l${lerc_lib_name} $LIBS"
+    tiff_libs_private="-l${lerc_lib_name} ${tiff_libs_private}"
+  fi
   tiff_requires_private="Lerc ${tiff_requires_private}"
 
   if test "$HAVE_RPATH" = "yes" -a "x$with_lerc_lib_dir" != "x" ; then
     LIBDIR="-R $with_lerc_lib_dir $LIBDIR"
   fi
 
-  if test "$enable_static" != "no"; then
-    AC_DEFINE([LERC_STATIC], 1, [Define to 1 when building a static libtiff with LERC enabled.])
+  dnl Lerc_c_api.h uses LERC_STATIC to declare the functions without
+  dnl dllimport on Windows: needed for a static libLerc.  As with CMake, it is
+  dnl also assumed that a static-only libtiff uses a static libLerc.
+  if test "$lerc_cxx_link" = "yes" -o "$enable_shared" = "no"; then
+    AC_DEFINE([LERC_STATIC], 1, [Define to 1 when libLerc is a static library.])
   fi
+else
+  lerc_cxx_link=no
 fi
 
 AM_CONDITIONAL(HAVE_LERC, test "$HAVE_LERC" = 'yes')
@@ -1077,12 +1109,28 @@ dnl ---------------------------------------------------------------------------
 dnl Check for C++.
 dnl ---------------------------------------------------------------------------
 
+dnl C++ is optional: it is used for the C++ stream API and the unit tests.
+dnl AC_PROG_CXX (from LT_LANG) sets CXX even if there is no C++ compiler,
+dnl so check that it works.
+AC_LANG_PUSH([C++])
+AC_MSG_CHECKING([whether the C++ compiler works])
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <string>]],
+                                   [[std::string s("x"); return s.size() != 1;]])],
+                  [tiff_cxx_works=yes], [tiff_cxx_works=no])
+AC_MSG_RESULT([$tiff_cxx_works])
+AC_LANG_POP([C++])
+
+dnl As with the CMake tiff-cxx option, enabled by default if there is a
+dnl working C++ compiler.
 AC_ARG_ENABLE(cxx,
 	      AS_HELP_STRING([--enable-cxx],
-			     [enable C++ stream API building (requires C++ compiler)]),
-	      [HAVE_CXX=$enableval], [HAVE_CXX=yes])
+			     [enable C++ stream API building (requires C++ compiler; default: enabled if a C++ compiler is found)]),
+	      [HAVE_CXX=$enableval], [HAVE_CXX=$tiff_cxx_works])
 
 if test "$HAVE_CXX" = "yes" ; then
+  if test "$tiff_cxx_works" != "yes" ; then
+    AC_MSG_ERROR([--enable-cxx requires a C++ compiler, which was not found; set CXX, or use --disable-cxx])
+  fi
   AC_DEFINE(CXX_SUPPORT, 1, [Support C++ stream API (requires C++ compiler)])
 else
   HAVE_CXX=no
@@ -1104,16 +1152,33 @@ case "$enable_unit_tests" in
   *) AC_MSG_ERROR([invalid value '$enable_unit_tests' for --enable-unit-tests (use yes, no or auto)]) ;;
 esac
 
+dnl The unit and system tests are part of the tests: --disable-tests
+dnl disables them, as with the CMake tiff-tests option.
+if test "$TIFF_TESTS" != "yes" ; then
+  if test "x$enable_unit_tests" = "xyes" ; then
+    AC_MSG_ERROR([--enable-unit-tests requires the tests; do not use --disable-tests])
+  fi
+  enable_unit_tests=no
+fi
+
 TIFF_UNITTESTS=no
 if test "x$enable_unit_tests" != "xno" ; then
   unit_tests_missing=
-  if test "x$HAVE_CXX" != "xyes" ; then
-    unit_tests_missing="C++ support (--enable-cxx)"
+  dnl As with CMake, the unit tests need a C++ compiler, but not the C++
+  dnl stream API (--enable-cxx).
+  if test "x$tiff_cxx_works" != "xyes" ; then
+    unit_tests_missing="a C++ compiler"
   else
     PKG_PROG_PKG_CONFIG
     PKG_CHECK_MODULES([GTEST], [gtest_main gtest],
                       [TIFF_UNITTESTS=yes],
                       [unit_tests_missing="Google Test (gtest and gtest_main not found via pkg-config)"])
+  fi
+  dnl Treat the Google Test headers as system headers, as CMake does for the
+  dnl include directories of imported targets, so that the test warning
+  dnl flags (with --enable-fatal-warnings) do not apply to them.
+  if test "x$TIFF_UNITTESTS" = "xyes" && test "$GXX" = "yes" ; then
+    GTEST_CFLAGS=$(echo " $GTEST_CFLAGS" | sed -e 's/ -I */ -isystem /g' -e 's/^ //')
   fi
   if test "x$TIFF_UNITTESTS" != "xyes" ; then
     if test "x$enable_unit_tests" = "xyes" ; then
@@ -1125,6 +1190,13 @@ if test "x$enable_unit_tests" != "xno" ; then
 fi
 
 AM_CONDITIONAL(TIFF_UNITTESTS, test "$TIFF_UNITTESTS" = "yes")
+
+dnl Whether anything is built with the C++ compiler.
+if test "$HAVE_CXX" = "yes" -o "$TIFF_UNITTESTS" = "yes" ; then
+  tiff_cxx_used=yes
+else
+  tiff_cxx_used=no
+fi
 
 dnl ---------------------------------------------------------------------------
 dnl Check for OpenGL and GLUT.
@@ -1153,6 +1225,16 @@ if test "x$enable_opengl" != "xno" ; then
   if test "$no_x" != "yes" -a "$no_gl" != "yes" \
       -a "$no_glu" != "yes" -a "$no_glut" != "yes" ; then
     HAVE_OPENGL=yes
+  fi
+
+  dnl Treat the OpenGL headers as system headers, as CMake does for the
+  dnl include directories of imported targets, so that the warning options
+  dnl (with --enable-fatal-warnings) do not apply to them: freeglut's
+  dnl headers, for example, trip -Wundef.
+  if test "$HAVE_OPENGL" = "yes" && test "$GCC" = "yes" ; then
+    GL_CFLAGS=$(echo " $GL_CFLAGS" | sed -e 's/ -I */ -isystem /g' -e 's/^ //')
+    GLU_CFLAGS=$(echo " $GLU_CFLAGS" | sed -e 's/ -I */ -isystem /g' -e 's/^ //')
+    GLUT_CFLAGS=$(echo " $GLUT_CFLAGS" | sed -e 's/ -I */ -isystem /g' -e 's/^ //')
   fi
 fi
 
@@ -1372,6 +1454,125 @@ if test -d "${srcdir}/doc/sphinx/man-prebuilt"; then
 fi
 
 dnl ---------------------------------------------------------------------------
+dnl Compiler warning flags (GCC and Clang); see cmake/CompilerChecks.cmake,
+dnl and keep the flag lists the same as there.  Each flag is used only if the
+dnl compiler supports it.  The flags are checked here, while CFLAGS has no
+dnl -Werror, but added to CFLAGS only at the end, so that they do not affect
+dnl the other checks.
+dnl ---------------------------------------------------------------------------
+
+dnl TIFF_ARG_ENABLE_YESNO(OPTION, HELP-STRING, VARIABLE): a yes/no option,
+dnl default no.
+m4_define([TIFF_ARG_ENABLE_YESNO],
+[AC_ARG_ENABLE([$1], [AS_HELP_STRING([--enable-$1], [$2 (default is disabled)])],
+	      [$3=$enableval], [$3=no])
+case "$$3" in
+  yes|no) ;;
+  *) AC_MSG_ERROR([invalid value '$$3' for --enable-$1 (use yes or no)]) ;;
+esac])
+
+dnl These are annoyingly verbose, produce false positives or don't work
+dnl nicely with all supported compiler versions, so are disabled unless
+dnl explicitly enabled.  They are expected to be clean for CI builds when
+dnl combined with --enable-fatal-warnings.
+TIFF_ARG_ENABLE_YESNO([extra-warnings], [enable extra compiler warnings],
+		      [enable_extra_warnings])
+dnl Not used in CI builds: they warn erroneously or are broken on some
+dnl platforms, so cannot be combined with --enable-fatal-warnings.
+TIFF_ARG_ENABLE_YESNO([broken-warnings],
+		      [enable compiler warnings which will warn erroneously or are broken on some platforms],
+		      [enable_broken_warnings])
+TIFF_ARG_ENABLE_YESNO([fatal-warnings], [make compiler warnings errors],
+		      [enable_fatal_warnings])
+dnl -Wc++-compat: C++ keywords used as identifiers, and (GCC only) some
+dnl implicit enum and int conversions.
+TIFF_ARG_ENABLE_YESNO([cxx-compat-warnings],
+		      [enable C++ compatibility warnings for C code],
+		      [enable_cxx_compat_warnings])
+
+tiff_warning_cflags=
+tiff_cxx_warnings=
+if test "$GCC" = "yes"; then
+  TIFF_CHECK_CC_FLAGS([-Wall -Winline -Wformat-security -Wpointer-arith \
+    -Wdisabled-optimization -Wno-unknown-pragmas -fstrict-aliasing],
+    [tiff_warning_cflags])
+  if test "$enable_extra_warnings" = "yes"; then
+    dnl Clang only: -Wcomma -Wunreachable-code-break -Wused-but-marked-unused
+    dnl -Wextra-semi-stmt.  GCC only: the stricter levels of the warnings
+    dnl before them, and of -Wuse-after-free from -Wall (level 5 of
+    dnl -Wimplicit-fallthrough accepts only the attribute, TIFF_FALLTHROUGH,
+    dnl not a comment; -Wformat-truncation=2 is not used, as it assumes a
+    dnl float printed with %f can need over 300 characters; level 2 of
+    dnl -Wstrict-aliasing also reports a cast of an object's address to
+    dnl another pointer type that is then dereferenced), -Wstack-usage
+    dnl (also counting alloca() and variable-length arrays), and
+    dnl -Wcast-align=strict (GCC otherwise warns only for strict-alignment
+    dnl targets).
+    TIFF_CHECK_CC_FLAGS([-pedantic -Wextra -Wformat -Wformat-overflow \
+      -Wformat-nonliteral -Wformat-signedness -Wformat-truncation \
+      -Wnull-dereference -Wshadow -Wstrict-prototypes -Wmissing-prototypes \
+      -Wswitch-default -Wswitch-enum -Wwrite-strings -Wc99-c11-compat \
+      -Wconversion -Wsign-conversion -Warith-conversion -Wdouble-promotion \
+      -Wfloat-conversion -Wfloat-equal -Wuninitialized \
+      -Wduplicated-branches -Wduplicated-cond -Wunused-parameter \
+      -Wmissing-declarations -Wredundant-decls -Wsizeof-array-div \
+      -Wsizeof-pointer-div -Wsizeof-pointer-memaccess -Wlogical-op \
+      -Wlogical-not-parentheses -Wno-int-to-pointer-cast -Wdangling-else \
+      -Wunreachable-code -Wbool-operation -Wmissing-include-dirs \
+      -Wunused-local-typedefs -Wmisleading-indentation -Wunused-macros \
+      -Wundef -Wold-style-definition -Wnested-externs -Wjump-misses-init \
+      -Wvla -Warray-bounds=3 -Wstringop-overflow=4 -Walloc-zero \
+      -Wtrampolines -Wformat=2 -Wshift-overflow=2 -Wshift-sign-overflow \
+      -Wconditional-uninitialized -Wloop-analysis -Wassign-enum \
+      -Wtautological-constant-in-range-compare -Walloca \
+      -Wframe-larger-than=65536 -Wflex-array-member-not-at-end \
+      -Wimplicit-fallthrough -Wpacked -Winvalid-utf8 -Wmissing-noreturn \
+      -Wmissing-variable-declarations \
+      -Wcomma -Wunreachable-code-break -Wused-but-marked-unused \
+      -Wextra-semi-stmt \
+      -Wimplicit-fallthrough=5 -Wformat-overflow=2 -Wuse-after-free=3 \
+      -Wunused-const-variable=2 -Wstrict-aliasing=2 -Wstack-usage=65536 \
+      -Wcast-align -Wcast-align=strict -Wcast-qual],
+      [tiff_warning_cflags])
+  fi
+  if test "$enable_broken_warnings" = "yes"; then
+    TIFF_CHECK_CC_FLAGS([-Wpadded -Wunsafe-loop-optimizations],
+      [tiff_warning_cflags])
+  fi
+  if test "$enable_cxx_compat_warnings" = "yes"; then
+    TIFF_CHECK_CC_FLAGS([-Wc++-compat], [tiff_warning_cflags])
+  fi
+
+  dnl The C++ sources: the libtiffxx stream API and the unit and system
+  dnl tests; see tiff_cxx_warning_flags() in cmake/CompilerChecks.cmake.
+  dnl GCC before 13 reports false -Wstringop-overread warnings inside
+  dnl libstdc++'s std::vector::insert when optimising.
+  tiff_cxx_warnings="-Wall"
+  if test "$enable_extra_warnings" = "yes"; then
+    tiff_cxx_warnings="$tiff_cxx_warnings -Wextra"
+  fi
+  if test "$enable_fatal_warnings" = "yes"; then
+    tiff_cxx_warnings="$tiff_cxx_warnings -Werror"
+  fi
+  if test "$HAVE_CXX" = "yes" || test "$TIFF_UNITTESTS" = "yes"; then
+    AC_LANG_PUSH([C++])
+    AC_MSG_CHECKING([whether $CXX is GCC older than 13])
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([], [[
+#if defined(__clang__) || !defined(__GNUC__) || __GNUC__ >= 13
+#error not GCC older than 13
+#endif
+]])], [tiff_ok=yes], [tiff_ok=no])
+    AC_MSG_RESULT([$tiff_ok])
+    if test "$tiff_ok" = "yes"; then
+      tiff_cxx_warnings="$tiff_cxx_warnings -Wno-stringop-overread"
+    fi
+    AC_LANG_POP([C++])
+  fi
+fi
+TIFF_CXX_WARNINGS="$tiff_cxx_warnings"
+AC_SUBST([TIFF_CXX_WARNINGS])
+
+dnl ---------------------------------------------------------------------------
 
 CFLAGS="$SAVED_CFLAGS"
 CXXFLAGS="$SAVED_CXXFLAGS"
@@ -1456,7 +1657,7 @@ if test "$enable_hardening" = "yes" && test "$GCC" = "yes" && \
       CFLAGS="$CFLAGS $tiff_flag"
       tiff_hardening_flags="$tiff_hardening_flags $tiff_flag"
     fi
-    if test "$HAVE_CXX" = "yes"; then
+    if test "$tiff_cxx_used" = "yes"; then
       AC_LANG_PUSH([C++])
       AC_MSG_CHECKING([whether $CXX accepts $tiff_flag])
       tiff_save_CXXFLAGS="$CXXFLAGS"
@@ -1471,19 +1672,48 @@ if test "$enable_hardening" = "yes" && test "$GCC" = "yes" && \
     fi
   done
 
+  dnl Warn where the stricter flexible array members disable a bounds
+  dnl check.  This needs -fstrict-flex-arrays, so it is checked here rather
+  dnl than with the other extra warnings.
+  case " $tiff_hardening_flags " in
+    *" -fstrict-flex-arrays=3 "*)
+      if test "$enable_extra_warnings" = "yes"; then
+        AC_MSG_CHECKING([whether $CC accepts -Wstrict-flex-arrays])
+        tiff_save_CFLAGS="$CFLAGS"
+        CFLAGS="$CFLAGS -Werror -Wstrict-flex-arrays"
+        AC_COMPILE_IFELSE([AC_LANG_PROGRAM([], [])], [tiff_ok=yes], [tiff_ok=no])
+        CFLAGS="$tiff_save_CFLAGS"
+        AC_MSG_RESULT([$tiff_ok])
+        if test "$tiff_ok" = "yes"; then
+          tiff_warning_cflags="$tiff_warning_cflags -Wstrict-flex-arrays"
+        fi
+      fi
+      ;;
+  esac
+
   dnl The C library's checks of memcpy() and similar calls against known
   dnl object sizes.  They need optimisation: the C library warns without
   dnl it, so the check fails unless CFLAGS optimises.  Any level that the
   dnl compiler or CPPFLAGS already set is replaced.  The check calls the
-  dnl fortified functions, as some C libraries' fortified macros cause
-  dnl warnings with some flags: FreeBSD's, for example, with -Wc++-compat.
+  dnl fortified functions with the project's warning flags, as some C
+  dnl libraries' fortified macros cause warnings with some flags: FreeBSD's,
+  dnl for example, with -Wc++-compat (--enable-cxx-compat-warnings).
+  dnl -Wunused-macros is not used, as the test program's own macros (from
+  dnl confdefs.h) are unused; and the program is written in full, as the
+  dnl body that AC_LANG_PROGRAM adds causes -Wextra-semi-stmt warnings.
   AC_MSG_CHECKING([whether _FORTIFY_SOURCE=3 can be used])
   tiff_save_CFLAGS="$CFLAGS"
-  CFLAGS="$CFLAGS -Werror -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"
-  AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <stdio.h>
-#include <string.h>]],
-      [[char b[16]; strcpy(b, "x"); memcpy(b + 1, "yz", 2);
-        snprintf(b + 3, sizeof(b) - 3, "%d", 1); return b[0];]])],
+  CFLAGS="$CFLAGS $tiff_warning_cflags -Wno-unused-macros -Werror -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"
+  AC_COMPILE_IFELSE([AC_LANG_SOURCE([[#include <stdio.h>
+#include <string.h>
+int main(void)
+{
+    char b[16];
+    strcpy(b, "x");
+    memcpy(b + 1, "yz", 2);
+    snprintf(b + 3, sizeof(b) - 3, "%d", 1);
+    return b[0];
+}]])],
     [tiff_ok=yes], [tiff_ok=no])
   CFLAGS="$tiff_save_CFLAGS"
   AC_MSG_RESULT([$tiff_ok])
@@ -1494,7 +1724,7 @@ if test "$enable_hardening" = "yes" && test "$GCC" = "yes" && \
 
   dnl Bounds and precondition checks in the C++ standard library (libstdc++
   dnl and libc++); neither changes the ABI.
-  if test "$HAVE_CXX" = "yes"; then
+  if test "$tiff_cxx_used" = "yes"; then
     CXXFLAGS="$CXXFLAGS -D_GLIBCXX_ASSERTIONS"
     case "$CPPFLAGS $CXXFLAGS" in
       *_LIBCPP_HARDENING_MODE*) ;;
@@ -1524,6 +1754,16 @@ elif test "$enable_hardening" = "yes"; then
 else
   tiff_hardening_summary="disabled"
 fi
+
+dnl ---------------------------------------------------------------------------
+dnl Add the compiler warning flags checked above, now that all of the
+dnl compilation checks are done.
+dnl ---------------------------------------------------------------------------
+
+if test "$enable_fatal_warnings" = "yes" && test "$GCC" = "yes"; then
+  tiff_warning_cflags="$tiff_warning_cflags -Werror"
+fi
+CFLAGS="$CFLAGS$tiff_warning_cflags"
 
 AC_SUBST(LIBDIR)
 
@@ -1578,6 +1818,10 @@ LOC_MSG([  Enable counted_by annotations:      ${enable_counted_by}])
 LOC_MSG([  Enable runtime linker paths:        ${HAVE_RPATH}])
 LOC_MSG([  Enable linker symbol versioning:    ${have_ld_version_script}])
 LOC_MSG([  Hardening flags:                    ${tiff_hardening_summary}])
+LOC_MSG([  Extra compiler warnings:            ${enable_extra_warnings}])
+LOC_MSG([  Broken compiler warnings:           ${enable_broken_warnings}])
+LOC_MSG([  Fatal compiler warnings:            ${enable_fatal_warnings}])
+LOC_MSG([  C++ compatibility warnings:         ${enable_cxx_compat_warnings}])
 LOC_MSG([  Support Microsoft Document Imaging: ${HAVE_MDI}])
 LOC_MSG([  Use Win32 IO:                       ${win32_io_ok}])
 LOC_MSG()

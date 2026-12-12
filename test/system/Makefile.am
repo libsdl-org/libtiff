@@ -4,7 +4,7 @@ AUTOMAKE_OPTIONS = 1.11 color-tests parallel-tests foreign
 EXTRA_DIST = CMakeLists.txt run-extended.sh generate-corpus-reference.py
 
 if TIFF_UNITTESTS
-AM_CXXFLAGS = -std=gnu++20
+AM_CXXFLAGS = -std=gnu++20 $(TIFF_CXX_WARNINGS)
 AM_CPPFLAGS = -I$(top_srcdir)/libtiff -I$(top_builddir)/libtiff $(GTEST_CFLAGS) \
     -DTIFFTEST_CORPUS_DIR='"$(abs_top_srcdir)/test/images/corpus"'
 

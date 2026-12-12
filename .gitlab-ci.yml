@@ -94,7 +94,7 @@ linux-ac:
   script:
     - sh build/gitlab-ci autoconf
   after_script:
-    - 'cat autoconf-build/test/test-suite.log'
+    - 'for f in autoconf-build/test/unit/test-suite.log autoconf-build/test/system/test-suite.log; do if test -f "$f"; then cat "$f"; fi; done'
   artifacts:
     name: distribution
     paths:
@@ -108,7 +108,7 @@ linux-ac-old:
   script:
     - sh build/gitlab-ci autoconf-minimal
   after_script:
-    - 'cat autoconf-build/test/test-suite.log'
+    - 'for f in autoconf-build/test/unit/test-suite.log autoconf-build/test/system/test-suite.log; do if test -f "$f"; then cat "$f"; fi; done'
 
 linux-cmake-static:
   stage: build

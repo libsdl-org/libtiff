@@ -140,13 +140,17 @@ endforeach()
 if(NOT CMAKE_CROSSCOMPILING)
   add_executable(tiff_mkg3states ../placeholder.h)
   target_sources(tiff_mkg3states PRIVATE mkg3states.c ../libtiff/tif_fax3.h)
-  target_link_libraries(tiff_mkg3states tiff tiff_port)
+  # Only the libtiff headers are needed, not the library.
+  target_include_directories(tiff_mkg3states PRIVATE
+          "${PROJECT_SOURCE_DIR}/libtiff"
+          "${PROJECT_BINARY_DIR}/libtiff")
+  target_link_libraries(tiff_mkg3states tiff_port)
 
+  # Regenerate libtiff/tif_fax3sm.c in the source tree.
   add_custom_target(tiff_faxtable
           DEPENDS tiff_mkg3states
-          COMMAND ${CMAKE_COMMAND} -E rm "tif_fax3sm.c"
-          COMMAND tiff_mkg3states -b -c const "tif_fax3sm.c"
-          WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+          COMMAND ${CMAKE_COMMAND} -E rm -f "${PROJECT_SOURCE_DIR}/libtiff/tif_fax3sm.c"
+          COMMAND tiff_mkg3states -b -c const "${PROJECT_SOURCE_DIR}/libtiff/tif_fax3sm.c")
 endif()
 
 # rgb2ycbcr and thumbnail are intended to *NOT* be installed. They are for
