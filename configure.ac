@@ -1492,7 +1492,9 @@ if test "$GCC" = "yes"; then
     dnl before them, and of -Wuse-after-free from -Wall (level 5 of
     dnl -Wimplicit-fallthrough accepts only the attribute, TIFF_FALLTHROUGH,
     dnl not a comment; -Wformat-truncation=2 is not used, as it assumes a
-    dnl float printed with %f can need over 300 characters), -Wstack-usage
+    dnl float printed with %f can need over 300 characters; level 2 of
+    dnl -Wstrict-aliasing also reports a cast of an object's address to
+    dnl another pointer type that is then dereferenced), -Wstack-usage
     dnl (also counting alloca() and variable-length arrays), and
     dnl -Wcast-align=strict (GCC otherwise warns only for strict-alignment
     dnl targets).
@@ -1519,7 +1521,7 @@ if test "$GCC" = "yes"; then
       -Wcomma -Wunreachable-code-break -Wused-but-marked-unused \
       -Wextra-semi-stmt \
       -Wimplicit-fallthrough=5 -Wformat-overflow=2 -Wuse-after-free=3 \
-      -Wunused-const-variable=2 -Wstack-usage=65536 \
+      -Wunused-const-variable=2 -Wstrict-aliasing=2 -Wstack-usage=65536 \
       -Wcast-align -Wcast-align=strict -Wcast-qual],
       [tiff_warning_cflags])
   fi
