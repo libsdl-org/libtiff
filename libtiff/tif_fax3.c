@@ -2533,8 +2533,8 @@ int TIFFInitCCITTFax3(TIFF *tif, int scheme)
  * custom callback that explicitly supports it. Can recover bad row lengths
  * with diagnostics and counter limits; an EOL/EOFB code ends decoding of the
  * strile. Updates run/reference arrays, line/bit state and raw cursors;
- * failure can leave a partially filled current row and earlier output. The
- * "Buffer overrun detected" failure returns without committing the cached
+ * failure can leave a partially filled current row and earlier output.
+ * Every failure, including "Buffer overrun detected", commits the cached
  * bit and raw cursor state. Decoding stops once every requested row is
  * decoded, without reading further, so a strile that lacks its EOFB code
  * still decodes successfully. Premature end of data or an early EOL/EOFB
@@ -2594,13 +2594,15 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
         {
             goto EOFG4;
         }
-        if (((lastx + 7) >> 3) > (int)occ) /* check for buffer overrun */
+        /* check for buffer overrun; occ is positive in this loop */
+        if ((((uint64_t)(uint32_t)lastx + 7) >> 3) > (uint64_t)occ)
         {
             Fax3ClearUnwritten(has_buf, buf, occ);
             TIFFErrorExtR(tif, module,
                           "Buffer overrun detected : %" TIFF_SSIZE_FORMAT
                           " bytes available, %d bits needed",
                           occ, lastx);
+            UNCACHE_STATE(tif, sp);
             return -1;
         }
         (*sp->fill)(buf, thisrun, pa, (uint32_t)lastx);
@@ -2624,13 +2626,15 @@ static int Fax4Decode(TIFF *tif, uint8_t *buf, tmsize_t occ, uint16_t s)
 #endif
         ClrBits(13);
         NOTE_RUNS_USED(sp);
-        if (((lastx + 7) >> 3) > (int)occ) /* check for buffer overrun */
+        /* check for buffer overrun; occ is positive in this loop */
+        if ((((uint64_t)(uint32_t)lastx + 7) >> 3) > (uint64_t)occ)
         {
             Fax3ClearUnwritten(has_buf, buf, occ);
             TIFFErrorExtR(tif, module,
                           "Buffer overrun detected : %" TIFF_SSIZE_FORMAT
                           " bytes available, %d bits needed",
                           occ, lastx);
+            UNCACHE_STATE(tif, sp);
             return -1;
         }
         /*
