@@ -1226,6 +1226,16 @@ if test "x$enable_opengl" != "xno" ; then
       -a "$no_glu" != "yes" -a "$no_glut" != "yes" ; then
     HAVE_OPENGL=yes
   fi
+
+  dnl Treat the OpenGL headers as system headers, as CMake does for the
+  dnl include directories of imported targets, so that the warning options
+  dnl (with --enable-fatal-warnings) do not apply to them: freeglut's
+  dnl headers, for example, trip -Wundef.
+  if test "$HAVE_OPENGL" = "yes" && test "$GCC" = "yes" ; then
+    GL_CFLAGS=$(echo " $GL_CFLAGS" | sed -e 's/ -I */ -isystem /g' -e 's/^ //')
+    GLU_CFLAGS=$(echo " $GLU_CFLAGS" | sed -e 's/ -I */ -isystem /g' -e 's/^ //')
+    GLUT_CFLAGS=$(echo " $GLUT_CFLAGS" | sed -e 's/ -I */ -isystem /g' -e 's/^ //')
+  fi
 fi
 
 if test "x$enable_opengl" = "xyes" -a "$HAVE_OPENGL" != "yes" ; then
