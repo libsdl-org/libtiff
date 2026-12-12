@@ -1491,7 +1491,7 @@ TIFF_ARG_ENABLE_YESNO([cxx-compat-warnings],
 		      [enable_cxx_compat_warnings])
 
 tiff_warning_cflags=
-tiff_test_cxx_warnings=
+tiff_cxx_warnings=
 if test "$GCC" = "yes"; then
   TIFF_CHECK_CC_FLAGS([-Wall -Winline -Wformat-security -Wpointer-arith \
     -Wdisabled-optimization -Wno-unknown-pragmas -fstrict-aliasing],
@@ -1543,17 +1543,18 @@ if test "$GCC" = "yes"; then
     TIFF_CHECK_CC_FLAGS([-Wc++-compat], [tiff_warning_cflags])
   fi
 
-  dnl The C++ unit and system tests; see test/unit/CMakeLists.txt.  GCC
-  dnl before 13 reports false -Wstringop-overread warnings inside
+  dnl The C++ sources: the libtiffxx stream API and the unit and system
+  dnl tests; see tiff_cxx_warning_flags() in cmake/CompilerChecks.cmake.
+  dnl GCC before 13 reports false -Wstringop-overread warnings inside
   dnl libstdc++'s std::vector::insert when optimising.
-  tiff_test_cxx_warnings="-Wall"
+  tiff_cxx_warnings="-Wall"
   if test "$enable_extra_warnings" = "yes"; then
-    tiff_test_cxx_warnings="$tiff_test_cxx_warnings -Wextra"
+    tiff_cxx_warnings="$tiff_cxx_warnings -Wextra"
   fi
   if test "$enable_fatal_warnings" = "yes"; then
-    tiff_test_cxx_warnings="$tiff_test_cxx_warnings -Werror"
+    tiff_cxx_warnings="$tiff_cxx_warnings -Werror"
   fi
-  if test "$TIFF_UNITTESTS" = "yes"; then
+  if test "$HAVE_CXX" = "yes" || test "$TIFF_UNITTESTS" = "yes"; then
     AC_LANG_PUSH([C++])
     AC_MSG_CHECKING([whether $CXX is GCC older than 13])
     AC_COMPILE_IFELSE([AC_LANG_PROGRAM([], [[
@@ -1563,13 +1564,13 @@ if test "$GCC" = "yes"; then
 ]])], [tiff_ok=yes], [tiff_ok=no])
     AC_MSG_RESULT([$tiff_ok])
     if test "$tiff_ok" = "yes"; then
-      tiff_test_cxx_warnings="$tiff_test_cxx_warnings -Wno-stringop-overread"
+      tiff_cxx_warnings="$tiff_cxx_warnings -Wno-stringop-overread"
     fi
     AC_LANG_POP([C++])
   fi
 fi
-TIFF_TEST_CXX_WARNINGS="$tiff_test_cxx_warnings"
-AC_SUBST([TIFF_TEST_CXX_WARNINGS])
+TIFF_CXX_WARNINGS="$tiff_cxx_warnings"
+AC_SUBST([TIFF_CXX_WARNINGS])
 
 dnl ---------------------------------------------------------------------------
 

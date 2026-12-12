@@ -107,6 +107,9 @@ libtiff_la_SOURCES = \
 
 libtiffxx_la_SOURCES = \
 	tif_stream.cxx
+# The C++ equivalents of the configure warning options, which apply to C
+# only (as in CMake).
+libtiffxx_la_CXXFLAGS = $(AM_CXXFLAGS) $(TIFF_CXX_WARNINGS)
 
 if WIN32_IO
 EXTRA_DIST += tif_unix.c

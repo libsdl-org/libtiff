@@ -420,6 +420,9 @@ if(CXX_SUPPORT)
   target_sources(tiffxx PRIVATE
           ${tiffxx_HEADERS}
           tif_stream.cxx)
+  # The C++ equivalents of the warning options, which apply to C only.
+  tiff_cxx_warning_flags(tiffxx_warnings)
+  target_compile_options(tiffxx PRIVATE ${tiffxx_warnings})
   target_link_libraries(tiffxx tiff)
   set_target_properties(tiffxx PROPERTIES SOVERSION ${SO_COMPATVERSION})
   set_target_properties(tiffxx PROPERTIES

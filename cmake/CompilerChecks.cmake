@@ -267,3 +267,29 @@ function(tiff_target_compile_as_cxx target_name)
         message(STATUS "C++ compatibility mode: compiling ${target_name} C sources as C++20")
     endif()
 endfunction()
+
+# Warnings for the C++ sources: the libtiffxx stream API (tif_stream.cxx)
+# and the unit and system tests.  The options above apply to C sources only;
+# these are their C++ equivalents.  This is a function, as C++ may be
+# enabled only after this file is included.
+function(tiff_cxx_warning_flags out)
+  set(flags)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
+     CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    list(APPEND flags -Wall)
+    if(extra-warnings)
+      list(APPEND flags -Wextra)
+    endif()
+    if(fatal-warnings)
+      list(APPEND flags -Werror)
+    endif()
+    # GCC 11 reports false -Wstringop-overread warnings inside libstdc++'s
+    # std::vector::insert when optimising (Ubuntu 22.04 Release CI build);
+    # GCC 13 does not.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
+       CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+      list(APPEND flags -Wno-stringop-overread)
+    endif()
+  endif()
+  set(${out} ${flags} PARENT_SCOPE)
+endfunction()
