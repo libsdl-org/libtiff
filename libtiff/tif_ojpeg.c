@@ -4648,6 +4648,9 @@ OJPEGLibjpegJpegSourceMgrSkipInputData(tiff_ojpeg_decompress_struct *cinfo,
 #ifdef _MSC_VER
 #pragma warning(push)
 #pragma warning(disable : 4702) /* unreachable code */
+#elif defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunreachable-code-return"
 #endif
 /**
  * @brief Reject an unexpected dependency restart resynchronization request.
@@ -4674,6 +4677,8 @@ OJPEGLibjpegJpegSourceMgrResyncToRestart(tiff_ojpeg_decompress_struct *cinfo,
 }
 #ifdef _MSC_VER
 #pragma warning(pop)
+#elif defined(__clang__)
+#pragma clang diagnostic pop
 #endif
 
 /**
