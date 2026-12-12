@@ -1511,23 +1511,26 @@ static const unsigned char oneruns[256] = {
  * @brief Align the bits of a first partial byte for a run table lookup.
  * @ingroup libtiff_private_fax
  *
- * Shifts the bits of @p byte from bit offset @p n onwards to the top of the
- * result, and clears any that lie past the end of the bit range. Bits past
- * the end, such as the padding bits of a row's last byte, do not change the
- * run length the caller computes, but leaving them in the table index would
- * make which branch it takes depend on them, and they may be uninitialised
- * (#49).
+ * Shifts the bits of the byte at @p bp from bit offset @p n onwards to the
+ * top of the result, and clears any that lie past the end of the bit range.
+ * Bits past the end, such as the padding bits of a row's last byte, do not
+ * change the run length the caller computes, but leaving them in the table
+ * index would make which branch it takes depend on them, and they may be
+ * uninitialised (#49). The byte is passed by address and masked here, so
+ * that no uninitialised bit is passed or returned by value, which
+ * MemorySanitizer reports even when the function is not inlined.
  *
- * @param[in] byte Byte holding the start of the bit range.
+ * @param[in] bp Borrowed byte holding the start of the bit range,
+ * unchanged.
  * @param[in] n Offset of the first bit in the range, 0 to 7.
  * @param[in] bits Number of bits from that offset to the end of the range,
  * positive.
  * @return Byte value to look up in zeroruns or oneruns.
  */
-static inline unsigned firstByteBits(unsigned char byte, int32_t n,
+static inline unsigned firstByteBits(const unsigned char *bp, int32_t n,
                                      int32_t bits)
 {
-    unsigned v = ((unsigned)byte << n) & 0xffu;
+    unsigned v = ((unsigned)*bp << n) & 0xffu;
 
     if (bits < 8)
     {
@@ -1543,13 +1546,13 @@ static inline unsigned firstByteBits(unsigned char byte, int32_t n,
  * As firstByteBits(), for the byte holding the end of the range, which
  * starts at its most significant bit.
  *
- * @param[in] byte Byte holding the end of the bit range.
+ * @param[in] bp Borrowed byte holding the end of the bit range, unchanged.
  * @param[in] bits Number of bits of the range in this byte, 1 to 7.
  * @return Byte value to look up in zeroruns or oneruns.
  */
-static inline unsigned lastByteBits(unsigned char byte, int32_t bits)
+static inline unsigned lastByteBits(const unsigned char *bp, int32_t bits)
 {
-    return (unsigned)byte & ((0xffu << (8 - bits)) & 0xffu);
+    return (unsigned)*bp & ((0xffu << (8 - bits)) & 0xffu);
 }
 
 /*
@@ -1583,7 +1586,7 @@ static inline int32_t find0span(unsigned char *bp, int32_t bs, int32_t be)
     n = bs & 7;
     if (bits > 0 && n != 0)
     {
-        span = zeroruns[firstByteBits(*bp, n, bits)];
+        span = zeroruns[firstByteBits(bp, n, bits)];
         if (span > 8 - n) /* table value too generous */
         {
             span = 8 - n;
@@ -1646,7 +1649,7 @@ static inline int32_t find0span(unsigned char *bp, int32_t bs, int32_t be)
      */
     if (bits > 0)
     {
-        n = zeroruns[lastByteBits(*bp, bits)];
+        n = zeroruns[lastByteBits(bp, bits)];
         span += (n > bits ? bits : n);
     }
     return (span);
@@ -1678,7 +1681,7 @@ static inline int32_t find1span(unsigned char *bp, int32_t bs, int32_t be)
     n = bs & 7;
     if (bits > 0 && n != 0)
     {
-        span = oneruns[firstByteBits(*bp, n, bits)];
+        span = oneruns[firstByteBits(bp, n, bits)];
         if (span > 8 - n) /* table value too generous */
         {
             span = 8 - n;
@@ -1742,7 +1745,7 @@ static inline int32_t find1span(unsigned char *bp, int32_t bs, int32_t be)
      */
     if (bits > 0)
     {
-        n = oneruns[lastByteBits(*bp, bits)];
+        n = oneruns[lastByteBits(bp, bits)];
         span += (n > bits ? bits : n);
     }
     return (span);
