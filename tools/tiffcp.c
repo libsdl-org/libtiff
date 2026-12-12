@@ -1184,6 +1184,31 @@ static void cpExifWarnMakerNote(TIFF *in)
 }
 
 /*
+ * Return whether tag is in libtiff's EXIF field table.  A field that is
+ * not anonymous is not necessarily an EXIF field: when reading a custom
+ * directory, libtiff also registers known main-IFD tags, such as
+ * DNGVersion, which the output EXIF directory cannot hold.
+ */
+static int cpIsExifTableTag(uint32_t tag)
+{
+    const TIFFFieldArray *exif_fields = _TIFFGetExifFields();
+    uint32_t i;
+
+    if (exif_fields == NULL)
+    {
+        return FALSE;
+    }
+    for (i = 0; i < exif_fields->count; ++i)
+    {
+        if (exif_fields->fields[i].field_tag == tag)
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/*
  * Decide whether an EXIF tag of the directory the input is positioned in
  * can be copied to the output, warning once about each tag that cannot
  * when warn is set.  The MakerNote may hold absolute file offsets that
@@ -1205,7 +1230,7 @@ static int cpExifTagCopyable(TIFF *in, uint32_t tag, int warn)
         }
         return FALSE;
     }
-    if (fip == NULL || TIFFFieldIsAnonymous(fip))
+    if (fip == NULL || TIFFFieldIsAnonymous(fip) || !cpIsExifTableTag(tag))
     {
         if (warn)
         {
