@@ -18,7 +18,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -28,6 +27,14 @@
 #include "tiff_test_support.h"
 #include "tiffio.h"
 #include <iomanip>
+
+/* MemorySanitizer builds can mark individual bits uninitialised. */
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#include <sanitizer/msan_interface.h>
+#define TIFFTEST_HAVE_MSAN 1
+#endif
+#endif
 
 using tifftest::ErrorCapture;
 using tifftest::isDiag;
@@ -166,7 +173,8 @@ std::vector<uint8_t> patternRows(uint32_t width, uint32_t length)
 /* Write `pixels` (packed rows) as a fax image of the given scheme. */
 void writeFaxImage(MemoryTiff &mem, uint16_t compression, uint32_t width,
                    uint32_t length, uint32_t rowsPerStrip,
-                   const uint8_t *pixels, uint32_t group3options = 0)
+                   const std::vector<uint8_t> &pixels,
+                   uint32_t group3options = 0)
 {
     TIFF *w = mem.open("w");
     ASSERT_NE(w, nullptr);
@@ -184,15 +192,6 @@ void writeFaxImage(MemoryTiff &mem, uint16_t compression, uint32_t width,
             << "row " << y;
     }
     TIFFClose(w);
-}
-
-void writeFaxImage(MemoryTiff &mem, uint16_t compression, uint32_t width,
-                   uint32_t length, uint32_t rowsPerStrip,
-                   const std::vector<uint8_t> &pixels,
-                   uint32_t group3options = 0)
-{
-    writeFaxImage(mem, compression, width, length, rowsPerStrip, pixels.data(),
-                  group3options);
 }
 
 /* Read the image back row by row and compare with `pixels`, masking
@@ -1244,8 +1243,8 @@ TEST_F(Fax, EncodersIgnoreRowPaddingBits)
     /* The encoders' output does not depend on the padding bits of each
      * row's final byte, which callers need not initialise.  The run
      * finders now clear them before each table lookup (#49), so that not
-     * even the path taken depends on them.  The padding bits are set, and
-     * then left uninitialised, which MemorySanitizer builds check. */
+     * even the path taken depends on them.  The padding bits are clear and
+     * then set; MemorySanitizer builds also mark them uninitialised. */
     static const struct
     {
         uint16_t compression;
@@ -1282,28 +1281,26 @@ TEST_F(Fax, EncodersIgnoreRowPaddingBits)
             ASSERT_NO_FATAL_FAILURE(writeFaxImage(b, codec.compression, width,
                                                   kLength, kLength, padded,
                                                   codec.g3opts));
-            /* Rows whose padding bits are never written: only the pixel
-             * bits of each final byte are set. */
-            std::unique_ptr<uint8_t[]> uninitialised(new uint8_t[clean.size()]);
-            for (size_t i = 0; i < clean.size(); i++)
-            {
-                if (i % stride == stride - 1)
-                {
-                    uninitialised[i] = static_cast<uint8_t>(
-                        (uninitialised[i] & ~mask) | (clean[i] & mask));
-                }
-                else
-                {
-                    uninitialised[i] = clean[i];
-                }
-            }
-            MemoryTiff c;
-            ASSERT_NO_FATAL_FAILURE(
-                writeFaxImage(c, codec.compression, width, kLength, kLength,
-                              uninitialised.get(), codec.g3opts));
             const std::vector<uint8_t> want = rawStripBytes(a, 0);
             EXPECT_EQ(rawStripBytes(b, 0), want);
+#ifdef TIFFTEST_HAVE_MSAN
+            /* The same rows with only the padding bits of each final byte
+             * marked uninitialised.  Reading an uninitialised byte is
+             * undefined behaviour in C++, so the bytes are initialised and
+             * then their padding bits poisoned. */
+            std::vector<uint8_t> poisoned = clean;
+            for (uint32_t y = 0; y < kLength; y++)
+            {
+                uint8_t shadow = static_cast<uint8_t>(~mask);
+                __msan_partial_poison(&poisoned[y * stride + stride - 1],
+                                      &shadow, 1);
+            }
+            MemoryTiff c;
+            ASSERT_NO_FATAL_FAILURE(writeFaxImage(c, codec.compression, width,
+                                                  kLength, kLength, poisoned,
+                                                  codec.g3opts));
             EXPECT_EQ(rawStripBytes(c, 0), want);
+#endif
         }
     }
 }
