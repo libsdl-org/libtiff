@@ -232,11 +232,12 @@ void roundTripPattern(uint16_t compression, uint32_t rowsPerStrip,
 /* Build a one-IFD fax file around a hand-assembled strip. */
 void buildFaxFile(MemoryTiff &mem, uint16_t compression,
                   const std::vector<uint8_t> &strip, uint32_t width,
-                  uint32_t length, uint32_t rowsPerStrip)
+                  uint32_t length, uint32_t rowsPerStrip,
+                  uint32_t group3options = 0)
 {
     RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
     const uint64_t data = raw.addData(strip.data(), strip.size());
-    raw.addIfd({
+    std::vector<RawTiff::Entry> entries = {
         raw.entryLong(TIFFTAG_IMAGEWIDTH, {width}),
         raw.entryLong(TIFFTAG_IMAGELENGTH, {length}),
         raw.entryShort(TIFFTAG_BITSPERSAMPLE, {1}),
@@ -247,8 +248,127 @@ void buildFaxFile(MemoryTiff &mem, uint16_t compression,
         raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
         raw.entryLong(TIFFTAG_STRIPBYTECOUNTS,
                       {static_cast<uint32_t>(strip.size())}),
-    });
+    };
+    if (group3options != 0)
+    {
+        entries.push_back(
+            raw.entryLong(TIFFTAG_GROUP3OPTIONS, {group3options}));
+    }
+    raw.addIfd(entries);
     mem.data() = raw.bytes();
+}
+
+/* Assemble a strip from code words, most significant bit first. */
+class FaxBits
+{
+  public:
+    void put(uint32_t code, int length)
+    {
+        for (int i = length - 1; i >= 0; i--)
+        {
+            if (nbits_ % 8 == 0)
+            {
+                bytes_.push_back(0);
+            }
+            if ((code >> i) & 1)
+            {
+                bytes_.back() |= static_cast<uint8_t>(0x80 >> (nbits_ % 8));
+            }
+            nbits_++;
+        }
+    }
+    void repeat(uint32_t code, int length, size_t count)
+    {
+        for (size_t i = 0; i < count; i++)
+        {
+            put(code, length);
+        }
+    }
+    /* The strip, with some zero bytes after the last code. */
+    std::vector<uint8_t> bytes() const
+    {
+        std::vector<uint8_t> out = bytes_;
+        out.resize(out.size() + 16, 0);
+        return out;
+    }
+
+  private:
+    std::vector<uint8_t> bytes_;
+    size_t nbits_ = 0;
+};
+
+/* Code words used by the hand-assembled strips below (T.4 and T.6). */
+constexpr uint32_t kMakeup2560 = 0x01F; /* 12 bits, white and black */
+constexpr uint32_t kWhite0 = 0x35;      /* 8 bits */
+constexpr uint32_t kBlack0 = 0x37;      /* 10 bits */
+constexpr uint32_t kHorizontal = 0x1;   /* 3 bits */
+constexpr uint32_t kVL1 = 0x2;          /* 3 bits */
+constexpr uint32_t kEol = 0x001;        /* 12 bits */
+
+/* Long rows of makeup codes need a wide image, and enough rows that the
+ * strip is not rejected as larger than the image could need. */
+constexpr uint32_t kMakeupWidth = 64000; /* a multiple of 2560 */
+constexpr uint32_t kMakeupLength = 40;
+
+/* 838861 makeup codes of 2560 add up to 2^31 + 512, which no longer fits
+ * in the decoder's int run position. */
+constexpr size_t kWrapMakeups = 838861;
+
+/* A two-dimensional strip (#1128) whose row 0 is all black, so that row
+ * 1's reference line starts with a zero-length white run.  Row 1 is a
+ * horizontal-mode white run of kWrapMakeups makeup codes, followed by two
+ * VL1 codes.  If the run position wraps negative, each VL1 code moves the
+ * reference cursor back one entry without advancing it again, and the
+ * second reads before the start of the run array.  With group3, each row
+ * starts with an EOL code and the tag bit for 2-D coding. */
+std::vector<uint8_t> makeupWrapStrip(bool group3)
+{
+    FaxBits b;
+    if (group3)
+    {
+        b.put(kEol, 12);
+        b.put(0, 1);
+    }
+    b.put(kHorizontal, 3);
+    b.put(kWhite0, 8);
+    b.repeat(kMakeup2560, 12, kMakeupWidth / 2560);
+    b.put(kBlack0, 10);
+    if (group3)
+    {
+        b.put(kEol, 12);
+        b.put(0, 1);
+    }
+    b.put(kHorizontal, 3);
+    b.repeat(kMakeup2560, 12, kWrapMakeups);
+    b.put(kWhite0, 8);
+    b.put(kBlack0, 10);
+    b.put(kVL1, 3);
+    b.put(kVL1, 3);
+    return b.bytes();
+}
+
+/* Decode the strip of a makeupWrapStrip() file, which fails because the
+ * strip ends long before the last row.  Row 0 is all black and row 1,
+ * whose white run is far longer than the row, is all white. */
+void expectMakeupWrapRejected(uint16_t compression, uint32_t group3options,
+                              bool group3)
+{
+    MemoryTiff mem;
+    buildFaxFile(mem, compression, makeupWrapStrip(group3), kMakeupWidth,
+                 kMakeupLength, kMakeupLength, group3options);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    const size_t stride = rowBytes(kMakeupWidth);
+    std::vector<uint8_t> out(stride * kMakeupLength, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(std::count(out.begin(), out.begin() + stride, 0xFF),
+              static_cast<std::ptrdiff_t>(stride));
+    EXPECT_EQ(std::count(out.begin() + stride, out.begin() + 2 * stride, 0),
+              static_cast<std::ptrdiff_t>(stride));
+    TIFFClose(r);
 }
 
 /* The encoded bytes of strip `strip` of the file held by `mem`. */
@@ -839,6 +959,52 @@ TEST_F(Fax3, RunArrayOverflowFailsAndZeroFills)
     {
         EXPECT_EQ(out[i], 0) << "byte " << i;
     }
+    TIFFClose(r);
+}
+
+TEST_F(Fax4, MakeupCodesDoNotMoveBeforeTheReferenceRuns)
+{
+    /* Regression test for #1128: enough horizontal-mode makeup codes
+     * wrapped the run position negative, after which VL codes read
+     * before the start of the run array. */
+    expectMakeupWrapRejected(COMPRESSION_CCITTFAX4, 0, false);
+}
+
+TEST_F(Fax3, MakeupCodesDoNotMoveBeforeTheReferenceRuns)
+{
+    /* Regression test for #1128, as above, through the Group 3 2-D
+     * decoder. */
+    expectMakeupWrapRejected(COMPRESSION_CCITTFAX3, GROUP3OPT_2DENCODING, true);
+}
+
+TEST_F(FaxRle, LongBlackRunDoesNotOverflow)
+{
+    /* Regression test for #1138: a black run of 900000 makeup codes of
+     * 2560 overflowed the signed run length in the one-dimensional
+     * decoder.  Its length now stops growing once it passes the end of
+     * the row.  As for any run that is too long, the decoder warns about
+     * the line length and drops the run, so the row is all white.  The
+     * read fails because the strip ends before the last row. */
+    FaxBits b;
+    b.put(kWhite0, 8);
+    b.repeat(kMakeup2560, 12, 900000);
+    b.put(kBlack0, 10);
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTRLE, b.bytes(), kMakeupWidth,
+                 kMakeupLength, kMakeupLength);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    const size_t stride = rowBytes(kMakeupWidth);
+    std::vector<uint8_t> out(stride * kMakeupLength, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_EQ(std::count(out.begin(), out.begin() + stride, 0),
+              static_cast<std::ptrdiff_t>(stride));
+    ASSERT_FALSE(capture.warnings().empty());
+    EXPECT_TRUE(isDiag(capture.warnings()[0], "Fax3DecodeRLE",
+                       {"Line length mismatch"}));
     TIFFClose(r);
 }
 

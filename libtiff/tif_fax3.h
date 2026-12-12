@@ -469,21 +469,23 @@ static const char *StateNames[] = {
     } while (0)
 
 /**
+ * @def ADD_MAKEUP(param)
  * @brief Accumulate a makeup code into the current run, saturating at
  * lastx + 1.
+ * @ingroup libtiff_private_fax
+ *
+ * a0 is the sum of the runs stored so far plus RunLength, so adding the
+ * same clamped delta to both keeps them in lockstep and bounds each by
+ * lastx + 1. Once the run passes the end of the row, further makeup codes
+ * cannot change the decoded row: CLEANUP_RUNS() reports the bad length and
+ * drops the run, however long it is. So there is no need to accumulate the
+ * true total, and an unbounded sequence of makeup codes can no longer
+ * overflow a0 and RunLength (signed overflow in the 1D black loop, and
+ * wraparound to negative positions in the other loops, #1138). A negative
+ * a0 also let VL codes in EXPAND2D() move pb before the reference runs
+ * (#1128).
  *
  * @param[in] param Makeup code run length to add.
- *
- * Accumulate a makeup code into the current run, saturating at
- * lastx + 1.  a0 is the sum of the runs stored so far plus RunLength,
- * so adding the same clamped delta to both keeps them in lockstep and
- * bounds each by lastx + 1.  Once the run exceeds the row width,
- * further makeup codes cannot change the decoded row (CLEANUP_RUNS
- * truncates it to lastx and reports the bad length), so there is no
- * need to accumulate the true total: an unbounded sequence of makeup
- * codes would otherwise overflow a0 and RunLength (signed overflow in
- * the 1D black loop, wraparound to negative run lengths in the other
- * loops).
  */
 #define ADD_MAKEUP(param)                                                      \
     do                                                                         \
@@ -743,7 +745,8 @@ static const char *StateNames[] = {
                     break;                                                     \
                 case S_VL:                                                     \
                     CHECK_b1;                                                  \
-                    if (b1 < (int)((uint32_t)a0 + TabEnt->Param))              \
+                    if (b1 < (int)((uint32_t)a0 + TabEnt->Param) ||            \
+                        pb <= sp->refruns)                                     \
                     {                                                          \
                         unexpected("VL", a0);                                  \
                         goto eol2d;                                            \
@@ -1128,8 +1131,10 @@ static const char *StateNames[] = {
  *
  * An invalid code is reported by unexpected() (incrementing
  * sp->unexpectedReachedCount) and an uncompressed-mode extension by
- * extension(); both end the row. An EOL code sets EOLcnt to 1 and ends the
- * row. At the end of input it warns through prematureEOF() (incrementing
+ * extension(); both end the row. A left vertical-mode code that would put
+ * a1 before a0, or move pb before the start of the reference runs, is
+ * reported as unexpected in the same way. An EOL code sets EOLcnt to 1 and ends
+ * the row. At the end of input it warns through prematureEOF() (incrementing
  * sp->eofReachedCount), runs CLEANUP_RUNS() and jumps to @p eoflab. If the
  * current or reference run array would overflow it reports "Buffer
  * overflow" with TIFFErrorExtR() and jumps to the enclosing function's
