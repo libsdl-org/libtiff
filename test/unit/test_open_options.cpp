@@ -1180,8 +1180,9 @@ TEST(OpenOptionsMemLimits, LimitsStopDirectoryTraversalWithoutLeaks)
             /* TIFFReadDirectory() exceeds the single limit when
              * TIFFHashSetRehash() grows the table.  Accounting stays on
              * so TIFFCleanup can detect leaks; the cumulative limit is
-             * far above what this fixture can allocate. */
-            TIFFOpenOptionsSetMaxSingleMemAlloc(opts, limit);
+             * far above what this fixture can allocate. The single limit
+             * also covers rehashing when the bucket pointers are 32-bit. */
+            TIFFOpenOptionsSetMaxSingleMemAlloc(opts, 8192);
             TIFFOpenOptionsSetMaxCumulatedMemAlloc(opts, 16 * 1024 * 1024);
         }
         else

@@ -124,6 +124,31 @@ linux-cmake-c-only:
   script:
     - sh build/gitlab-ci cmake "Ninja" Debug conly
 
+# Native i386 coverage using the multilib compiler, codecs and GoogleTest
+# in the Ubuntu 26.04 image. Keep extra warnings visible while the
+# remaining 32-bit warnings in #1002 are being fixed.
+linux-cmake-i386:
+  stage: build
+  rules:
+    - if: '$CI_PROJECT_PATH == "libtiff/libtiff"'
+  variables:
+    CC: gcc
+    CXX: g++
+    CFLAGS: -m32
+    CXXFLAGS: -m32
+    PKG_CONFIG_LIBDIR: /usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig
+  script:
+    # The image has no i386 LERC or OpenGL development packages.
+    - >-
+      cmake -S . -B cmake-build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+      -DCMAKE_LIBRARY_ARCHITECTURE=i386-linux-gnu
+      '-DCMAKE_IGNORE_PREFIX_PATH=/usr/lib/x86_64-linux-gnu;/lib/x86_64-linux-gnu'
+      -Dlerc=OFF -Dtiff-opengl=OFF -Dunit-tests=ON
+      -Dfatal-warnings=OFF -Dextra-warnings=ON -DCMAKE_UNITY_BUILD=OFF
+    - grep -qx '#define SIZEOF_SIZE_T 4' cmake-build/libtiff/tif_config.h
+    - cmake --build cmake-build
+    - ctest --test-dir cmake-build --output-on-failure -j "$(getconf _NPROCESSORS_ONLN)"
+
 # Oldest supported toolchain, CMake and Doxygen (Ubuntu 24.04 provides
 # GCC 13, CMake 3.28 and Doxygen 1.9.8).
 linux-cmake-old:

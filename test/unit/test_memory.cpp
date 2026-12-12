@@ -420,7 +420,8 @@ TEST(Memory, CumulatedAllocLimitNeverLeavesNullTagValue)
 
 TEST(Memory, FailedSetFieldDoesNotInstallTag)
 {
-    std::string description(999, 'x');
+    constexpr tmsize_t limit = 2000;
+    const std::string description(static_cast<size_t>(limit), 'x');
     MemoryTiff mem;
 
     /* TIFFPrintDirectory() needs memory for the InkSet value; its sink is
@@ -433,12 +434,11 @@ TEST(Memory, FailedSetFieldDoesNotInstallTag)
      * description no longer fits, a subsequently failing TIFFSetField()
      * must not leave the tag reported as set. */
     bool descriptionRejected = false;
-    for (size_t len = 0; len < description.size() && !descriptionRejected;
+    for (size_t len = 0; len <= description.size() && !descriptionRejected;
          len++)
     {
         ErrorCapture cap;
-        TIFFOpenOptionsSetMaxCumulatedMemAlloc(
-            cap.options(), 2 * (static_cast<tmsize_t>(description.size()) + 1));
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(cap.options(), limit);
         TiffPtr tif = adopt(mem.open("w", cap.options()));
         ASSERT_NE(tif, nullptr);
         const std::string prefix = description.substr(0, len);

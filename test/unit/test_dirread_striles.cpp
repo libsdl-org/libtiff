@@ -41,6 +41,11 @@ using tifftest::isDiag;
 using tifftest::MemoryTiff;
 using tifftest::RawTiff;
 
+/* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
+using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
+
+TiffPtr adopt(TIFF *tif) { return TiffPtr(tif, &TIFFClose); }
+
 /* True if any of msgs is a diagnostic from module containing phrases. */
 bool hasDiag(const std::vector<std::string> &msgs, const std::string &module,
              std::initializer_list<std::string> phrases)
@@ -648,6 +653,36 @@ TEST(BigTiffChopping, HugeContiguousStripsAreRechopped)
     TIFFClose(tif);
 }
 
+// Check the unchanged strip layout when it fits in tmsize_t. Otherwise,
+// opening the directory must fail because the full strip cannot be read.
+void expectUnchoppedHugeStripFile(uint32_t length,
+                                  const std::vector<uint64_t> &offsets,
+                                  const char *mode)
+{
+    MemoryTiff mem;
+    const std::vector<uint64_t> counts(offsets.size(), kHugeStripBytes);
+    buildHugeStripFile(mem, length, kHugeRps, offsets, counts);
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open(mode, cap.options()));
+    if (kHugeStripBytes > static_cast<uint64_t>(TIFF_TMSIZE_T_MAX))
+    {
+        EXPECT_EQ(tif, nullptr);
+        EXPECT_TRUE(
+            hasDiag(cap.errors(), "TIFFStripSize", {"Integer overflow"}))
+            << joined(cap.errors());
+        return;
+    }
+
+    ASSERT_NE(tif, nullptr) << joined(cap.errors());
+    uint32_t rps = 0;
+    ASSERT_EQ(TIFFGetField(tif.get(), TIFFTAG_ROWSPERSTRIP, &rps), 1);
+    EXPECT_EQ(rps, kHugeRps);
+    expectStrileLayout(tif.get(), {offsets, counts});
+    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
+    EXPECT_TRUE(cap.warnings().empty()) << joined(cap.warnings());
+}
+
 TEST(BigTiffChopping, GapBetweenMiddleStripsPreventsRechop)
 {
     /* A hole between strip 0 and strip 1 fails the contiguity guard, and
@@ -657,26 +692,7 @@ TEST(BigTiffChopping, GapBetweenMiddleStripsPreventsRechop)
     const std::vector<uint64_t> offsets = {
         kHugeBase, kHugeBase + kHugeStripBytes + kGap,
         kHugeBase + 2 * kHugeStripBytes + kGap};
-    MemoryTiff mem;
-    buildHugeStripFile(mem, kLength, kHugeRps, offsets,
-                       {kHugeStripBytes, kHugeStripBytes, kHugeStripBytes});
-
-    ErrorCapture cap;
-    TIFF *tif = mem.open("rC", cap.options());
-    ASSERT_NE(tif, nullptr);
-    EXPECT_EQ(TIFFNumberOfStrips(tif), 3u);
-    uint32_t rps = 0;
-    ASSERT_EQ(TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rps), 1);
-    EXPECT_EQ(rps, kHugeRps);
-    for (uint32_t s = 0; s < 3; s++)
-    {
-        EXPECT_EQ(TIFFGetStrileOffset(tif, s), offsets[s]) << "strip " << s;
-        EXPECT_EQ(TIFFGetStrileByteCount(tif, s), kHugeStripBytes)
-            << "strip " << s;
-    }
-    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
-    EXPECT_TRUE(cap.warnings().empty()) << joined(cap.warnings());
-    TIFFClose(tif);
+    expectUnchoppedHugeStripFile(kLength, offsets, "rC");
 }
 
 TEST(BigTiffChopping, GapBeforeLastStripPreventsRechop)
@@ -693,26 +709,7 @@ TEST(BigTiffChopping, GapBeforeLastStripPreventsRechop)
     constexpr uint64_t kGap = 4096;
     const std::vector<uint64_t> offsets = {kHugeBase,
                                            kHugeBase + kHugeStripBytes + kGap};
-    MemoryTiff mem;
-    buildHugeStripFile(mem, kLength, kHugeRps, offsets,
-                       {kHugeStripBytes, kHugeStripBytes});
-
-    ErrorCapture cap;
-    TIFF *tif = mem.open("rC", cap.options());
-    ASSERT_NE(tif, nullptr);
-    EXPECT_EQ(TIFFNumberOfStrips(tif), 2u);
-    uint32_t rps = 0;
-    ASSERT_EQ(TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rps), 1);
-    EXPECT_EQ(rps, kHugeRps);
-    for (uint32_t s = 0; s < 2; s++)
-    {
-        EXPECT_EQ(TIFFGetStrileOffset(tif, s), offsets[s]) << "strip " << s;
-        EXPECT_EQ(TIFFGetStrileByteCount(tif, s), kHugeStripBytes)
-            << "strip " << s;
-    }
-    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
-    EXPECT_TRUE(cap.warnings().empty()) << joined(cap.warnings());
-    TIFFClose(tif);
+    expectUnchoppedHugeStripFile(kLength, offsets, "rC");
 }
 
 TEST(BigTiffChopping, GapBeforeLastOfThreeStripsPreventsRechop)
@@ -724,26 +721,7 @@ TEST(BigTiffChopping, GapBeforeLastOfThreeStripsPreventsRechop)
     const std::vector<uint64_t> offsets = {
         kHugeBase, kHugeBase + kHugeStripBytes,
         kHugeBase + 2 * kHugeStripBytes + kGap};
-    MemoryTiff mem;
-    buildHugeStripFile(mem, kLength, kHugeRps, offsets,
-                       {kHugeStripBytes, kHugeStripBytes, kHugeStripBytes});
-
-    ErrorCapture cap;
-    TIFF *tif = mem.open("rC", cap.options());
-    ASSERT_NE(tif, nullptr);
-    EXPECT_EQ(TIFFNumberOfStrips(tif), 3u);
-    uint32_t rps = 0;
-    ASSERT_EQ(TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rps), 1);
-    EXPECT_EQ(rps, kHugeRps);
-    for (uint32_t s = 0; s < 3; s++)
-    {
-        EXPECT_EQ(TIFFGetStrileOffset(tif, s), offsets[s]) << "strip " << s;
-        EXPECT_EQ(TIFFGetStrileByteCount(tif, s), kHugeStripBytes)
-            << "strip " << s;
-    }
-    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
-    EXPECT_TRUE(cap.warnings().empty()) << joined(cap.warnings());
-    TIFFClose(tif);
+    expectUnchoppedHugeStripFile(kLength, offsets, "rC");
 }
 
 TEST(BigTiffChopping, ChoppingDisabledKeepsHugeStrips)
@@ -751,26 +729,7 @@ TEST(BigTiffChopping, ChoppingDisabledKeepsHugeStrips)
     constexpr uint32_t kLength = 6000;
     const std::vector<uint64_t> offsets = {kHugeBase,
                                            kHugeBase + kHugeStripBytes};
-    MemoryTiff mem;
-    buildHugeStripFile(mem, kLength, kHugeRps, offsets,
-                       {kHugeStripBytes, kHugeStripBytes});
-
-    ErrorCapture cap;
-    TIFF *tif = mem.open("rc", cap.options());
-    ASSERT_NE(tif, nullptr);
-    EXPECT_EQ(TIFFNumberOfStrips(tif), 2u);
-    uint32_t rps = 0;
-    ASSERT_EQ(TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rps), 1);
-    EXPECT_EQ(rps, kHugeRps);
-    for (uint32_t s = 0; s < 2; s++)
-    {
-        EXPECT_EQ(TIFFGetStrileOffset(tif, s), offsets[s]) << "strip " << s;
-        EXPECT_EQ(TIFFGetStrileByteCount(tif, s), kHugeStripBytes)
-            << "strip " << s;
-    }
-    EXPECT_TRUE(cap.errors().empty()) << joined(cap.errors());
-    EXPECT_TRUE(cap.warnings().empty()) << joined(cap.warnings());
-    TIFFClose(tif);
+    expectUnchoppedHugeStripFile(kLength, offsets, "rc");
 }
 
 /* ===================================================================
@@ -1170,11 +1129,6 @@ TEST(StrileLoading, LazyTransientReadFaultIsRetried)
 
 namespace
 {
-
-/* Owns a TIFF handle so that a failed ASSERT cannot leak it. */
-using TiffPtr = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
-
-TiffPtr adopt(TIFF *tif) { return TiffPtr(tif, &TIFFClose); }
 
 void runDeferStrileLoading(bool classic, int height, bool tiled)
 {
