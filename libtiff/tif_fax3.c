@@ -960,9 +960,9 @@ static int Fax3FixupTags(TIFF *tif)
  * rounded counts and optionally replaces the reference line. Changes
  * decoder dispatch for Group3 2D options. Detected extent/allocation
  * failures diagnose and can leave earlier buffers freed, cached geometry
- * changed or partial new state retained for cleanup. Requires representable
- * rowpixels+1 and signed decoder coordinates in addition to the explicit
- * checks. No payload I/O or caller ownership transfer.
+ * changed or partial new state retained for cleanup. Rejects rows wider than
+ * INT_MAX - 64 pixels, so that the decoders' int row positions cannot
+ * overflow (see ADD_MAKEUP()). No payload I/O or caller ownership transfer.
  *
  * @param[in,out] tif Non-NULL live fax handle with matching geometry/state;
  * serialise operations.
@@ -1014,6 +1014,19 @@ static int Fax3SetupState(TIFF *tif)
                       "Inconsistent number of bytes per row : rowbytes=%" PRId64
                       " rowpixels=%" PRIu32,
                       (int64_t)rowbytes, rowpixels);
+        return (0);
+    }
+    /*
+     * The decoders keep the position in the row (a0) in an int.  A run
+     * may take it past the end of the row before CLEANUP_RUNS() drops the
+     * run: ADD_MAKEUP() stops makeup codes at lastx + 1, and a terminating
+     * code then adds at most 63 more.
+     */
+    if (rowpixels > (uint32_t)INT_MAX - 64)
+    {
+        TIFFErrorExtR(tif, module,
+                      "Row of %" PRIu32 " pixels is too wide for fax coding",
+                      rowpixels);
         return (0);
     }
     sp->rowbytes = rowbytes;

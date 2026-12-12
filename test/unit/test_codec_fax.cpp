@@ -14,6 +14,7 @@
  */
 
 #include <algorithm>
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -975,6 +976,32 @@ TEST_F(Fax3, MakeupCodesDoNotMoveBeforeTheReferenceRuns)
     /* Regression test for #1128, as above, through the Group 3 2-D
      * decoder. */
     expectMakeupWrapRejected(COMPRESSION_CCITTFAX3, GROUP3OPT_2DENCODING, true);
+}
+
+TEST_F(FaxRle, RowTooWideForTheDecoderIsRejected)
+{
+    /* After ADD_MAKEUP() stops a run one pixel past the end of the row, a
+     * terminating code can add up to 63 more to the decoder's int row
+     * position.  The one-dimensional run array is small enough for rows
+     * up to 2147483615 pixels, so setup now rejects rows wider than
+     * INT_MAX - 64, before allocating anything for the row.  The strip
+     * is long enough to pass TIFFFillStrip()'s compression ratio check
+     * for a row of this size. */
+    constexpr uint32_t kWidth = static_cast<uint32_t>(INT_MAX) - 63;
+    const std::vector<uint8_t> strip(1200000, 0);
+    MemoryTiff mem;
+    buildFaxFile(mem, COMPRESSION_CCITTRLE, strip, kWidth, 1, 1);
+    ErrorCapture capture;
+    TIFF *r = mem.open("r", capture.options());
+    ASSERT_NE(r, nullptr);
+    std::vector<uint8_t> out(16, 0xAA);
+    EXPECT_EQ(TIFFReadEncodedStrip(r, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    ASSERT_FALSE(capture.errors().empty());
+    EXPECT_TRUE(isDiag(capture.errors()[0], "Fax3SetupState",
+                       {"too wide for fax coding"}));
+    TIFFClose(r);
 }
 
 TEST_F(FaxRle, LongBlackRunDoesNotOverflow)

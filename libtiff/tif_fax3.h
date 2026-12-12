@@ -483,7 +483,9 @@ static const char *StateNames[] = {
  * overflow a0 and RunLength (signed overflow in the 1D black loop, and
  * wraparound to negative positions in the other loops, #1138). A negative
  * a0 also let VL codes in EXPAND2D() move pb before the reference runs
- * (#1128).
+ * (#1128). A terminating code may then add up to 63 to a0 through
+ * SETVALUE(); Fax3SetupState() limits the row width so that this cannot
+ * overflow.
  *
  * @param[in] param Makeup code run length to add.
  */
