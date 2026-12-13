@@ -3181,18 +3181,25 @@ extern "C"
      *
      * A non-custom tag only has its field bit cleared: stored scalar/array
      * values and codec configuration are not reset, and a shared bit can hide
-     * multiple tags. A custom entry frees its owned value and compacts the
-     * value list without unregistering its descriptor. Marks the directory
-     * dirty even when a known custom value was absent. Does not enforce setter
-     * mutability rules or persist changes. Unknown-tag warnings follow
-     * TIFFFieldWithTag(). No rollback or general resource-reset operation is
-     * provided.
+     * multiple tags. The exception is a set Compression tag: the codec is
+     * released, as when TIFFSetField() changes Compression, together with
+     * its private tags, and no compression (COMPRESSION_NONE, the TIFF
+     * default) is used until Compression is set again. A custom entry frees
+     * its owned value and compacts the value list without unregistering its
+     * descriptor. Marks the directory dirty for every known tag, even when
+     * no value was present. Does not persist changes, or enforce setter
+     * mutability rules except for a set Compression tag, which cannot be
+     * removed once writing has started; unsetting Compression when it is
+     * already absent succeeds and leaves the codec in place. Unknown-tag
+     * warnings follow TIFFFieldWithTag(). No rollback or general
+     * resource-reset operation is provided.
      *
      * @param[in,out] tif Non-NULL live TIFF handle; accessed without internal
      * locking.
      * @param[in] tag Tag number whose descriptor is registered.
      * @return One for a known descriptor even if no value was present; zero for
-     * an unknown tag.
+     * an unknown tag, or for removing a set Compression tag once writing has
+     * started.
      */
     extern int TIFFUnsetField(TIFF *tif, uint32_t tag);
     /**

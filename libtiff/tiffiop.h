@@ -1963,7 +1963,10 @@ extern "C"
      * @ingroup libtiff_private_codecs
      *
      * Assigns no-op setup/close/cleanup, unsupported encode/decode/seek
-     * methods, default sizing, and unknown ratio. Sets tif_decodestatus and
+     * methods, default sizing, and unknown ratio. Restores the default
+     * post-decoding step, the byte swapping (if any) that BitsPerSample and
+     * SampleFormat select, which a codec may have replaced with its own. Sets
+     * tif_decodestatus and
      * tif_encodestatus to TRUE and clears NOBITREV/NOREADRAW/UPSAMPLED, so
      * a codec change does not inherit a previous codec's upsampling. Does not
      * free old state, flush data, allocate, read/write bytes, or report status.
@@ -1973,6 +1976,25 @@ extern "C"
      * are overwritten; serialise access externally.
      */
     extern void _TIFFSetDefaultCompressionState(TIFF *tif);
+    /**
+     * @brief Install the built-in no-compression codec.
+     * @ingroup libtiff_private_codecs
+     *
+     * Resets the codec methods as _TIFFSetDefaultCompressionState() does,
+     * reports a maximum compression ratio of one, and installs the built-in
+     * dump-mode methods. Unlike TIFFSetCompressionScheme() with
+     * COMPRESSION_NONE, it does not consult the codec registry, so an
+     * application codec registered for COMPRESSION_NONE is never used: the
+     * installed codec owns no state and needs no cleanup. Used when
+     * Compression is unset, where the cleared field bit means nothing would
+     * release a stateful codec. Does not change td_compression or field
+     * bits, allocate, perform I/O or report diagnostics, and cannot fail.
+     * Caller must clean up the previous codec first.
+     *
+     * @param[in,out] tif Non-NULL live handle whose codec methods and flags
+     * are overwritten; serialise access externally.
+     */
+    extern void _TIFFSetNoCompressionScheme(TIFF *tif);
     /**
      * @brief Patch an existing field in the current on-file IFD.
      * @ingroup libtiff_private_ifd_writing

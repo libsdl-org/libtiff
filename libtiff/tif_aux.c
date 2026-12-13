@@ -486,6 +486,9 @@ int TIFFVGetFieldDefaulted(TIFF *tif, uint32_t tag, va_list ap)
         case TIFFTAG_SUBFILETYPE:
             *va_arg(ap, uint32_t *) = td->td_subfiletype;
             return (1);
+        case TIFFTAG_COMPRESSION:
+            *va_arg(ap, uint16_t *) = td->td_compression;
+            return (1);
         case TIFFTAG_BITSPERSAMPLE:
             *va_arg(ap, uint16_t *) = td->td_bitspersample;
             return (1);

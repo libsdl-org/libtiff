@@ -236,8 +236,62 @@ static uint64_t _TIFFGetMaxCompressionRatioOne(TIFF *tif)
     return 1; /* no compression */
 }
 
+/**
+ * @brief Select the default post-decoding step for the current samples.
+ * @ingroup libtiff_private_codecs
+ *
+ * Installs the byte-swapping routine that the BitsPerSample and
+ * SampleFormat setters select for a byte-swapped file, or no post-decoding
+ * step when no swapping is needed. Codecs may replace it with their own
+ * step, OJPEG when it is initialised and others when they are set up, so it
+ * is restored when the codec is reset: otherwise a step left by a previous
+ * codec, which may use that codec's freed state, would run after the next
+ * decode (#939). No allocation, I/O, diagnostics or ownership effects.
+ *
+ * @param[in,out] tif Non-NULL live handle whose tif_postdecode is set.
+ */
+static void SetDefaultPostDecode(TIFF *tif)
+{
+    const TIFFDirectory *td = &tif->tif_dir;
+
+    tif->tif_postdecode = _TIFFNoPostDecode;
+    if ((tif->tif_flags & TIFF_SWAB) == 0)
+    {
+        return;
+    }
+    switch (td->td_bitspersample)
+    {
+        case 16:
+            tif->tif_postdecode = _TIFFSwab16BitData;
+            break;
+        case 24:
+            tif->tif_postdecode = _TIFFSwab24BitData;
+            break;
+        case 32:
+            /* A complex integer is two 16-bit values. */
+            tif->tif_postdecode = td->td_sampleformat == SAMPLEFORMAT_COMPLEXINT
+                                      ? _TIFFSwab16BitData
+                                      : _TIFFSwab32BitData;
+            break;
+        case 64:
+            /* A complex value is two 32-bit values. */
+            tif->tif_postdecode =
+                (td->td_sampleformat == SAMPLEFORMAT_COMPLEXINT ||
+                 td->td_sampleformat == SAMPLEFORMAT_COMPLEXIEEEFP)
+                    ? _TIFFSwab32BitData
+                    : _TIFFSwab64BitData;
+            break;
+        case 128: /* two 64-bit values */
+            tif->tif_postdecode = _TIFFSwab64BitData;
+            break;
+        default:
+            break;
+    }
+}
+
 void _TIFFSetDefaultCompressionState(TIFF *tif)
 {
+    SetDefaultPostDecode(tif);
     tif->tif_fixuptags = _TIFFNoFixupTags;
     tif->tif_decodestatus = TRUE;
     tif->tif_setupdecode = _TIFFtrue;
@@ -259,6 +313,13 @@ void _TIFFSetDefaultCompressionState(TIFF *tif)
     tif->tif_deftilesize = _TIFFDefaultTileSize;
     tif->tif_getmaxcompressionratio = _TIFFDefaultGetMaxCompressionRatio;
     tif->tif_flags &= ~(TIFF_NOBITREV | TIFF_NOREADRAW | TIFF_UPSAMPLED);
+}
+
+void _TIFFSetNoCompressionScheme(TIFF *tif)
+{
+    _TIFFSetDefaultCompressionState(tif);
+    tif->tif_getmaxcompressionratio = _TIFFGetMaxCompressionRatioOne;
+    (void)TIFFInitDumpMode(tif, COMPRESSION_NONE);
 }
 
 int TIFFSetCompressionScheme(TIFF *tif, int scheme)
