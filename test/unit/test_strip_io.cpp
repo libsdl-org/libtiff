@@ -954,6 +954,40 @@ TEST(StripIOReadBuffer, LibraryBufferOfSizeZeroFails)
 }
 
 /*
+ * A NULL buffer is allocated at the size rounded up to a multiple of 1024.
+ * A negative size, or one too large to round up within tmsize_t, fails
+ * with "Invalid buffer size" before the old buffer is released (#1036: the
+ * rounded size used to become negative, and the allocation then failed
+ * with a misleading "No space" error).  The handle stays usable.
+ */
+TEST(StripIOReadBuffer, LibraryBufferOfUnroundableSizeFails)
+{
+    const Config c = kGrey;
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeImage(mt, "wl", c));
+
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    for (tmsize_t size :
+         {tmsize_t{-1}, TIFF_TMSIZE_T_MAX - 1022, TIFF_TMSIZE_T_MAX})
+    {
+        const Mark m = mark(cap);
+        EXPECT_EQ(TIFFReadBufferSetup(tif.get(), nullptr, size), 0)
+            << "size " << size;
+        EXPECT_TRUE(anyContains(errorsSince(cap, m), "Invalid buffer size"))
+            << "size " << size;
+        EXPECT_EQ(cap.errors().size(), m.errors + 1) << "size " << size;
+    }
+    const Mark m = mark(cap);
+    for (uint32_t s = 0; s < numStrips(c); s++)
+    {
+        ASSERT_NO_FATAL_FAILURE(expectStrip(tif.get(), c, s));
+    }
+    EXPECT_EQ(cap.errors().size(), m.errors);
+}
+
+/*
  * A caller buffer smaller than a strip is not grown: a read through the
  * buffer fails with "Data buffer too small to hold strip" and zero-fills
  * the destination.
@@ -3246,5 +3280,142 @@ INSTANTIATE_TEST_SUITE_P(Cases, ClearUnwrittenBuffer,
                              }
                              return name;
                          });
+
+struct VirtualStripSource
+{
+    std::vector<uint8_t> head;
+    uint64_t virtualSize = 0;
+    uint64_t pos = 0;
+};
+
+tmsize_t virtualStripRead(thandle_t h, void *buf, tmsize_t size)
+{
+    auto *src = static_cast<VirtualStripSource *>(h);
+    if (size < 0 || src->pos >= src->virtualSize)
+    {
+        return 0;
+    }
+    const uint64_t avail = src->virtualSize - src->pos;
+    const uint64_t req = static_cast<uint64_t>(size);
+    const uint64_t n = std::min(req, avail);
+    auto *dst = static_cast<uint8_t *>(buf);
+    if (src->pos < src->head.size())
+    {
+        const uint64_t fromHead =
+            std::min<uint64_t>(n, src->head.size() - src->pos);
+        std::memcpy(dst, src->head.data() + static_cast<size_t>(src->pos),
+                    static_cast<size_t>(fromHead));
+        if (n > fromHead)
+        {
+            std::memset(dst + static_cast<size_t>(fromHead), 0,
+                        static_cast<size_t>(n - fromHead));
+        }
+    }
+    else
+    {
+        std::memset(dst, 0, static_cast<size_t>(n));
+    }
+    src->pos += n;
+    return static_cast<tmsize_t>(n);
+}
+
+tmsize_t virtualStripWrite(thandle_t, void *, tmsize_t) { return -1; }
+
+toff_t virtualStripSeek(thandle_t h, toff_t off, int whence)
+{
+    auto *src = static_cast<VirtualStripSource *>(h);
+    uint64_t next;
+    if (whence == SEEK_SET)
+    {
+        next = off;
+    }
+    else if (whence == SEEK_CUR)
+    {
+        next = src->pos + off;
+    }
+    else if (whence == SEEK_END)
+    {
+        next = src->virtualSize + off;
+    }
+    else
+    {
+        return static_cast<toff_t>(-1);
+    }
+    src->pos = next;
+    return next;
+}
+
+int virtualStripClose(thandle_t) { return 0; }
+
+toff_t virtualStripSize(thandle_t h)
+{
+    return static_cast<VirtualStripSource *>(h)->virtualSize;
+}
+
+int virtualStripMap(thandle_t, void **, toff_t *) { return 0; }
+
+void virtualStripUnmap(thandle_t, void *, toff_t) {}
+
+TEST(StripRead, OversizedRawBufferRoundupRejected)
+{
+    /* Single-strip PackBits Classic TIFF whose StripByteCounts (0x7FFFFD00)
+     * rounds up to 0x80000000 in TIFFReadAndRealloc() on 32-bit platforms,
+     * overflowing signed tmsize_t after tif_rawdata has already been allocated.
+     */
+    constexpr uint32_t kStripWidth = 268435456U;
+    constexpr uint32_t kOversizedStripBytes = 0x7FFFFD00U;
+
+    tifftest::RawTiff raw(tifftest::RawTiff::ByteOrder::little,
+                          tifftest::RawTiff::Variant::classic);
+    const std::vector<uint8_t> stripData(16, 0);
+    const uint64_t stripOff = raw.addData(stripData.data(), stripData.size());
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {kStripWidth}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {1}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_PACKBITS}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(stripOff)}),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {kOversizedStripBytes}),
+    });
+
+    VirtualStripSource src;
+    src.head = raw.bytes();
+    src.virtualSize = uint64_t{3} << 30;
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFClientOpenExt(
+        "virtual-strip-roundup", "rm", &src, virtualStripRead,
+        virtualStripWrite, virtualStripSeek, virtualStripClose,
+        virtualStripSize, virtualStripMap, virtualStripUnmap, cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFStripSize(tif.get()), static_cast<tmsize_t>(kStripWidth));
+    ASSERT_EQ(TIFFReadBufferSetup(tif.get(), nullptr, 1024), 1);
+    ASSERT_NE(tif->tif_rawdata, nullptr);
+
+    if (static_cast<uint64_t>(kOversizedStripBytes) <=
+        static_cast<uint64_t>(TIFF_TMSIZE_T_MAX) - 1023U)
+    {
+        GTEST_SKIP() << "rounded strip size fits in tmsize_t on this platform";
+    }
+
+    /* TIFFFillStrip() is not exported; reading the strip reaches it. */
+    std::vector<uint8_t> out(16);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif.get(), 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              -1);
+    bool foundInvalidSize = false;
+    for (const auto &msg : cap.errors())
+    {
+        if (isDiag(msg, "TIFFFillStrip", {"Invalid buffer size"}))
+        {
+            foundInvalidSize = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(foundInvalidSize);
+}
 
 } // namespace

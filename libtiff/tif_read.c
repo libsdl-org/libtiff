@@ -122,6 +122,12 @@ static int TIFFReadAndRealloc(TIFF *tif, tmsize_t size, tmsize_t rawdata_offset,
 #endif
     tmsize_t already_read = 0;
 
+    if (size < 0 || rawdata_offset < 0)
+    {
+        TIFFErrorExtR(tif, module, "Invalid buffer size");
+        return 0;
+    }
+
 #if SIZEOF_SIZE_T != 8
     /* On 32 bit processes, if the request is large enough, check against */
     /* file size */
@@ -147,28 +153,31 @@ static int TIFFReadAndRealloc(TIFF *tif, tmsize_t size, tmsize_t rawdata_offset,
     {
         tmsize_t bytes_read;
         tmsize_t to_read = size - already_read;
+        uint64_t required = (uint64_t)already_read + (uint64_t)to_read +
+                            (uint64_t)rawdata_offset;
 #if SIZEOF_SIZE_T == 8
         if (to_read >= threshold && threshold < MAX_THRESHOLD &&
-            already_read + to_read + rawdata_offset > tif->tif_rawdatasize)
+            (tif->tif_rawdatasize < 0 ||
+             required > (uint64_t)tif->tif_rawdatasize))
         {
             to_read = threshold;
             threshold *= THRESHOLD_MULTIPLIER;
+            required = (uint64_t)already_read + (uint64_t)to_read +
+                       (uint64_t)rawdata_offset;
         }
 #endif
-        if (already_read + to_read + rawdata_offset > tif->tif_rawdatasize)
+        if (tif->tif_rawdatasize < 0 ||
+            required > (uint64_t)tif->tif_rawdatasize)
         {
             uint8_t *new_rawdata;
             tmsize_t new_rawdatasize;
             assert((tif->tif_flags & TIFF_MYBUFFER) != 0);
-            new_rawdatasize = (tmsize_t)TIFFroundup_64(
-                (uint64_t)already_read + (uint64_t)to_read +
-                    (uint64_t)rawdata_offset,
-                1024);
-            if (new_rawdatasize == 0)
+            if (required > (uint64_t)TIFF_TMSIZE_T_MAX - 1023)
             {
                 TIFFErrorExtR(tif, module, "Invalid buffer size");
                 return 0;
             }
+            new_rawdatasize = (tmsize_t)TIFFroundup_64(required, 1024);
             new_rawdata = (uint8_t *)_TIFFreallocExt(tif, tif->tif_rawdata,
                                                      new_rawdatasize);
             if (new_rawdata == 0)

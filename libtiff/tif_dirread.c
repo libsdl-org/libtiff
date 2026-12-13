@@ -11779,15 +11779,13 @@ static int _TIFFFetchStrileValue(TIFF *tif, uint32_t strile,
         }
         assert(strile < nStripArrayAllocNew);
         nArraySize64 = (uint64_t)sizeof(uint64_t) * nStripArrayAllocNew;
-        nArraySize = (size_t)(nArraySize64);
-#if SIZEOF_SIZE_T == 4
-        if (nArraySize != nArraySize64)
+        if (nArraySize64 > (uint64_t)TIFF_TMSIZE_T_MAX)
         {
             TIFFErrorExtR(tif, module,
                           "Cannot allocate strip offset and bytecount arrays");
             return 0;
         }
-#endif
+        nArraySize = (size_t)(nArraySize64);
         offsetArray = (uint64_t *)(_TIFFreallocExt(tif, td->td_stripoffset_p,
                                                    (tmsize_t)nArraySize));
         bytecountArray = (uint64_t *)(_TIFFreallocExt(
