@@ -830,12 +830,23 @@ TIFF *TIFFClientOpenExt(const char *name, const char *mode,
                 /* Map through a void * rather than casting &tif_base, which
                  * is a uint8_t *, to void **. */
                 void *base = tif->tif_base;
-                const int mapped = TIFFMapFileContents(tif, &base, &n);
+                int mapped = TIFFMapFileContents(tif, &base, &n);
                 tif->tif_base = (uint8_t *)base;
+                if (mapped && (base == NULL || n > (toff_t)TIFF_TMSIZE_T_MAX))
+                {
+                    /* A mapping with no address, or too large to index
+                     * with tmsize_t, cannot be used: release it and read
+                     * through the I/O procedures instead. */
+                    if (base != NULL)
+                    {
+                        TIFFUnmapFileContents(tif, base, n);
+                    }
+                    tif->tif_base = NULL;
+                    mapped = 0;
+                }
                 if (mapped)
                 {
                     tif->tif_size = (tmsize_t)n;
-                    assert((toff_t)tif->tif_size == n);
                 }
                 else
                 {

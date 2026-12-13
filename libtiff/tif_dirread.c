@@ -8915,7 +8915,10 @@ static uint16_t TIFFFetchDirectory(TIFF *tif, uint64_t diroff,
     {
         tmsize_t m;
         tmsize_t off;
-        if (tif->tif_diroff > (uint64_t)INT64_MAX)
+        /* The mapping size fits in tmsize_t, so this check also keeps the
+         * cast below from truncating a 64-bit offset where tmsize_t is
+         * 32 bits wide. */
+        if (tif->tif_diroff > (uint64_t)tif->tif_size)
         {
             TIFFErrorExtR(tif, module, "Can not read TIFF directory count");
             return (0);

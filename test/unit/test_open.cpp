@@ -88,6 +88,19 @@ struct CountingStream
     int mapCalls = 0;
     int unmapCalls = 0;
 
+    /* What mapProc does; by default it declines. */
+    enum class Map
+    {
+        decline,  /* returns 0 */
+        whole,    /* maps the data */
+        nullBase, /* returns 1 with no address */
+        tooLarge, /* maps the data, reporting a size beyond tmsize_t */
+        prefix    /* maps a separate copy of the first mapPrefix bytes */
+    };
+    Map map = Map::decline;
+    size_t mapPrefix = 0;
+    std::unique_ptr<uint8_t[]> prefixCopy;
+
     static tmsize_t readProc(thandle_t h, void *buf, tmsize_t size)
     {
         auto *s = static_cast<CountingStream *>(h);
@@ -152,12 +165,38 @@ struct CountingStream
         return static_cast<CountingStream *>(h)->data.size();
     }
 
-    /* Declines to map, so the library falls back to read/seek. */
+    /* By default declines to map, so the library falls back to
+     * read/seek; see Map for the other behaviours. */
     static int mapProc(thandle_t h, void **base, toff_t *size)
     {
-        static_cast<CountingStream *>(h)->mapCalls++;
+        auto *s = static_cast<CountingStream *>(h);
+        s->mapCalls++;
         *base = nullptr;
         *size = 0;
+        switch (s->map)
+        {
+            case Map::decline:
+                return 0;
+            case Map::whole:
+                *base = s->data.data();
+                *size = s->data.size();
+                return 1;
+            case Map::nullBase:
+                *size = s->data.size();
+                return 1;
+            case Map::tooLarge:
+                *base = s->data.data();
+                *size = static_cast<toff_t>(TIFF_TMSIZE_T_MAX) + 1;
+                return 1;
+            case Map::prefix:
+                /* A separate allocation, so that a read past it is
+                 * caught by AddressSanitizer. */
+                s->prefixCopy.reset(new uint8_t[s->mapPrefix]);
+                std::memcpy(s->prefixCopy.get(), s->data.data(), s->mapPrefix);
+                *base = s->prefixCopy.get();
+                *size = s->mapPrefix;
+                return 1;
+        }
         return 0;
     }
 
@@ -262,6 +301,103 @@ TEST(ClientOpen, ReadModeTriesToMapAndFallsBackWhenMapDeclines)
     }
     /* Nothing was mapped, so nothing is unmapped on close. */
     EXPECT_EQ(s.unmapCalls, 0);
+}
+
+/*
+ * A map procedure that reports success with no address, or with a size
+ * beyond tmsize_t, gives a mapping the library cannot use.  It used to be
+ * kept, checked only by a debug assert() (#1045); now it is released and
+ * the file is read through the read procedure.
+ */
+TEST(ClientOpen, UnusableMappingFallsBackToReads)
+{
+    for (CountingStream::Map map :
+         {CountingStream::Map::nullBase, CountingStream::Map::tooLarge})
+    {
+        SCOPED_TRACE(static_cast<int>(map));
+        CountingStream s;
+        {
+            TiffPtr tif = adopt(s.open("w"));
+            ASSERT_NE(tif, nullptr);
+            writeImage(tif.get(), 3);
+        }
+        s.map = map;
+        {
+            TiffPtr tif = adopt(s.open("r", /*withMapProcs=*/true));
+            ASSERT_NE(tif, nullptr);
+            EXPECT_EQ(s.mapCalls, 1);
+            EXPECT_EQ(readRow(tif.get()), std::vector<uint8_t>(kWidth, 3));
+        }
+        /* A mapping with an address is released once, at open. */
+        EXPECT_EQ(s.unmapCalls, map == CountingStream::Map::tooLarge ? 1 : 0);
+    }
+}
+
+/*
+ * A mapping shorter than a directory count: walking the directories must
+ * not read past it.  TIFFAdvanceDirectory() computed tif_size - 2, which
+ * wrapped for a one-byte mapping, and read two bytes from it (#1045).
+ */
+TEST(ClientOpen, ShortMappingIsNotReadPast)
+{
+    CountingStream s;
+    {
+        TiffPtr tif = adopt(s.open("w"));
+        ASSERT_NE(tif, nullptr);
+        writeImage(tif.get(), 3);
+    }
+    s.map = CountingStream::Map::prefix;
+    s.mapPrefix = 1;
+    s.pos = 0;
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFClientOpenExt(
+        "counting.tif", "rh", &s, CountingStream::readProc,
+        CountingStream::writeProc, CountingStream::seekProc,
+        CountingStream::closeProc, CountingStream::sizeProc,
+        CountingStream::mapProc, CountingStream::unmapProc, cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), 0u);
+    EXPECT_FALSE(cap.errors().empty());
+}
+
+/*
+ * A BigTIFF whose first directory offset is 4 GiB past the real one.
+ * Where tmsize_t is 32 bits wide, the mapped directory reader truncated
+ * the offset and read the real directory (#1045); the offset lies beyond
+ * the mapping, so no directory may be read on any platform.
+ */
+TEST(ClientOpen, MappedDirectoryOffsetBeyondMappingIsRejected)
+{
+    CountingStream s;
+    {
+        TiffPtr tif = adopt(s.open("w8l"));
+        ASSERT_NE(tif, nullptr);
+        writeImage(tif.get(), 3);
+    }
+    ASSERT_GE(s.data.size(), 16u);
+    ASSERT_EQ(s.data[0], 'I');
+    uint64_t diroff = 0;
+    for (int i = 7; i >= 0; i--)
+    {
+        diroff = (diroff << 8) | s.data[8 + static_cast<size_t>(i)];
+    }
+    diroff += uint64_t{1} << 32;
+    for (size_t i = 0; i < 8; i++)
+    {
+        s.data[8 + i] = static_cast<uint8_t>(diroff >> (8 * i));
+    }
+    s.map = CountingStream::Map::whole;
+    s.pos = 0;
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFClientOpenExt(
+        "counting.tif", "r", &s, CountingStream::readProc,
+        CountingStream::writeProc, CountingStream::seekProc,
+        CountingStream::closeProc, CountingStream::sizeProc,
+        CountingStream::mapProc, CountingStream::unmapProc, cap.options()));
+    uint32_t width = 0;
+    EXPECT_TRUE(tif == nullptr ||
+                TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &width) == 0);
+    EXPECT_EQ(width, 0u);
 }
 
 TEST(ClientOpen, ReadModeWithLowercaseMDoesNotMap)
