@@ -59,9 +59,41 @@ class MemoryTiff
      * as the POSIX I/O functions do.  Faults persist across open(), so
      * they can also target the reads and seeks of the open itself.
      */
-    void failReadsAfter(uint64_t n) { readFailAt_ = readCalls_ + n; }
+    void failReadsAfter(uint64_t n) { failReadsAfter(n, -1); }
+
+    /**
+     * As failReadsAfter(n), but a failing read returns `result` instead of
+     * -1: zero, as some backends do on an error, or a short count, in which
+     * case it transfers at most that many bytes and advances the position
+     * by them.
+     */
+    void failReadsAfter(uint64_t n, tmsize_t result)
+    {
+        readFailAt_ = readCalls_ + n;
+        readFailResult_ = result;
+    }
     void failWritesAfter(uint64_t n) { writeFailAt_ = writeCalls_ + n; }
-    void failSeeksAfter(uint64_t n) { seekFailAt_ = seekCalls_ + n; }
+    void failSeeksAfter(uint64_t n)
+    {
+        seekFailAt_ = seekCalls_ + n;
+        seekFailEnd_ = kNoFault;
+    }
+
+    /**
+     * Fault injection: let the next n seeks succeed, fail the one after
+     * them, and let every later seek succeed again.
+     */
+    void failOneSeekAfter(uint64_t n)
+    {
+        seekFailAt_ = seekCalls_ + n;
+        seekFailEnd_ = seekFailAt_ + 1;
+    }
+
+    /**
+     * Fault injection: make the size procedure return zero, as the native
+     * backends do when the query fails, until resetFaults().
+     */
+    void failSizeQueries() { sizeFails_ = true; }
 
     /** Clear every injected fault; all calls succeed again. */
     void resetFaults()
@@ -69,6 +101,8 @@ class MemoryTiff
         readFailAt_ = kNoFault;
         writeFailAt_ = kNoFault;
         seekFailAt_ = kNoFault;
+        seekFailEnd_ = kNoFault;
+        sizeFails_ = false;
     }
 
     /** Procedure calls (failed ones included) since construction. */
@@ -97,8 +131,13 @@ class MemoryTiff
     uint64_t writeCalls_ = 0;
     uint64_t seekCalls_ = 0;
     uint64_t readFailAt_ = kNoFault;
+    /* Result of a failing read: -1, or at most this many bytes. */
+    tmsize_t readFailResult_ = -1;
     uint64_t writeFailAt_ = kNoFault;
     uint64_t seekFailAt_ = kNoFault;
+    /* First seek call past a one-shot fault; kNoFault for a lasting one. */
+    uint64_t seekFailEnd_ = kNoFault;
+    bool sizeFails_ = false;
     bool mapEnabled_ = false;
     uint64_t mapCalls_ = 0;
     uint64_t unmapCalls_ = 0;

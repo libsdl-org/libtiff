@@ -968,13 +968,15 @@ extern "C"
     {
         /** @brief The value was found (it may still be zero). */
         TIFF_STRILE_OK = 0,
-        /** @brief The metadata is invalid or out of range, an allocation
-         * failed, or the deferred arrays could not be loaded; a later
-         * lookup fails the same way. */
+        /** @brief The metadata is invalid or out of range (including a lazy
+         * page known to extend past the end of the file, or starting beyond
+         * the seek range), an allocation failed, or the deferred arrays
+         * could not be loaded; a later lookup fails the same way. */
         TIFF_STRILE_DATA_ERROR = 1,
-        /** @brief A seek or client read failed while loading a lazy
-         * metadata page; the entry stays unloaded, so a later lookup reads
-         * it again. */
+        /** @brief The seek or read of a lazy metadata page failed or was
+         * short, and the page is not known to lie outside the file (the
+         * file size may be unknown); the entry stays unloaded, so a later
+         * lookup reads it again. */
         TIFF_STRILE_IO_ERROR = 2
     } TIFFStrileStatus;
 

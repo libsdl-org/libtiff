@@ -1474,11 +1474,14 @@ TEST(OjpegDecode, MissingPlaneScanFailsWithoutRescanning)
 
 /*
  * Only a search that read all the data it needed is remembered as failed.
- * A failed client read may succeed next time, so the next strile of the
- * plane searches again; once the search has run out of data, later
- * striles of the plane fail without reading anything.
+ * A failed seek or client read may succeed next time, so the next strile
+ * of the plane searches again; once the search has run out of data, later
+ * striles of the plane fail without reading anything.  The file is opened
+ * with "r", so the strile offsets are already loaded and the search's
+ * first seek and read are those of the strile data.
  */
-TEST(OjpegDecode, ReadErrorDuringPlaneScanSearchIsNotCached)
+void expectIoErrorDuringPlaneScanSearchIsNotCached(
+    void (*injectFault)(MemoryTiff &, TIFF *))
 {
     if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
     {
@@ -1505,10 +1508,10 @@ TEST(OjpegDecode, ReadErrorDuringPlaneScanSearchIsNotCached)
     /* The first plane's scan is found when the header is read. */
     (void)TIFFReadEncodedTile(t, 0, buf.data(), bufSize);
 
-    mem.failReadsAfter(0);
+    injectFault(mem, t);
     EXPECT_EQ(TIFFReadEncodedTile(t, plane1, buf.data(), bufSize), -1);
     EXPECT_TRUE(cap.errorsContain(
-        "Read error while searching for the scan of sample 1"));
+        "I/O error while searching for the scan of sample 1"));
     EXPECT_FALSE(cap.errorsContain("Cannot find the scan of sample 1"));
     mem.resetFaults();
 
@@ -1520,6 +1523,30 @@ TEST(OjpegDecode, ReadErrorDuringPlaneScanSearchIsNotCached)
     const uint64_t beforeCached = mem.readCalls();
     EXPECT_EQ(TIFFReadEncodedTile(t, plane1Next, buf.data(), bufSize), -1);
     EXPECT_EQ(mem.readCalls(), beforeCached);
+}
+
+TEST(OjpegDecode, ReadErrorDuringPlaneScanSearchIsNotCached)
+{
+    expectIoErrorDuringPlaneScanSearchIsNotCached([](MemoryTiff &mem, TIFF *)
+                                                  { mem.failReadsAfter(0); });
+}
+
+/*
+ * A failed seek used to be ignored: the search read on from wherever the
+ * client was, and with later seeks succeeding, it ran out of data and was
+ * remembered as failed.  The client is first moved to the start of the
+ * file, so that a read there succeeds, and only the first seek of the
+ * search fails.
+ */
+TEST(OjpegDecode, SeekErrorDuringPlaneScanSearchIsNotCached)
+{
+    expectIoErrorDuringPlaneScanSearchIsNotCached(
+        [](MemoryTiff &mem, TIFF *tif)
+        {
+            ASSERT_EQ(TIFFGetSeekProc(tif)(TIFFClientdata(tif), 0, SEEK_SET),
+                      0u);
+            mem.failOneSeekAfter(0);
+        });
 }
 
 /* ------------------------------------------------------------------ */

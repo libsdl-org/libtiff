@@ -11419,6 +11419,37 @@ static uint64_t _TIFFUnsanitizedAddUInt64AndInt(uint64_t a, int b)
  */
 
 /**
+ * @brief Decide whether a failed lazy strile page load may be retried.
+ * @ingroup libtiff_private_strile_metadata
+ *
+ * A page that starts beyond the range a seek can reach, or is known to
+ * extend past the end of the file, fails every time. Any other failed seek
+ * or short read may be a passing I/O failure. A file size of zero means the
+ * size is unknown, as an open TIFF file is never empty: native size
+ * callbacks return zero when the query fails. Queries the file size.
+ *
+ * @param[in,out] tif Non-NULL live handle; serialise access externally.
+ * @param[in] nOffsetStartPage File offset of the first byte of the page.
+ * @param[in] nOffsetEndPage File offset just past the last byte of the page.
+ * @return One for a failure a later call may get past, zero for one that
+ * recurs.
+ */
+static int _TIFFStripArrayPageFailureIsRetryable(TIFF *tif,
+                                                 uint64_t nOffsetStartPage,
+                                                 uint64_t nOffsetEndPage)
+{
+    uint64_t nFileSize;
+
+    /* The limit _TIFFSeekOK() applies without calling the client. */
+    if (nOffsetStartPage > (~(uint64_t)0) / 2)
+    {
+        return 0;
+    }
+    nFileSize = TIFFGetFileSize(tif);
+    return nFileSize == 0 || nOffsetEndPage <= nFileSize;
+}
+
+/**
  * @brief Load a strile value and neighbouring page entries into a cache.
  * @ingroup libtiff_private_strile_metadata
  *
@@ -11439,10 +11470,11 @@ static uint64_t _TIFFUnsanitizedAddUInt64AndInt(uint64_t a, int b)
  * by int.
  * @param[in,out] panVals Writable borrowed uint64_t cache with
  * td_stripoffsetbyteallocsize elements.
- * @param[out] pbIoError Non-NULL; set to one when the failure is a seek or
- * client read error, which a later call may get past, and left unchanged
- * otherwise. A short read is not one: the array runs past the end of the
- * file, so every later read is short too.
+ * @param[out] pbIoError Non-NULL; set to one when the seek or read of a page
+ * fails or is short and a later call may get past it, and left unchanged
+ * otherwise. A page known to extend past the end of the file, or starting
+ * beyond the range a seek can reach, fails every time; see
+ * _TIFFStripArrayPageFailureIsRetryable().
  * @return One after page conversion, zero on type/range/seek/read failure
  * (with the cache unchanged).
  */
@@ -11542,9 +11574,18 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
                       strile);
         return 0;
     }
+    /*
+     * Whether a failure may be retried depends on where the page lies, not
+     * on the read result: a client may return zero or a short count on an
+     * I/O error.
+     */
     if (!SeekOK(tif, nOffsetStartPage))
     {
-        *pbIoError = 1;
+        if (_TIFFStripArrayPageFailureIsRetryable(tif, nOffsetStartPage,
+                                                  nOffsetEndPage))
+        {
+            *pbIoError = 1;
+        }
         return 0;
     }
 
@@ -11552,7 +11593,8 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
     nRead = TIFFReadFile(tif, buffer, nToRead);
     if (nRead < nToRead)
     {
-        if (nRead < 0)
+        if (_TIFFStripArrayPageFailureIsRetryable(tif, nOffsetStartPage,
+                                                  nOffsetEndPage))
         {
             *pbIoError = 1;
         }
@@ -11678,8 +11720,8 @@ static int _TIFFPartialReadStripArray(TIFF *tif, TIFFDirEntry *dirent,
  * elements.
  * @param[in,out] parray Pointer to the matching handle-owned offset or
  * byte-count array slot.
- * @param[out] pbIoError Non-NULL; set to one when the failure is a seek or
- * client read error, as for _TIFFPartialReadStripArray(), and left
+ * @param[out] pbIoError Non-NULL; set to one when the seek or read of a page
+ * within the file fails, as for _TIFFPartialReadStripArray(), and left
  * unchanged otherwise.
  * @return One when an array slot is available/cached, zero on detected
  * extent/allocation/read failure; a failure is not cached.
