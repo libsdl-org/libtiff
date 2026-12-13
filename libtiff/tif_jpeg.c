@@ -2920,9 +2920,23 @@ static int JPEGPreDecode(TIFF *tif, uint16_t s)
                         sp->strile_width, sp->strile_height,
                         sp->cinfo.d.image_width, sp->cinfo.d.image_height);
     }
+    /*
+     * The tallest codestream the last strip may have: RowsPerStrip, in the
+     * units of this plane. The default RowsPerStrip, 2**32-1, means the
+     * whole image is one strip, so it bounds nothing; use the image length.
+     */
+    uint32_t max_strip_height = td->td_rowsperstrip == UINT32_MAX
+                                    ? td->td_imagelength
+                                    : td->td_rowsperstrip;
+    if (td->td_planarconfig == PLANARCONFIG_SEPARATE && s > 0)
+    {
+        /* JPEGComputeStrileWidthHeightBytesPerLine() checked the factor. */
+        max_strip_height =
+            TIFFhowmany_32_maxuint_compat(max_strip_height, sp->v_sampling);
+    }
     if (sp->cinfo.d.image_width == sp->strile_width &&
         sp->cinfo.d.image_height > sp->strile_height &&
-        sp->cinfo.d.image_height <= td->td_rowsperstrip &&
+        sp->cinfo.d.image_height <= max_strip_height &&
         tif->tif_dir.td_row + sp->strile_height == td->td_imagelength &&
         !isTiled(tif))
     {
