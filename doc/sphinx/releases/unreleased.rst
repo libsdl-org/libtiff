@@ -459,7 +459,34 @@ Bug fixes:
   there instead of moving the whole strip again on every call, which made the
   I/O and the file size quadratic in the number of appends (:issue:`1052`)
 
+* Buffered strip and tile reads (files that are not memory-mapped), and lazy
+  strile loading (the "O" open flag): fix double frees where tmsize_t is 32
+  bits wide, when a raw buffer or strile array size of 2 GiB or more became a
+  negative size (:issue:`1164`, :issue:`1036`)
+
+* TIFFReadBufferSetup(): reject a size that cannot be rounded up to a multiple
+  of 1024, before releasing the old buffer, instead of failing with "No space
+  for data buffer" (:issue:`1036`)
+
+* TIFFClientOpen(): do not use a mapping reported with no address or with a
+  size beyond TIFF_TMSIZE_T_MAX; read through the I/O procedures instead
+  (:issue:`1045`)
+
+* Do not read past a client mapping shorter than two bytes when counting
+  directories, and do not truncate a BigTIFF directory offset beyond 4 GiB
+  when reading a mapped file where tmsize_t is 32 bits wide (:issue:`1045`)
+
+* TIFFOpenW(): close the file when allocating the converted file name fails
+  (:issue:`1044`)
+
 Other changes:
+
+* TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec
+  (O_CLOEXEC; O_NOINHERIT on Windows builds that use tif_unix.c rather than
+  Win32 I/O), so that programs run with exec(), or child processes on
+  Windows, do not inherit the descriptor.  A program that
+  relied on passing the descriptor to a child can open the file itself and
+  use TIFFFdOpen() (:issue:`1132`)
 
 * The memory used to track directories now counts against the per-handle memory
   limit set with TIFFOpenOptionsSetMaxCumulatedMemAlloc()

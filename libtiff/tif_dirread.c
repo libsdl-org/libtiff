@@ -8915,7 +8915,10 @@ static uint16_t TIFFFetchDirectory(TIFF *tif, uint64_t diroff,
     {
         tmsize_t m;
         tmsize_t off;
-        if (tif->tif_diroff > (uint64_t)INT64_MAX)
+        /* The mapping size fits in tmsize_t, so this check also keeps the
+         * cast below from truncating a 64-bit offset where tmsize_t is
+         * 32 bits wide. */
+        if (tif->tif_diroff > (uint64_t)tif->tif_size)
         {
             TIFFErrorExtR(tif, module, "Can not read TIFF directory count");
             return (0);
@@ -11779,15 +11782,13 @@ static int _TIFFFetchStrileValue(TIFF *tif, uint32_t strile,
         }
         assert(strile < nStripArrayAllocNew);
         nArraySize64 = (uint64_t)sizeof(uint64_t) * nStripArrayAllocNew;
-        nArraySize = (size_t)(nArraySize64);
-#if SIZEOF_SIZE_T == 4
-        if (nArraySize != nArraySize64)
+        if (nArraySize64 > (uint64_t)TIFF_TMSIZE_T_MAX)
         {
             TIFFErrorExtR(tif, module,
                           "Cannot allocate strip offset and bytecount arrays");
             return 0;
         }
-#endif
+        nArraySize = (size_t)(nArraySize64);
         offsetArray = (uint64_t *)(_TIFFreallocExt(tif, td->td_stripoffset_p,
                                                    (tmsize_t)nArraySize));
         bytecountArray = (uint64_t *)(_TIFFreallocExt(

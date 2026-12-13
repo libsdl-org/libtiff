@@ -30,12 +30,25 @@
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <io.h>
+#include <windows.h>
 #endif
 
 #include <gtest/gtest.h>
 
 #include "tiff_test_support.h"
 #include "tiffio.h"
+
+#ifdef _WIN32
+/* For USE_WIN32_FILEIO, which tells which I/O backend the library uses.
+ * Include it after tiffio.h: defined before it, it makes thandle_t a Win32
+ * handle type instead of void *, as the client procedures here expect. */
+#include "tif_config.h"
+#endif
 
 namespace
 {
@@ -87,6 +100,19 @@ struct CountingStream
     int closeCalls = 0;
     int mapCalls = 0;
     int unmapCalls = 0;
+
+    /* What mapProc does; by default it declines. */
+    enum class Map
+    {
+        decline,  /* returns 0 */
+        whole,    /* maps the data */
+        nullBase, /* returns 1 with no address */
+        tooLarge, /* maps the data, reporting a size beyond tmsize_t */
+        prefix    /* maps a separate copy of the first mapPrefix bytes */
+    };
+    Map map = Map::decline;
+    size_t mapPrefix = 0;
+    std::unique_ptr<uint8_t[]> prefixCopy;
 
     static tmsize_t readProc(thandle_t h, void *buf, tmsize_t size)
     {
@@ -152,12 +178,38 @@ struct CountingStream
         return static_cast<CountingStream *>(h)->data.size();
     }
 
-    /* Declines to map, so the library falls back to read/seek. */
+    /* By default declines to map, so the library falls back to
+     * read/seek; see Map for the other behaviours. */
     static int mapProc(thandle_t h, void **base, toff_t *size)
     {
-        static_cast<CountingStream *>(h)->mapCalls++;
+        auto *s = static_cast<CountingStream *>(h);
+        s->mapCalls++;
         *base = nullptr;
         *size = 0;
+        switch (s->map)
+        {
+            case Map::decline:
+                return 0;
+            case Map::whole:
+                *base = s->data.data();
+                *size = s->data.size();
+                return 1;
+            case Map::nullBase:
+                *size = s->data.size();
+                return 1;
+            case Map::tooLarge:
+                *base = s->data.data();
+                *size = static_cast<toff_t>(TIFF_TMSIZE_T_MAX) + 1;
+                return 1;
+            case Map::prefix:
+                /* A separate allocation, so that a read past it is
+                 * caught by AddressSanitizer. */
+                s->prefixCopy.reset(new uint8_t[s->mapPrefix]);
+                std::memcpy(s->prefixCopy.get(), s->data.data(), s->mapPrefix);
+                *base = s->prefixCopy.get();
+                *size = s->mapPrefix;
+                return 1;
+        }
         return 0;
     }
 
@@ -262,6 +314,103 @@ TEST(ClientOpen, ReadModeTriesToMapAndFallsBackWhenMapDeclines)
     }
     /* Nothing was mapped, so nothing is unmapped on close. */
     EXPECT_EQ(s.unmapCalls, 0);
+}
+
+/*
+ * A map procedure that reports success with no address, or with a size
+ * beyond tmsize_t, gives a mapping the library cannot use.  It used to be
+ * kept, checked only by a debug assert() (#1045); now it is released and
+ * the file is read through the read procedure.
+ */
+TEST(ClientOpen, UnusableMappingFallsBackToReads)
+{
+    for (CountingStream::Map map :
+         {CountingStream::Map::nullBase, CountingStream::Map::tooLarge})
+    {
+        SCOPED_TRACE(static_cast<int>(map));
+        CountingStream s;
+        {
+            TiffPtr tif = adopt(s.open("w"));
+            ASSERT_NE(tif, nullptr);
+            writeImage(tif.get(), 3);
+        }
+        s.map = map;
+        {
+            TiffPtr tif = adopt(s.open("r", /*withMapProcs=*/true));
+            ASSERT_NE(tif, nullptr);
+            EXPECT_EQ(s.mapCalls, 1);
+            EXPECT_EQ(readRow(tif.get()), std::vector<uint8_t>(kWidth, 3));
+        }
+        /* A mapping with an address is released once, at open. */
+        EXPECT_EQ(s.unmapCalls, map == CountingStream::Map::tooLarge ? 1 : 0);
+    }
+}
+
+/*
+ * A mapping shorter than a directory count: walking the directories must
+ * not read past it.  TIFFAdvanceDirectory() computed tif_size - 2, which
+ * wrapped for a one-byte mapping, and read two bytes from it (#1045).
+ */
+TEST(ClientOpen, ShortMappingIsNotReadPast)
+{
+    CountingStream s;
+    {
+        TiffPtr tif = adopt(s.open("w"));
+        ASSERT_NE(tif, nullptr);
+        writeImage(tif.get(), 3);
+    }
+    s.map = CountingStream::Map::prefix;
+    s.mapPrefix = 1;
+    s.pos = 0;
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFClientOpenExt(
+        "counting.tif", "rh", &s, CountingStream::readProc,
+        CountingStream::writeProc, CountingStream::seekProc,
+        CountingStream::closeProc, CountingStream::sizeProc,
+        CountingStream::mapProc, CountingStream::unmapProc, cap.options()));
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), 0u);
+    EXPECT_FALSE(cap.errors().empty());
+}
+
+/*
+ * A BigTIFF whose first directory offset is 4 GiB past the real one.
+ * Where tmsize_t is 32 bits wide, the mapped directory reader truncated
+ * the offset and read the real directory (#1045); the offset lies beyond
+ * the mapping, so no directory may be read on any platform.
+ */
+TEST(ClientOpen, MappedDirectoryOffsetBeyondMappingIsRejected)
+{
+    CountingStream s;
+    {
+        TiffPtr tif = adopt(s.open("w8l"));
+        ASSERT_NE(tif, nullptr);
+        writeImage(tif.get(), 3);
+    }
+    ASSERT_GE(s.data.size(), 16u);
+    ASSERT_EQ(s.data[0], 'I');
+    uint64_t diroff = 0;
+    for (int i = 7; i >= 0; i--)
+    {
+        diroff = (diroff << 8) | s.data[8 + static_cast<size_t>(i)];
+    }
+    diroff += uint64_t{1} << 32;
+    for (size_t i = 0; i < 8; i++)
+    {
+        s.data[8 + i] = static_cast<uint8_t>(diroff >> (8 * i));
+    }
+    s.map = CountingStream::Map::whole;
+    s.pos = 0;
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFClientOpenExt(
+        "counting.tif", "r", &s, CountingStream::readProc,
+        CountingStream::writeProc, CountingStream::seekProc,
+        CountingStream::closeProc, CountingStream::sizeProc,
+        CountingStream::mapProc, CountingStream::unmapProc, cap.options()));
+    uint32_t width = 0;
+    EXPECT_TRUE(tif == nullptr ||
+                TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &width) == 0);
+    EXPECT_EQ(width, 0u);
 }
 
 TEST(ClientOpen, ReadModeWithLowercaseMDoesNotMap)
@@ -1116,6 +1265,47 @@ TEST(FdOpen, FilenoRoundTrips)
     EXPECT_EQ(TIFFFileno(tif), fd);
 }
 
+/*
+ * TIFFOpen() opens the file close-on-exec, so that a program the process
+ * runs with exec() does not inherit the descriptor (#1132).  A descriptor
+ * passed to TIFFFdOpen() is the caller's, and is left as it is.
+ */
+TEST(Open, DescriptorIsCloseOnExec)
+{
+#ifndef O_CLOEXEC
+    GTEST_SKIP() << "O_CLOEXEC is not available";
+#else
+    TempFile tmp;
+    ASSERT_TRUE(tmp.ok());
+    {
+        TiffPtr tif = adopt(TIFFOpen(tmp.path(), "w"));
+        ASSERT_NE(tif, nullptr);
+        const int flags = fcntl(TIFFFileno(tif.get()), F_GETFD);
+        ASSERT_NE(flags, -1);
+        EXPECT_NE(flags & FD_CLOEXEC, 0);
+        writeImage(tif.get(), 0x44);
+    }
+    {
+        TiffPtr tif = adopt(TIFFOpen(tmp.path(), "r"));
+        ASSERT_NE(tif, nullptr);
+        const int flags = fcntl(TIFFFileno(tif.get()), F_GETFD);
+        ASSERT_NE(flags, -1);
+        EXPECT_NE(flags & FD_CLOEXEC, 0);
+    }
+
+    const int fd = open(tmp.path(), O_RDONLY);
+    ASSERT_GE(fd, 0);
+    TIFF *tif = TIFFFdOpen(fd, tmp.path(), "r");
+    if (tif == nullptr)
+    {
+        close(fd);
+    }
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(fcntl(fd, F_GETFD) & FD_CLOEXEC, 0);
+    TIFFClose(tif);
+#endif
+}
+
 TEST(FdOpenExt, ErrorHandlerReceivesHeaderFailure)
 {
     TempFile tmp;
@@ -1139,5 +1329,48 @@ TEST(FdOpenExt, ErrorHandlerReceivesHeaderFailure)
 }
 
 #endif /* !_WIN32 */
+
+#if defined(_WIN32) && !defined(USE_WIN32_FILEIO)
+/*
+ * With the C runtime I/O backend (tif_unix.c on Windows), TIFFOpen() and
+ * TIFFOpenW() open the file with O_NOINHERIT, so that child processes do
+ * not inherit its handle (#1132).  MinGW has no O_CLOEXEC, so TIFFOpen()
+ * used to get neither flag.
+ */
+TEST(Open, DescriptorIsNotInherited)
+{
+    wchar_t dir[MAX_PATH];
+    wchar_t wpath[MAX_PATH];
+    ASSERT_NE(GetTempPathW(MAX_PATH, dir), 0u);
+    ASSERT_NE(GetTempFileNameW(dir, L"tif", 0, wpath), 0u);
+    char path[4 * MAX_PATH];
+    ASSERT_GT(WideCharToMultiByte(CP_ACP, 0, wpath, -1, path,
+                                  static_cast<int>(sizeof path), nullptr,
+                                  nullptr),
+              0);
+    auto inheritable = [](TIFF *tif)
+    {
+        const HANDLE h =
+            reinterpret_cast<HANDLE>(_get_osfhandle(TIFFFileno(tif)));
+        DWORD flags = 0;
+        EXPECT_NE(h, INVALID_HANDLE_VALUE);
+        EXPECT_NE(GetHandleInformation(h, &flags), 0);
+        return (flags & HANDLE_FLAG_INHERIT) != 0;
+    };
+    {
+        TiffPtr tif = adopt(TIFFOpenW(wpath, "w"));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_FALSE(inheritable(tif.get()));
+        writeImage(tif.get(), 0x55);
+    }
+    {
+        TiffPtr tif = adopt(TIFFOpen(path, "r"));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_FALSE(inheritable(tif.get()));
+        EXPECT_EQ(readRow(tif.get()), std::vector<uint8_t>(kWidth, 0x55));
+    }
+    DeleteFileW(wpath);
+}
+#endif
 
 } // namespace

@@ -2718,8 +2718,10 @@ static int TIFFAdvanceDirectory(TIFF *tif, uint64_t *nextdiroff, uint64_t *off,
             tmsize_t poffa, poffb, poffc, poffd;
             uint16_t dircount;
             uint32_t nextdir32;
+            /* Compare sums, not tif_size - 2, which wraps for a mapping
+             * shorter than the count. */
             if (poff > (uint64_t)TIFF_TMSIZE_T_MAX - sizeof(uint16_t) ||
-                poff > (uint64_t)tif->tif_size - sizeof(uint16_t))
+                poff + sizeof(uint16_t) > (uint64_t)tif->tif_size)
             {
                 TIFFErrorExtR(tif, module,
                               "%s:%d: %s: Error fetching directory count",

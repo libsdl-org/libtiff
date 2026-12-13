@@ -432,6 +432,32 @@ static const char *unixErrorString(int err, char *buf, size_t bufsize)
 #endif
 }
 
+/**
+ * @brief Add the flags every file-name open uses to open(2) flags.
+ * @ingroup libtiff_private_lifecycle
+ *
+ * Adds O_BINARY (Cygwin and MinGW), and O_CLOEXEC or O_NOINHERIT where
+ * defined, so that programs the process runs, or child processes on
+ * Windows, do not inherit the descriptor. MinGW defines O_NOINHERIT but
+ * not O_CLOEXEC.
+ *
+ * @param[in] m Access and creation flags from _TIFFgetMode().
+ * @return The flags with the additions.
+ */
+static int _tiffFileOpenFlags(int m)
+{
+#ifdef O_BINARY
+    m |= O_BINARY;
+#endif
+#ifdef O_CLOEXEC
+    m |= O_CLOEXEC;
+#endif
+#ifdef O_NOINHERIT
+    m |= O_NOINHERIT;
+#endif
+    return m;
+}
+
 TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
 {
     static const char module[] = "TIFFOpen";
@@ -444,12 +470,7 @@ TIFF *TIFFOpenExt(const char *name, const char *mode, TIFFOpenOptions *opts)
         return ((TIFF *)0);
     }
 
-/* for cygwin and mingw */
-#ifdef O_BINARY
-    m |= O_BINARY;
-#endif
-
-    fd = open(name, m, 0666);
+    fd = open(name, _tiffFileOpenFlags(m), 0666);
     if (fd < 0)
     {
         const int err = errno;
@@ -497,12 +518,7 @@ TIFF *TIFFOpenWExt(const wchar_t *name, const char *mode, TIFFOpenOptions *opts)
         return ((TIFF *)0);
     }
 
-/* for cygwin and mingw */
-#ifdef O_BINARY
-    m |= O_BINARY;
-#endif
-
-    fd = _wopen(name, m, 0666);
+    fd = _wopen(name, _tiffFileOpenFlags(m), 0666);
     if (fd < 0)
     {
         _TIFFErrorEarly(opts, NULL, module, "%ls: Cannot open", name);
@@ -519,6 +535,7 @@ TIFF *TIFFOpenWExt(const wchar_t *name, const char *mode, TIFFOpenOptions *opts)
             _TIFFErrorEarly(
                 opts, NULL, module,
                 "Can't allocate space for filename conversion buffer");
+            close(fd);
             return ((TIFF *)0);
         }
 

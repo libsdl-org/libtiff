@@ -1333,3 +1333,142 @@ TEST(DeferStrileLoading, AllConfigurations)
         ASSERT_NO_FATAL_FAILURE(runDeferStrileLoading(classic, 2000000, false));
     }
 }
+
+namespace
+{
+
+struct VirtualSparseSource
+{
+    std::vector<uint8_t> head;
+    uint64_t virtualSize = 0;
+    uint64_t pos = 0;
+};
+
+tmsize_t virtualSparseRead(thandle_t h, void *buf, tmsize_t size)
+{
+    auto *src = static_cast<VirtualSparseSource *>(h);
+    if (size < 0 || src->pos >= src->virtualSize)
+    {
+        return 0;
+    }
+    const uint64_t avail = src->virtualSize - src->pos;
+    const uint64_t req = static_cast<uint64_t>(size);
+    const uint64_t n = std::min(req, avail);
+    auto *dst = static_cast<uint8_t *>(buf);
+    if (src->pos < src->head.size())
+    {
+        const uint64_t fromHead =
+            std::min<uint64_t>(n, src->head.size() - src->pos);
+        std::memcpy(dst, src->head.data() + static_cast<size_t>(src->pos),
+                    static_cast<size_t>(fromHead));
+        if (n > fromHead)
+        {
+            std::memset(dst + static_cast<size_t>(fromHead), 0,
+                        static_cast<size_t>(n - fromHead));
+        }
+    }
+    else
+    {
+        std::memset(dst, 0, static_cast<size_t>(n));
+    }
+    src->pos += n;
+    return static_cast<tmsize_t>(n);
+}
+
+tmsize_t virtualSparseWrite(thandle_t, void *, tmsize_t) { return -1; }
+
+toff_t virtualSparseSeek(thandle_t h, toff_t off, int whence)
+{
+    auto *src = static_cast<VirtualSparseSource *>(h);
+    uint64_t next;
+    if (whence == SEEK_SET)
+    {
+        next = off;
+    }
+    else if (whence == SEEK_CUR)
+    {
+        next = src->pos + off;
+    }
+    else if (whence == SEEK_END)
+    {
+        next = src->virtualSize + off;
+    }
+    else
+    {
+        return static_cast<toff_t>(-1);
+    }
+    src->pos = next;
+    return next;
+}
+
+int virtualSparseClose(thandle_t) { return 0; }
+
+toff_t virtualSparseSize(thandle_t h)
+{
+    return static_cast<VirtualSparseSource *>(h)->virtualSize;
+}
+
+int virtualSparseMap(thandle_t, void **, toff_t *) { return 0; }
+
+void virtualSparseUnmap(thandle_t, void *, toff_t) {}
+
+} // namespace
+
+TEST(DeferStrileLoading, OversizedStrileArrayGrowthRejected)
+{
+    /* Build a minimal Classic TIFF whose StripOffsets and StripByteCounts
+     * declare 0x20000000 strips backed by a virtual 3 GiB file.  Fetching
+     * strip 0 allocates the initial 8 MiB strile arrays; requesting strip
+     * 0x08000000 then attempts to grow each array past 2 GiB (INT32_MAX). */
+    constexpr uint32_t kStripCount = 0x20000000U;
+    constexpr uint32_t kHugeStrile = 0x08000000U;
+    constexpr uint64_t kGrownBytes = static_cast<uint64_t>(sizeof(uint64_t)) *
+                                     (static_cast<uint64_t>(kHugeStrile) + 1U) *
+                                     2U;
+
+    RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
+    const std::vector<uint8_t> offsetBytes = {0x08, 0x00, 0x00, 0x00,
+                                              0x08, 0x00, 0x00, 0x00};
+    const std::vector<uint8_t> countBytes = {0x01, 0x00, 0x00, 0x00,
+                                             0x01, 0x00, 0x00, 0x00};
+    raw.addIfd({
+        raw.entryLong(TIFFTAG_IMAGEWIDTH, {1}),
+        raw.entryLong(TIFFTAG_IMAGELENGTH, {kStripCount}),
+        raw.entryShort(TIFFTAG_BITSPERSAMPLE, {8}),
+        raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_NONE}),
+        raw.entryShort(TIFFTAG_PHOTOMETRIC, {PHOTOMETRIC_MINISBLACK}),
+        RawTiff::entryRaw(TIFFTAG_STRIPOFFSETS, TIFF_LONG, kStripCount,
+                          offsetBytes),
+        raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {1}),
+        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {1}),
+        RawTiff::entryRaw(TIFFTAG_STRIPBYTECOUNTS, TIFF_LONG, kStripCount,
+                          countBytes),
+    });
+
+    VirtualSparseSource src;
+    src.head = raw.bytes();
+    src.virtualSize = uint64_t{3} << 30;
+
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFClientOpenExt("virtual-strile-growth", "rO", &src,
+                                          virtualSparseRead, virtualSparseWrite,
+                                          virtualSparseSeek, virtualSparseClose,
+                                          virtualSparseSize, virtualSparseMap,
+                                          virtualSparseUnmap, cap.options()));
+    ASSERT_NE(tif, nullptr) << joined(cap.errors());
+
+    int err = 0;
+    EXPECT_EQ(TIFFGetStrileOffsetWithErr(tif.get(), 0, &err), 8u);
+    EXPECT_EQ(err, 0);
+
+    if (kGrownBytes <= static_cast<uint64_t>(TIFF_TMSIZE_T_MAX))
+    {
+        GTEST_SKIP() << "grown strile array fits in tmsize_t on this platform";
+    }
+
+    EXPECT_EQ(TIFFGetStrileOffsetWithErr(tif.get(), kHugeStrile, &err), 0u);
+    EXPECT_EQ(err, 1);
+    EXPECT_TRUE(hasDiag(cap.errors(), "_TIFFFetchStrileValue",
+                        {"Cannot allocate strip offset and bytecount arrays"}))
+        << joined(cap.errors());
+}
