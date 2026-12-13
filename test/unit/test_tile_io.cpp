@@ -18,16 +18,20 @@
  * The wrong-layout errors are covered here in both directions: strip calls
  * on a tiled image and tile calls on a stripped image.
  *
- * All I/O goes through the in-memory MemoryTiff fixture, and every handle is
- * opened with an ErrorCapture so that no diagnostic reaches stderr.
+ * All I/O goes through the in-memory MemoryTiff fixture, except in
+ * TileIOGeometry.TileTagsSetOnWriteHandle, which needs a real file, and every
+ * handle is opened with an ErrorCapture so that no diagnostic reaches stderr.
  */
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <ostream>
+#include <random>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1607,6 +1611,128 @@ TEST(TileIOMapped, LargerCopiedAfterMappedReads)
     }
     EXPECT_TRUE(cap.errors().empty())
         << "unexpected error: " << cap.errors()[0];
+}
+
+/* ===================================================================
+ * Tile size after tile tags are set with TIFFSetField() (#1109)
+ * =================================================================== */
+
+/*
+ * The cached tile size starts invalid (-1) and was computed only when a
+ * tiled directory was read or writing began.  On a write handle whose
+ * tile tags were set, TIFFReadEncodedTile() took the uncompressed fast
+ * path with the invalid size and passed -1 to the read procedure, which
+ * for a file read to the end of the file into a 141-byte buffer.  It now
+ * uses the tile size of the current tags.  A real file is used, since
+ * MemoryTiff reads nothing for a negative size.
+ */
+TEST(TileIOGeometry, TileTagsSetOnWriteHandle)
+{
+    std::random_device rd;
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() /
+        ("libtiff-tile-geometry-" + std::to_string(rd()) + ".tif");
+    struct Remove
+    {
+        std::filesystem::path p;
+        ~Remove()
+        {
+            std::error_code ec;
+            std::filesystem::remove(p, ec);
+        }
+    } remover{path};
+    ErrorCapture cap;
+    auto tif = adopt(TIFFOpenExt(path.string().c_str(), "wl", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 3480u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 2237u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILEWIDTH, 192u), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, 16u), 1);
+    ASSERT_EQ(TIFFCheckpointDirectory(t), 1);
+    ASSERT_EQ(TIFFTileSize(t), 384);
+    std::vector<uint8_t> buf(141, 0xEE);
+    EXPECT_EQ(TIFFReadEncodedTile(t, 4, buf.data(), 141), -1);
+}
+
+/*
+ * Setting TileLength on a strip image makes the handle tiled, with no
+ * cached tile size.  TIFFReadTile() passed -1 as the decode size, and the
+ * LZW decoder, never finding the buffer full, followed a NULL code table
+ * entry.  The read now uses the tile size of the current tags and fails
+ * cleanly.
+ */
+TEST(TileIOGeometry, TileTagsSetOnStripImage)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_LZW))
+    {
+        GTEST_SKIP() << "LZW codec not configured";
+    }
+    MemoryTiff mt;
+    {
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        TIFF *t = tif.get();
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 32u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 64u), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                  1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, COMPRESSION_LZW), 1);
+        ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, 64u), 1);
+        std::vector<uint8_t> strip(32 * 64);
+        for (size_t i = 0; i < strip.size(); i++)
+        {
+            strip[i] = static_cast<uint8_t>(i * 7);
+        }
+        ASSERT_EQ(TIFFWriteEncodedStrip(t, 0, strip.data(),
+                                        static_cast<tmsize_t>(strip.size())),
+                  static_cast<tmsize_t>(strip.size()));
+    }
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r+", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_TILELENGTH, 4096u), 1);
+    ASSERT_TRUE(TIFFIsTiled(t));
+    const tmsize_t tileSize = TIFFTileSize(t);
+    ASSERT_GT(tileSize, 0);
+    std::vector<uint8_t> buf(static_cast<size_t>(tileSize));
+    EXPECT_EQ(TIFFReadTile(t, buf.data(), 0, 0, 0, 0), -1);
+    EXPECT_FALSE(cap.errors().empty());
+}
+
+/*
+ * TIFFSetField() accepts a zero TileWidth or TileLength (zero is a
+ * multiple of 16), and TIFFTileSize() then returns zero without a
+ * diagnostic.  The read fails, and says why, as TIFFStartTile() did
+ * before the tile size was checked ahead of it.
+ */
+TEST(TileIOGeometry, ZeroTileDimensionIsReported)
+{
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeImage(mt, "wl", kGrey16));
+    const struct
+    {
+        uint32_t tag;
+        const char *message;
+    } cases[] = {{TIFFTAG_TILEWIDTH, "Zero tilewidth"},
+                 {TIFFTAG_TILELENGTH, "Zero tilelength"}};
+    for (const auto &c : cases)
+    {
+        SCOPED_TRACE(c.message);
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif.get(), c.tag, 0u), 1);
+        std::vector<uint8_t> buf(64);
+        const Mark m = mark(cap);
+        EXPECT_EQ(TIFFReadEncodedTile(tif.get(), 0, buf.data(),
+                                      static_cast<tmsize_t>(buf.size())),
+                  -1);
+        EXPECT_TRUE(anyContains(errorsSince(cap, m), c.message));
+    }
 }
 
 } // namespace

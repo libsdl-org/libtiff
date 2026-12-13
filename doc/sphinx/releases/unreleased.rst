@@ -479,6 +479,15 @@ Bug fixes:
 * TIFFOpenW(): close the file when allocating the converted file name fails
   (:issue:`1044`)
 
+* TIFFReadScanline(), TIFFReadEncodedStrip(), TIFFReadEncodedTile(),
+  TIFFReadTile(), TIFFReadFromUserBuffer(): use the scanline and tile sizes of
+  the current tags.  After TIFFSetField() of a tag they depend on, such as
+  ImageWidth or TileLength, reads used sizes cached when the directory was
+  read, or no tile size at all, and could write past the caller's buffer.  A
+  change made after decoding has started, when the codec's own state is
+  sized for the old geometry, now makes the read fail with "Image geometry
+  was changed after decoding started" (:issue:`904`, :issue:`1109`)
+
 Other changes:
 
 * TIFFOpen(), TIFFOpenExt(), TIFFOpenW(): open the file close-on-exec

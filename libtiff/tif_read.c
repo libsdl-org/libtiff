@@ -38,6 +38,8 @@
 static int TIFFStartStrip(TIFF *tif, uint32_t strip);
 static int TIFFStartTile(TIFF *tif, uint32_t tile);
 static int TIFFCheckRead(TIFF *, int);
+static int TIFFCheckDecode(TIFF *, int);
+static int TIFFCheckDecodeGeometry(TIFF *, const char *);
 static tmsize_t TIFFReadRawStrip1(TIFF *tif, uint32_t strip, void *buf,
                                   tmsize_t size, const char *module);
 static tmsize_t TIFFReadRawTile1(TIFF *tif, uint32_t tile, void *buf,
@@ -648,7 +650,7 @@ int TIFFReadScanline(TIFF *tif, void *buf, uint32_t row, uint16_t sample)
 {
     int e;
 
-    if (!TIFFCheckRead(tif, 0))
+    if (!TIFFCheckDecode(tif, 0))
     {
         return (-1);
     }
@@ -721,7 +723,7 @@ static tmsize_t TIFFReadEncodedStripGetStripSize(TIFF *tif, uint32_t strip,
     uint32_t stripinplane;
     uint32_t rows;
     tmsize_t stripsize;
-    if (!TIFFCheckRead(tif, 0))
+    if (!TIFFCheckDecode(tif, 0))
     {
         return ((tmsize_t)(-1));
     }
@@ -1385,7 +1387,7 @@ tmsize_t TIFFReadTile(TIFF *tif, void *buf, uint32_t x, uint32_t y, uint32_t z,
     bool overflow = false;
     uint32_t tile;
 
-    if (!TIFFCheckRead(tif, 1) || !TIFFCheckTile(tif, x, y, z, s))
+    if (!TIFFCheckDecode(tif, 1) || !TIFFCheckTile(tif, x, y, z, s))
     {
         return ((tmsize_t)(-1));
     }
@@ -1406,17 +1408,19 @@ tmsize_t TIFFReadEncodedTile(TIFF *tif, uint32_t tile, void *buf, tmsize_t size)
 {
     static const char module[] = "TIFFReadEncodedTile";
     TIFFDirectory *td = &tif->tif_dir;
-    tmsize_t tilesize = tif->tif_dir.td_tilesize;
+    tmsize_t tilesize;
 
     if ((size < 0) && (size != (tmsize_t)(-1)))
     {
         TIFFErrorExtR(tif, module, "Invalid size %" TIFF_SSIZE_FORMAT, size);
         return ((tmsize_t)(-1));
     }
-    if (!TIFFCheckRead(tif, 1))
+    if (!TIFFCheckDecode(tif, 1))
     {
         return ((tmsize_t)(-1));
     }
+    /* Only now up to date with the directory. */
+    tilesize = td->td_tilesize;
     if (tile >= td->td_nstrips)
     {
         TIFFErrorExtR(tif, module,
@@ -1497,7 +1501,7 @@ tmsize_t _TIFFReadTileAndAllocBuffer(TIFF *tif, void **buf,
     bool overflow = false;
     uint32_t tile;
 
-    if (!TIFFCheckRead(tif, 1) || !TIFFCheckTile(tif, x, y, z, s))
+    if (!TIFFCheckDecode(tif, 1) || !TIFFCheckTile(tif, x, y, z, s))
     {
         return ((tmsize_t)(-1));
     }
@@ -1523,17 +1527,19 @@ tmsize_t _TIFFReadEncodedTileAndAllocBuffer(TIFF *tif, uint32_t tile,
 {
     static const char module[] = "_TIFFReadEncodedTileAndAllocBuffer";
     TIFFDirectory *td = &tif->tif_dir;
-    tmsize_t tilesize = tif->tif_dir.td_tilesize;
+    tmsize_t tilesize;
 
     if (*buf != NULL)
     {
         return TIFFReadEncodedTile(tif, tile, *buf, size_to_read);
     }
 
-    if (!TIFFCheckRead(tif, 1))
+    if (!TIFFCheckDecode(tif, 1))
     {
         return ((tmsize_t)(-1));
     }
+    /* Only now up to date with the directory. */
+    tilesize = td->td_tilesize;
     if (tile >= td->td_nstrips)
     {
         TIFFErrorExtR(tif, module,
@@ -2304,6 +2310,96 @@ static int TIFFCheckRead(TIFF *tif, int tiles)
     return (TIFFFlushPendingWrite(tif));
 }
 
+/**
+ * @brief Bring the cached decode sizes up to date with the directory.
+ * @ingroup libtiff_private_image_transfers
+ *
+ * td_scanlinesize and td_tilesize are computed when a directory is read
+ * or writing starts, but TIFFSetField() of a tag they depend on (for
+ * example ImageWidth, BitsPerSample or TileLength) does not update them.
+ * Recomputes both. If either changed and no decoder is set up yet, stores
+ * the new sizes and forgets the current strip and tile, so the next read
+ * reloads its strile. If either changed after the decoder was set up, the
+ * codec's private state may still be sized for the old geometry, so the
+ * read is refused. Codecs that change the sizes themselves (JPEG colour
+ * mode, LogLuv and PixarLog data formats) update the cached values as they
+ * do so. No allocation, I/O or ownership transfer; errors dispatch
+ * diagnostics.
+ *
+ * @param[in,out] tif Non-NULL live handle; serialise access externally.
+ * @param[in] module Borrowed diagnostic context string.
+ * @return One when the cached sizes match the directory, zero when the
+ * geometry is invalid or changed after the decoder was set up.
+ */
+static int TIFFCheckDecodeGeometry(TIFF *tif, const char *module)
+{
+    TIFFDirectory *td = &tif->tif_dir;
+    tmsize_t scanlinesize;
+    tmsize_t tilesize = (tmsize_t)-1;
+
+    if (isTiled(tif))
+    {
+        /* TIFFTileSize() returns zero for these without a diagnostic, and
+         * TIFFSetField() accepts a zero TileWidth or TileLength. */
+        if (td->td_tilewidth == 0)
+        {
+            TIFFErrorExtR(tif, module, "Zero tilewidth");
+            return 0;
+        }
+        if (td->td_tilelength == 0)
+        {
+            TIFFErrorExtR(tif, module, "Zero tilelength");
+            return 0;
+        }
+        if (td->td_tiledepth == 0)
+        {
+            TIFFErrorExtR(tif, module, "Zero tiledepth");
+            return 0;
+        }
+        tilesize = TIFFTileSize(tif);
+        if (tilesize == 0)
+        {
+            return 0; /* diagnosed by TIFFTileSize() */
+        }
+    }
+    scanlinesize = TIFFScanlineSize(tif);
+    if (scanlinesize == 0)
+    {
+        return 0; /* diagnosed by TIFFScanlineSize() */
+    }
+    if (scanlinesize == td->td_scanlinesize && tilesize == td->td_tilesize)
+    {
+        return 1;
+    }
+    if (tif->tif_flags & TIFF_CODERSETUP)
+    {
+        TIFFErrorExtR(tif, module,
+                      "%s: Image geometry was changed after decoding started",
+                      tif->tif_name);
+        return 0;
+    }
+    td->td_scanlinesize = scanlinesize;
+    td->td_tilesize = tilesize;
+    td->td_curstrip = NOSTRIP;
+    td->td_curtile = NOTILE;
+    return 1;
+}
+
+/**
+ * @brief Check that the handle can decode, as TIFFCheckRead() and
+ * TIFFCheckDecodeGeometry().
+ * @ingroup libtiff_private_image_transfers
+ *
+ * @param[in,out] tif Non-NULL live handle; serialise access externally.
+ * @param[in] tiles Exactly zero for strips or one for tiles.
+ * @return One when reading and decoding can go ahead, zero otherwise.
+ */
+static int TIFFCheckDecode(TIFF *tif, int tiles)
+{
+    static const char module[] = "TIFFCheckDecode";
+    return TIFFCheckRead(tif, tiles) && TIFFCheckDecodeGeometry(tif, module);
+}
+
 /* Use the provided input buffer (inbuf, insize) and decompress it into
  * (outbuf, outsize).
  * This function replaces the use of
@@ -2352,7 +2448,7 @@ int TIFFReadFromUserBuffer(TIFF *tif, uint32_t strile, void *inbuf,
      * The raw buffer, its cursor and the current strile are replaced below;
      * finish a pending write that still depends on them.
      */
-    if (!TIFFFlushPendingWrite(tif))
+    if (!TIFFFlushPendingWrite(tif) || !TIFFCheckDecodeGeometry(tif, module))
     {
         return 0;
     }

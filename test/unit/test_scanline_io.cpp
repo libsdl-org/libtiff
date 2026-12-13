@@ -648,12 +648,9 @@ TEST(ScanlineIOMode, WriteToReadHandleFails)
  * A write handle is opened read-write (mode "w" is O_RDWR), so reading is
  * not rejected as "not open for reading".  Before any directory or data has
  * been written the strip is empty, so the read fails with -1 and an
- * "Invalid strip byte count" diagnostic.
- *
- * Surprise: unlike a failed read on a read handle, the caller's buffer is
- * left untouched rather than zero-filled.  The zero-fill on failure uses
- * the cached scanline size, which a fresh write handle has not computed
- * yet (TIFFScanlineSize() itself still returns the right size).
+ * "Invalid strip byte count" diagnostic.  As on a read handle, the caller's
+ * buffer is zero-filled.  (It used to be left untouched: the zero-fill used
+ * a cached scanline size that a fresh write handle had not computed, #904.)
  */
 TEST(ScanlineIOMode, ReadFromWriteHandleBeforeDirectoryWriteFails)
 {
@@ -668,7 +665,7 @@ TEST(ScanlineIOMode, ReadFromWriteHandleBeforeDirectoryWriteFails)
     EXPECT_EQ(TIFFReadScanline(tif.get(), buf.data(), 0, 0), -1);
     EXPECT_TRUE(anyContains(errorsSince(cap, m), "Invalid strip byte count"));
     EXPECT_EQ(warningsSince(cap, m), 0u);
-    EXPECT_EQ(buf, std::vector<uint8_t>(scanlineBytes(c), 0xEE));
+    EXPECT_EQ(buf, std::vector<uint8_t>(scanlineBytes(c), 0));
     EXPECT_EQ(TIFFScanlineSize(tif.get()),
               static_cast<tmsize_t>(scanlineBytes(c)));
     EXPECT_EQ(TIFFCurrentRow(tif.get()), kNoRow);
@@ -754,5 +751,141 @@ TEST_P(ByteOrder, SixteenBitRoundTripsInHostOrder)
 INSTANTIATE_TEST_SUITE_P(ScanlineIO, ByteOrder, ::testing::ValuesIn(variants()),
                          [](const ::testing::TestParamInfo<Variant> &info)
                          { return std::string(info.param.name); });
+
+/* ===================================================================
+ * Geometry changed with TIFFSetField() on a read handle (#904)
+ * =================================================================== */
+
+/* Write a one-strip greyscale or bilevel image, each row filled with a
+ * value that depends on the row. */
+void writeRows(MemoryTiff &mt, uint32_t width, uint32_t height,
+               uint16_t bitsPerSample, uint16_t compression)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("wl", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, width), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, height), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, bitsPerSample), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_PHOTOMETRIC,
+                           bitsPerSample == 1 ? PHOTOMETRIC_MINISWHITE
+                                              : PHOTOMETRIC_MINISBLACK),
+              1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_COMPRESSION, compression), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_ROWSPERSTRIP, height), 1);
+    std::vector<uint8_t> row(static_cast<size_t>(TIFFScanlineSize(t)));
+    for (uint32_t r = 0; r < height; r++)
+    {
+        std::fill(row.begin(), row.end(), static_cast<uint8_t>(0x41 + r));
+        ASSERT_EQ(TIFFWriteScanline(t, row.data(), r, 0), 1);
+    }
+    ASSERT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}
+
+/*
+ * Setting ImageWidth on a read handle before anything is decoded: the
+ * read follows the new width.  It used the scanline size cached when the
+ * directory was read, and copied a 2048-byte row into a buffer sized by
+ * TIFFScanlineSize() for the new width.
+ */
+TEST(ScanlineIOGeometry, ChangeBeforeDecodingIsFollowed)
+{
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeRows(mt, 2048, 2, 8, COMPRESSION_NONE));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif.get(), TIFFTAG_IMAGEWIDTH, 128u), 1);
+    ASSERT_EQ(TIFFScanlineSize(tif.get()), 128);
+    std::vector<uint8_t> buf(128);
+    EXPECT_EQ(TIFFReadScanline(tif.get(), buf.data(), 0, 0), 1);
+    EXPECT_EQ(buf, std::vector<uint8_t>(128, 0x41));
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}
+
+/*
+ * Once a decoder is set up, its private state is sized for the geometry
+ * at that time: CCITT keeps the row width.  A later change of ImageWidth
+ * made the next read decode a whole 2048-pixel row into a buffer sized for
+ * 128 pixels.  Such a read is now refused, by every decoding entry point.
+ */
+TEST(ScanlineIOGeometry, ChangeAfterDecodingIsRefused)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_CCITTFAX4))
+    {
+        GTEST_SKIP() << "CCITT codecs not configured";
+    }
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeRows(mt, 2048, 4, 1, COMPRESSION_CCITTFAX4));
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    std::vector<uint8_t> row(256);
+    ASSERT_EQ(TIFFReadScanline(t, row.data(), 0, 0), 1);
+
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 128u), 1);
+    ASSERT_EQ(TIFFScanlineSize(t), 16);
+    std::vector<uint8_t> small(16);
+    Mark m = mark(cap);
+    EXPECT_EQ(TIFFReadScanline(t, small.data(), 1, 0), -1);
+    EXPECT_TRUE(anyContains(errorsSince(cap, m),
+                            "geometry was changed after decoding started"));
+    m = mark(cap);
+    EXPECT_EQ(TIFFReadEncodedStrip(t, 0, small.data(), 16), -1);
+    EXPECT_TRUE(anyContains(errorsSince(cap, m),
+                            "geometry was changed after decoding started"));
+    const tmsize_t rawSize = TIFFRawStripSize(t, 0);
+    ASSERT_GT(rawSize, 0);
+    std::vector<uint8_t> raw(static_cast<size_t>(rawSize));
+    ASSERT_EQ(TIFFReadRawStrip(t, 0, raw.data(), rawSize), rawSize);
+    m = mark(cap);
+    EXPECT_EQ(
+        TIFFReadFromUserBuffer(t, 0, raw.data(), rawSize, small.data(), 16), 0);
+    EXPECT_TRUE(anyContains(errorsSince(cap, m),
+                            "geometry was changed after decoding started"));
+}
+
+/*
+ * Reading another directory sets its decoder up afresh, so its geometry
+ * may be changed before it is decoded, even after the previous directory
+ * was decoded.
+ */
+TEST(ScanlineIOGeometry, NewDirectoryIsNotRefused)
+{
+    MemoryTiff mt;
+    {
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("wl", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        for (int dir = 0; dir < 2; dir++)
+        {
+            TIFF *t = tif.get();
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 64u), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGELENGTH, 1u), 1);
+            ASSERT_EQ(TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, 8), 1);
+            ASSERT_EQ(
+                TIFFSetField(t, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+                1);
+            std::vector<uint8_t> row(64, static_cast<uint8_t>(0x10 + dir));
+            ASSERT_EQ(TIFFWriteScanline(t, row.data(), 0, 0), 1);
+            ASSERT_EQ(TIFFWriteDirectory(t), 1);
+        }
+    }
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    std::vector<uint8_t> row(64);
+    ASSERT_EQ(TIFFReadScanline(t, row.data(), 0, 0), 1);
+    ASSERT_EQ(TIFFReadDirectory(t), 1);
+    ASSERT_EQ(TIFFSetField(t, TIFFTAG_IMAGEWIDTH, 32u), 1);
+    std::vector<uint8_t> half(32);
+    EXPECT_EQ(TIFFReadScanline(t, half.data(), 0, 0), 1);
+    EXPECT_EQ(half, std::vector<uint8_t>(32, 0x11));
+    EXPECT_TRUE(cap.errors().empty()) << cap.errors()[0];
+}
 
 } // namespace
