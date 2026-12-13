@@ -34,7 +34,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -1468,6 +1470,56 @@ TEST(OjpegDecode, MissingPlaneScanFailsWithoutRescanning)
     EXPECT_EQ(TIFFReadRGBAImage(t, width, length, raster.data(), 0), 1);
     EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 1"));
     EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 2"));
+}
+
+/*
+ * Only a search that read all the data it needed is remembered as failed.
+ * A failed client read may succeed next time, so the next strile of the
+ * plane searches again; once the search has run out of data, later
+ * striles of the plane fail without reading anything.
+ */
+TEST(OjpegDecode, ReadErrorDuringPlaneScanSearchIsNotCached)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    std::ifstream in(
+        tifftest::imagePath("ojpeg_separate_planes_missing_sos.tiff"),
+        std::ios::binary);
+    ASSERT_TRUE(in);
+    MemoryTiff mem;
+    mem.data().assign(std::istreambuf_iterator<char>(in),
+                      std::istreambuf_iterator<char>());
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFNumberOfTiles(t), 3u * 57037u);
+    /* The first two tiles of the second plane. */
+    const uint32_t plane1 = 57037;
+    const uint32_t plane1Next = plane1 + 1;
+    std::vector<uint8_t> buf(static_cast<size_t>(TIFFTileSize(t)));
+    const tmsize_t bufSize = static_cast<tmsize_t>(buf.size());
+
+    /* The first plane's scan is found when the header is read. */
+    (void)TIFFReadEncodedTile(t, 0, buf.data(), bufSize);
+
+    mem.failReadsAfter(0);
+    EXPECT_EQ(TIFFReadEncodedTile(t, plane1, buf.data(), bufSize), -1);
+    EXPECT_TRUE(cap.errorsContain(
+        "Read error while searching for the scan of sample 1"));
+    EXPECT_FALSE(cap.errorsContain("Cannot find the scan of sample 1"));
+    mem.resetFaults();
+
+    const uint64_t beforeRetry = mem.readCalls();
+    EXPECT_EQ(TIFFReadEncodedTile(t, plane1, buf.data(), bufSize), -1);
+    EXPECT_GT(mem.readCalls(), beforeRetry);
+    EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 1"));
+
+    const uint64_t beforeCached = mem.readCalls();
+    EXPECT_EQ(TIFFReadEncodedTile(t, plane1Next, buf.data(), bufSize), -1);
+    EXPECT_EQ(mem.readCalls(), beforeCached);
 }
 
 /* ------------------------------------------------------------------ */
