@@ -2848,11 +2848,12 @@ extern "C"
      * NULL to allocate owned storage; not dereferenced here and must not alias
      * an allocation being released.
      * @param[in] size Positive buffer capacity in bytes; with bp NULL it is
-     * rounded up to a multiple of 1024, and a size that rounds to zero is
-     * rejected.
+     * rounded up to a multiple of 1024, and a size that is not positive or
+     * cannot be rounded up within tmsize_t is rejected before the old buffer
+     * is touched.
      * @return One on attachment/allocation success, zero on unsupported raw
-     * reading or detected size/allocation failure; old storage may already be
-     * gone.
+     * reading or detected size/allocation failure; after an allocation
+     * failure the old storage is already gone.
      */
     extern int TIFFReadBufferSetup(TIFF *tif, void *bp, tmsize_t size);
     /**

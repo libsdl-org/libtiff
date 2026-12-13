@@ -2030,6 +2030,17 @@ int TIFFReadBufferSetup(TIFF *tif, void *bp, tmsize_t size)
                       "uncompressed data");
         return (0);
     }
+    /*
+     * An owned buffer's size is rounded up to a multiple of 1024: reject a
+     * size that is not positive or cannot be rounded up within tmsize_t
+     * before the old buffer is released.
+     */
+    if (bp == NULL &&
+        (size <= 0 || (uint64_t)size > (uint64_t)TIFF_TMSIZE_T_MAX - 1023))
+    {
+        TIFFErrorExtR(tif, module, "Invalid buffer size");
+        return (0);
+    }
     /* The pending write may still point into the buffer replaced below. */
     if (!TIFFFlushPendingWrite(tif))
     {
@@ -2064,11 +2075,6 @@ int TIFFReadBufferSetup(TIFF *tif, void *bp, tmsize_t size)
         tmsize_t new_rawdatasize =
             (tmsize_t)TIFFroundup_64((uint64_t)size, 1024);
         uint8_t *new_rawdata;
-        if (new_rawdatasize == 0)
-        {
-            TIFFErrorExtR(tif, module, "Invalid buffer size");
-            return (0);
-        }
         /* Initialize to zero to avoid uninitialized buffers in case of */
         /* short reads (http://bugzilla.maptools.org/show_bug.cgi?id=2651) */
         new_rawdata = (uint8_t *)_TIFFcallocExt(tif, 1, new_rawdatasize);
