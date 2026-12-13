@@ -30,12 +30,25 @@
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <io.h>
+#include <windows.h>
 #endif
 
 #include <gtest/gtest.h>
 
 #include "tiff_test_support.h"
 #include "tiffio.h"
+
+#ifdef _WIN32
+/* For USE_WIN32_FILEIO, which tells which I/O backend the library uses.
+ * Include it after tiffio.h: defined before it, it makes thandle_t a Win32
+ * handle type instead of void *, as the client procedures here expect. */
+#include "tif_config.h"
+#endif
 
 namespace
 {
@@ -1252,6 +1265,47 @@ TEST(FdOpen, FilenoRoundTrips)
     EXPECT_EQ(TIFFFileno(tif), fd);
 }
 
+/*
+ * TIFFOpen() opens the file close-on-exec, so that a program the process
+ * runs with exec() does not inherit the descriptor (#1132).  A descriptor
+ * passed to TIFFFdOpen() is the caller's, and is left as it is.
+ */
+TEST(Open, DescriptorIsCloseOnExec)
+{
+#ifndef O_CLOEXEC
+    GTEST_SKIP() << "O_CLOEXEC is not available";
+#else
+    TempFile tmp;
+    ASSERT_TRUE(tmp.ok());
+    {
+        TiffPtr tif = adopt(TIFFOpen(tmp.path(), "w"));
+        ASSERT_NE(tif, nullptr);
+        const int flags = fcntl(TIFFFileno(tif.get()), F_GETFD);
+        ASSERT_NE(flags, -1);
+        EXPECT_NE(flags & FD_CLOEXEC, 0);
+        writeImage(tif.get(), 0x44);
+    }
+    {
+        TiffPtr tif = adopt(TIFFOpen(tmp.path(), "r"));
+        ASSERT_NE(tif, nullptr);
+        const int flags = fcntl(TIFFFileno(tif.get()), F_GETFD);
+        ASSERT_NE(flags, -1);
+        EXPECT_NE(flags & FD_CLOEXEC, 0);
+    }
+
+    const int fd = open(tmp.path(), O_RDONLY);
+    ASSERT_GE(fd, 0);
+    TIFF *tif = TIFFFdOpen(fd, tmp.path(), "r");
+    if (tif == nullptr)
+    {
+        close(fd);
+    }
+    ASSERT_NE(tif, nullptr);
+    EXPECT_EQ(fcntl(fd, F_GETFD) & FD_CLOEXEC, 0);
+    TIFFClose(tif);
+#endif
+}
+
 TEST(FdOpenExt, ErrorHandlerReceivesHeaderFailure)
 {
     TempFile tmp;
@@ -1275,5 +1329,48 @@ TEST(FdOpenExt, ErrorHandlerReceivesHeaderFailure)
 }
 
 #endif /* !_WIN32 */
+
+#if defined(_WIN32) && !defined(USE_WIN32_FILEIO)
+/*
+ * With the C runtime I/O backend (tif_unix.c on Windows), TIFFOpen() and
+ * TIFFOpenW() open the file with O_NOINHERIT, so that child processes do
+ * not inherit its handle (#1132).  MinGW has no O_CLOEXEC, so TIFFOpen()
+ * used to get neither flag.
+ */
+TEST(Open, DescriptorIsNotInherited)
+{
+    wchar_t dir[MAX_PATH];
+    wchar_t wpath[MAX_PATH];
+    ASSERT_NE(GetTempPathW(MAX_PATH, dir), 0u);
+    ASSERT_NE(GetTempFileNameW(dir, L"tif", 0, wpath), 0u);
+    char path[4 * MAX_PATH];
+    ASSERT_GT(WideCharToMultiByte(CP_ACP, 0, wpath, -1, path,
+                                  static_cast<int>(sizeof path), nullptr,
+                                  nullptr),
+              0);
+    auto inheritable = [](TIFF *tif)
+    {
+        const HANDLE h =
+            reinterpret_cast<HANDLE>(_get_osfhandle(TIFFFileno(tif)));
+        DWORD flags = 0;
+        EXPECT_NE(h, INVALID_HANDLE_VALUE);
+        EXPECT_NE(GetHandleInformation(h, &flags), 0);
+        return (flags & HANDLE_FLAG_INHERIT) != 0;
+    };
+    {
+        TiffPtr tif = adopt(TIFFOpenW(wpath, "w"));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_FALSE(inheritable(tif.get()));
+        writeImage(tif.get(), 0x55);
+    }
+    {
+        TiffPtr tif = adopt(TIFFOpen(path, "r"));
+        ASSERT_NE(tif, nullptr);
+        EXPECT_FALSE(inheritable(tif.get()));
+        EXPECT_EQ(readRow(tif.get()), std::vector<uint8_t>(kWidth, 0x55));
+    }
+    DeleteFileW(wpath);
+}
+#endif
 
 } // namespace
