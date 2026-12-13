@@ -1703,4 +1703,36 @@ TEST(TileIOGeometry, TileTagsSetOnStripImage)
     EXPECT_FALSE(cap.errors().empty());
 }
 
+/*
+ * TIFFSetField() accepts a zero TileWidth or TileLength (zero is a
+ * multiple of 16), and TIFFTileSize() then returns zero without a
+ * diagnostic.  The read fails, and says why, as TIFFStartTile() did
+ * before the tile size was checked ahead of it.
+ */
+TEST(TileIOGeometry, ZeroTileDimensionIsReported)
+{
+    MemoryTiff mt;
+    ASSERT_NO_FATAL_FAILURE(writeImage(mt, "wl", kGrey16));
+    const struct
+    {
+        uint32_t tag;
+        const char *message;
+    } cases[] = {{TIFFTAG_TILEWIDTH, "Zero tilewidth"},
+                 {TIFFTAG_TILELENGTH, "Zero tilelength"}};
+    for (const auto &c : cases)
+    {
+        SCOPED_TRACE(c.message);
+        ErrorCapture cap;
+        auto tif = adopt(mt.open("r", cap.options()));
+        ASSERT_NE(tif, nullptr);
+        ASSERT_EQ(TIFFSetField(tif.get(), c.tag, 0u), 1);
+        std::vector<uint8_t> buf(64);
+        const Mark m = mark(cap);
+        EXPECT_EQ(TIFFReadEncodedTile(tif.get(), 0, buf.data(),
+                                      static_cast<tmsize_t>(buf.size())),
+                  -1);
+        EXPECT_TRUE(anyContains(errorsSince(cap, m), c.message));
+    }
+}
+
 } // namespace

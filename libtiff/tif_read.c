@@ -2334,12 +2334,38 @@ static int TIFFCheckRead(TIFF *tif, int tiles)
 static int TIFFCheckDecodeGeometry(TIFF *tif, const char *module)
 {
     TIFFDirectory *td = &tif->tif_dir;
-    const tmsize_t scanlinesize = TIFFScanlineSize(tif);
-    const tmsize_t tilesize = isTiled(tif) ? TIFFTileSize(tif) : (tmsize_t)-1;
+    tmsize_t scanlinesize;
+    tmsize_t tilesize = (tmsize_t)-1;
 
-    if (scanlinesize == 0 || tilesize == 0)
+    if (isTiled(tif))
     {
-        return 0; /* already diagnosed */
+        /* TIFFTileSize() returns zero for these without a diagnostic, and
+         * TIFFSetField() accepts a zero TileWidth or TileLength. */
+        if (td->td_tilewidth == 0)
+        {
+            TIFFErrorExtR(tif, module, "Zero tilewidth");
+            return 0;
+        }
+        if (td->td_tilelength == 0)
+        {
+            TIFFErrorExtR(tif, module, "Zero tilelength");
+            return 0;
+        }
+        if (td->td_tiledepth == 0)
+        {
+            TIFFErrorExtR(tif, module, "Zero tiledepth");
+            return 0;
+        }
+        tilesize = TIFFTileSize(tif);
+        if (tilesize == 0)
+        {
+            return 0; /* diagnosed by TIFFTileSize() */
+        }
+    }
+    scanlinesize = TIFFScanlineSize(tif);
+    if (scanlinesize == 0)
+    {
+        return 0; /* diagnosed by TIFFScanlineSize() */
     }
     if (scanlinesize == td->td_scanlinesize && tilesize == td->td_tilesize)
     {
