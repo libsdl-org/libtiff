@@ -2428,6 +2428,8 @@ void TIFFFreeDirectory(TIFF *tif)
     int i;
 
     (*tif->tif_cleanup)(tif);
+    /* The codec's state is gone, so it must be set up again. */
+    tif->tif_flags &= ~TIFF_CODERSETUP;
     _TIFFmemset(td->td_fieldsset, 0, sizeof(td->td_fieldsset));
     CleanupField(td_sminsamplevalue);
     CleanupField(td_smaxsamplevalue);
