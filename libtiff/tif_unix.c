@@ -535,6 +535,7 @@ TIFF *TIFFOpenWExt(const wchar_t *name, const char *mode, TIFFOpenOptions *opts)
             _TIFFErrorEarly(
                 opts, NULL, module,
                 "Can't allocate space for filename conversion buffer");
+            close(fd);
             return ((TIFF *)0);
         }
 
