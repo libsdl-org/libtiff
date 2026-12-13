@@ -170,6 +170,20 @@ int TIFFRGBAImageOK(TIFF *tif, char emsg[EMSG_BUF_SIZE])
                  "Sorry, requested compression method is not configured");
         return 0;
     }
+    /*
+     * A scheme with no codec in the library (or a codec that cannot decode
+     * tiles) has only the "not implemented" decoder.  Refuse it here, before
+     * a strip or tile buffer sized from the image geometry alone is
+     * allocated for a decode that cannot succeed (#1108, #954).
+     */
+    if (isTiled(tif) ? tif->tif_decodetile == _TIFFNoTileDecode
+                     : tif->tif_decodestrip == _TIFFNoStripDecode)
+    {
+        snprintf(emsg, EMSG_BUF_SIZE,
+                 "Sorry, requested compression method has no %s decoder",
+                 isTiled(tif) ? "tile" : "strip");
+        return 0;
+    }
     switch (td->td_bitspersample)
     {
         case 1:

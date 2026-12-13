@@ -34,7 +34,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -1432,6 +1434,119 @@ TEST(CodecUnset, UnsetDoesNotUseRegisteredNoneCodec)
                                    static_cast<tmsize_t>(back.size())),
               static_cast<tmsize_t>(back.size()));
     EXPECT_EQ(back, strip);
+}
+
+/*
+ * An OJPEG image with separate planes finds the scan of each later plane by
+ * reading on from the previous one, through the data of every strile.
+ * When the scan is missing, the search failed for each strile of the plane
+ * in turn, so reading the image took time quadratic in the number of
+ * striles: an OSS-Fuzz testcase with 57037 tiles per plane ran for many
+ * minutes (#1104).  A failed search is now remembered, and each later
+ * strile of the plane fails at once.  If this regresses, the test runs
+ * until the ctest timeout.
+ */
+TEST(OjpegDecode, MissingPlaneScanFailsWithoutRescanning)
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    const std::string path =
+        tifftest::imagePath("ojpeg_separate_planes_missing_sos.tiff");
+    ErrorCapture cap;
+    TiffPtr tif = adopt(TIFFOpenExt(path.c_str(), "r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    uint32_t width = 0;
+    uint32_t length = 0;
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGEWIDTH, &width), 1);
+    ASSERT_EQ(TIFFGetField(t, TIFFTAG_IMAGELENGTH, &length), 1);
+    ASSERT_EQ(TIFFNumberOfTiles(t), 3u * 57037u);
+
+    std::vector<uint32_t> raster(static_cast<size_t>(width) * length);
+    /* As the OSS-Fuzz harness does, do not stop on errors: the failed
+     * tiles are tolerated, so the read still reports success. */
+    EXPECT_EQ(TIFFReadRGBAImage(t, width, length, raster.data(), 0), 1);
+    EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 1"));
+    EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 2"));
+}
+
+/*
+ * Only a search that read all the data it needed is remembered as failed.
+ * A failed seek or client read may succeed next time, so the next strile
+ * of the plane searches again; once the search has run out of data, later
+ * striles of the plane fail without reading anything.  The file is opened
+ * with "r", so the strile offsets are already loaded and the search's
+ * first seek and read are those of the strile data.
+ */
+void expectIoErrorDuringPlaneScanSearchIsNotCached(
+    void (*injectFault)(MemoryTiff &, TIFF *))
+{
+    if (!TIFFIsCODECConfigured(COMPRESSION_OJPEG))
+    {
+        GTEST_SKIP() << "OJPEG codec not configured";
+    }
+    std::ifstream in(
+        tifftest::imagePath("ojpeg_separate_planes_missing_sos.tiff"),
+        std::ios::binary);
+    ASSERT_TRUE(in);
+    MemoryTiff mem;
+    mem.data().assign(std::istreambuf_iterator<char>(in),
+                      std::istreambuf_iterator<char>());
+    ErrorCapture cap;
+    TiffPtr tif = adopt(mem.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    TIFF *t = tif.get();
+    ASSERT_EQ(TIFFNumberOfTiles(t), 3u * 57037u);
+    /* The first two tiles of the second plane. */
+    const uint32_t plane1 = 57037;
+    const uint32_t plane1Next = plane1 + 1;
+    std::vector<uint8_t> buf(static_cast<size_t>(TIFFTileSize(t)));
+    const tmsize_t bufSize = static_cast<tmsize_t>(buf.size());
+
+    /* The first plane's scan is found when the header is read. */
+    (void)TIFFReadEncodedTile(t, 0, buf.data(), bufSize);
+
+    injectFault(mem, t);
+    EXPECT_EQ(TIFFReadEncodedTile(t, plane1, buf.data(), bufSize), -1);
+    EXPECT_TRUE(cap.errorsContain(
+        "I/O error while searching for the scan of sample 1"));
+    EXPECT_FALSE(cap.errorsContain("Cannot find the scan of sample 1"));
+    mem.resetFaults();
+
+    const uint64_t beforeRetry = mem.readCalls();
+    EXPECT_EQ(TIFFReadEncodedTile(t, plane1, buf.data(), bufSize), -1);
+    EXPECT_GT(mem.readCalls(), beforeRetry);
+    EXPECT_TRUE(cap.errorsContain("Cannot find the scan of sample 1"));
+
+    const uint64_t beforeCached = mem.readCalls();
+    EXPECT_EQ(TIFFReadEncodedTile(t, plane1Next, buf.data(), bufSize), -1);
+    EXPECT_EQ(mem.readCalls(), beforeCached);
+}
+
+TEST(OjpegDecode, ReadErrorDuringPlaneScanSearchIsNotCached)
+{
+    expectIoErrorDuringPlaneScanSearchIsNotCached([](MemoryTiff &mem, TIFF *)
+                                                  { mem.failReadsAfter(0); });
+}
+
+/*
+ * A failed seek used to be ignored: the search read on from wherever the
+ * client was, and with later seeks succeeding, it ran out of data and was
+ * remembered as failed.  The client is first moved to the start of the
+ * file, so that a read there succeeds, and only the first seek of the
+ * search fails.
+ */
+TEST(OjpegDecode, SeekErrorDuringPlaneScanSearchIsNotCached)
+{
+    expectIoErrorDuringPlaneScanSearchIsNotCached(
+        [](MemoryTiff &mem, TIFF *tif)
+        {
+            ASSERT_EQ(TIFFGetSeekProc(tif)(TIFFClientdata(tif), 0, SEEK_SET),
+                      0u);
+            mem.failOneSeekAfter(0);
+        });
 }
 
 /* ------------------------------------------------------------------ */

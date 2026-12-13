@@ -205,13 +205,16 @@ std::vector<uint8_t> rawStrip0(MemoryTiff &mem)
  * Build a one-IFD single-strip JPEG file around a hand-assembled strip.
  * `byteCount` may disagree with strip.size() deliberately, and
  * `jpegTables`, when non-null, is written as a JPEGTables entry.
+ * RowsPerStrip is `rowsPerStrip`, or the image length if that is zero;
+ * with `writeRowsPerStrip` false the entry is left out.
  */
 void buildJpegFile(MemoryTiff &mem, const std::vector<uint8_t> &strip,
                    uint32_t width, uint32_t length, uint16_t samplesPerPixel,
                    uint16_t photometric, uint32_t byteCount,
                    const std::vector<uint8_t> *jpegTables = nullptr,
                    const std::vector<uint16_t> &ycbcrSubsampling = {},
-                   uint16_t bitsPerSample = 8)
+                   uint16_t bitsPerSample = 8, uint32_t rowsPerStrip = 0,
+                   bool writeRowsPerStrip = true)
 {
     RawTiff raw(RawTiff::ByteOrder::little, RawTiff::Variant::classic);
     const uint64_t data = raw.addData(strip.data(), strip.size());
@@ -225,10 +228,14 @@ void buildJpegFile(MemoryTiff &mem, const std::vector<uint8_t> &strip,
         raw.entryShort(TIFFTAG_COMPRESSION, {COMPRESSION_JPEG}),
         raw.entryShort(TIFFTAG_PHOTOMETRIC, {photometric}),
         raw.entryShort(TIFFTAG_SAMPLESPERPIXEL, {samplesPerPixel}),
-        raw.entryLong(TIFFTAG_ROWSPERSTRIP, {length}),
         raw.entryLong(TIFFTAG_STRIPOFFSETS, {static_cast<uint32_t>(data)}),
         raw.entryLong(TIFFTAG_STRIPBYTECOUNTS, {byteCount}),
     };
+    if (writeRowsPerStrip)
+    {
+        entries.push_back(raw.entryLong(
+            TIFFTAG_ROWSPERSTRIP, {rowsPerStrip != 0 ? rowsPerStrip : length}));
+    }
     if (jpegTables != nullptr)
     {
         entries.push_back(RawTiff::entryRaw(TIFFTAG_JPEGTABLES,
@@ -1185,6 +1192,113 @@ TEST_F(Jpeg, JpegTablesReadCopyFailureLeavesNoTable)
     }
     EXPECT_TRUE(sawCopyFailure);
     EXPECT_TRUE(sawTables);
+}
+
+TEST_F(Jpeg, LastStripAsTallAsRowsPerStripIsTolerated)
+{
+    /* Some writers leave the last strip's JPEG stream at the full
+     * RowsPerStrip height instead of cutting it to the image length.  The
+     * decoder warns and decodes the rows the image needs. */
+    constexpr uint32_t kWidth = 16;
+    const std::vector<uint8_t> pixels = greyRamp(kWidth, 32);
+    MemoryTiff source;
+    writeGreyJpeg(source, "wl", kWidth, 32, 32, pixels, -1,
+                  0 /* standalone stream */);
+    const std::vector<uint8_t> strip = rawStrip0(source);
+    ASSERT_FALSE(strip.empty());
+
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, kWidth, 24, 1, PHOTOMETRIC_MINISBLACK,
+                  static_cast<uint32_t>(strip.size()), nullptr, {}, 8, 32);
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> out(static_cast<size_t>(kWidth) * 24, 0xCC);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(out.size()));
+    EXPECT_TRUE(capture.errors().empty());
+    ASSERT_FALSE(capture.warnings().empty());
+    EXPECT_TRUE(isDiag(capture.warnings()[0], "JPEGPreDecode",
+                       {"JPEG strip size exceeds expected dimensions"}));
+    EXPECT_LE(maxAbsDiff(out, std::vector<uint8_t>(pixels.begin(),
+                                                   pixels.begin() + 16 * 24)),
+              8);
+    TIFFClose(tif);
+}
+
+TEST_F(Jpeg, LastStripTallerThanRowsPerStripIsRejected)
+{
+    /* Regression test for #967: the tolerance above also accepted a last
+     * strip whose JPEG stream was taller than RowsPerStrip, by any amount,
+     * and libjpeg then sized its buffers from the stream's height (a 20-row
+     * image declaring 39953 rows used gigabytes).  A stream taller than
+     * RowsPerStrip is now refused like any other oversized strip. */
+    constexpr uint32_t kWidth = 16;
+    MemoryTiff source;
+    writeGreyJpeg(source, "wl", kWidth, 32, 32, greyRamp(kWidth, 32), -1,
+                  0 /* standalone stream */);
+    const std::vector<uint8_t> strip = rawStrip0(source);
+    ASSERT_FALSE(strip.empty());
+
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, kWidth, 16, 1, PHOTOMETRIC_MINISBLACK,
+                  static_cast<uint32_t>(strip.size()));
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    std::vector<uint8_t> out(static_cast<size_t>(kWidth) * 16, 0xCC);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_TRUE(capture.errorsContain(
+        "JPEG strip/tile size exceeds expected dimensions"));
+    TIFFClose(tif);
+}
+
+/*
+ * The bound above must not be RowsPerStrip itself when RowsPerStrip is its
+ * default of 2**32-1 (one strip for the whole image), whether the entry is
+ * absent or stores that value: a 16-row image could then carry a stream of
+ * any height.  The image length bounds such a strip instead.
+ */
+static void expectTallerStreamRejected(bool writeRowsPerStrip,
+                                       uint32_t rowsPerStrip)
+{
+    constexpr uint32_t kWidth = 16;
+    MemoryTiff source;
+    writeGreyJpeg(source, "wl", kWidth, 32, 32, greyRamp(kWidth, 32), -1,
+                  0 /* standalone stream */);
+    const std::vector<uint8_t> strip = rawStrip0(source);
+    ASSERT_FALSE(strip.empty());
+
+    MemoryTiff mem;
+    buildJpegFile(mem, strip, kWidth, 16, 1, PHOTOMETRIC_MINISBLACK,
+                  static_cast<uint32_t>(strip.size()), nullptr, {}, 8,
+                  rowsPerStrip, writeRowsPerStrip);
+    ErrorCapture capture;
+    TIFF *tif = mem.open("r", capture.options());
+    ASSERT_NE(tif, nullptr);
+    uint32_t rps = 0;
+    ASSERT_EQ(TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rps), 1);
+    EXPECT_EQ(rps, UINT32_MAX);
+    std::vector<uint8_t> out(static_cast<size_t>(kWidth) * 16, 0xCC);
+    EXPECT_EQ(TIFFReadEncodedStrip(tif, 0, out.data(),
+                                   static_cast<tmsize_t>(out.size())),
+              static_cast<tmsize_t>(-1));
+    EXPECT_TRUE(capture.errorsContain(
+        "JPEG strip/tile size exceeds expected dimensions"));
+    TIFFClose(tif);
+}
+
+TEST_F(Jpeg, TallerStreamWithoutRowsPerStripIsRejected)
+{
+    expectTallerStreamRejected(false, 0);
+}
+
+TEST_F(Jpeg, TallerStreamWithWholeImageRowsPerStripIsRejected)
+{
+    expectTallerStreamRejected(true, UINT32_MAX);
 }
 
 TEST_F(Jpeg, ComponentCountMismatchIsRejected)

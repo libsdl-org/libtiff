@@ -199,4 +199,225 @@ TEST(DirreadRational, BigTiffInline)
     EXPECT_EQ(v, 0.0);
 }
 
+/* ------------------------------------------------------------------ */
+/* Classifying strile lookup failures                                  */
+/* ------------------------------------------------------------------ */
+
+/*
+ * A strile lookup that loads a lazy metadata page tells a seek or client
+ * read failure, which a later lookup can get past, from an error in the
+ * file, which every later lookup repeats.  Callers that remember failures
+ * (the OJPEG scan search) remember only the second kind.
+ */
+constexpr uint32_t kLazyStrips = 2500;
+
+/* Write a one-row-per-strip image with kLazyStrips strips: its offset and
+ * byte-count arrays span several 4096-byte pages.  `mode` is the TIFFOpen()
+ * mode, "w" for classic TIFF or "w8" for BigTIFF. */
+void writeManyStrips(MemoryTiff &mem, const char *mode = "w")
+{
+    ErrorCapture cap;
+    TIFF *tif = mem.open(mode, cap.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, 4u), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_IMAGELENGTH, kLazyStrips), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 8), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 1), 1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK),
+              1);
+    ASSERT_EQ(TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, 1u), 1);
+    uint8_t row[4] = {1, 2, 3, 4};
+    for (uint32_t i = 0; i < kLazyStrips; i++)
+    {
+        ASSERT_EQ(TIFFWriteEncodedStrip(tif, i, row, sizeof row),
+                  static_cast<tmsize_t>(sizeof row));
+    }
+    TIFFClose(tif);
+    ASSERT_TRUE(cap.errors().empty());
+}
+
+TEST(StrileStatus, LazyReadFailureIsIoError)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeManyStrips(mem));
+    ErrorCapture cap;
+    TIFF *tif = mem.open("rO", cap.options());
+    ASSERT_NE(tif, nullptr);
+    TIFFStrileStatus status = TIFF_STRILE_DATA_ERROR;
+    const uint64_t first = _TIFFGetStrileOffsetWithStatus(tif, 0, &status);
+    EXPECT_EQ(status, TIFF_STRILE_OK);
+    EXPECT_NE(first, 0u);
+
+    /* Strile kLazyStrips - 1 is on another page, not yet loaded. */
+    mem.failReadsAfter(0);
+    EXPECT_EQ(_TIFFGetStrileOffsetWithStatus(tif, kLazyStrips - 1, &status),
+              0u);
+    EXPECT_EQ(status, TIFF_STRILE_IO_ERROR);
+    int err = 0;
+    EXPECT_EQ(TIFFGetStrileOffsetWithErr(tif, kLazyStrips - 1, &err), 0u);
+    EXPECT_EQ(err, 1);
+
+    mem.resetFaults();
+    EXPECT_EQ(_TIFFGetStrileOffsetWithStatus(tif, kLazyStrips - 1, &status),
+              first + uint64_t{4} * (kLazyStrips - 1));
+    EXPECT_EQ(status, TIFF_STRILE_OK);
+    EXPECT_EQ(_TIFFGetStrileByteCountWithStatus(tif, kLazyStrips - 1, &status),
+              4u);
+    EXPECT_EQ(status, TIFF_STRILE_OK);
+    TIFFClose(tif);
+}
+
+TEST(StrileStatus, LazySeekFailureIsIoError)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeManyStrips(mem));
+    ErrorCapture cap;
+    TIFF *tif = mem.open("rO", cap.options());
+    ASSERT_NE(tif, nullptr);
+    mem.failSeeksAfter(0);
+    TIFFStrileStatus status = TIFF_STRILE_OK;
+    EXPECT_EQ(_TIFFGetStrileByteCountWithStatus(tif, kLazyStrips - 1, &status),
+              0u);
+    EXPECT_EQ(status, TIFF_STRILE_IO_ERROR);
+    mem.resetFaults();
+    EXPECT_EQ(_TIFFGetStrileByteCountWithStatus(tif, kLazyStrips - 1, &status),
+              4u);
+    EXPECT_EQ(status, TIFF_STRILE_OK);
+    TIFFClose(tif);
+}
+
+/* A client may report an I/O error by returning zero or a short count, as
+ * the native Windows backend returns zero: for a page within the file,
+ * that is an I/O error too. */
+void expectIncompleteLazyReadIsIoError(tmsize_t result)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeManyStrips(mem));
+    ErrorCapture cap;
+    TIFF *tif = mem.open("rO", cap.options());
+    ASSERT_NE(tif, nullptr);
+    mem.failReadsAfter(0, result);
+    TIFFStrileStatus status = TIFF_STRILE_OK;
+    EXPECT_EQ(_TIFFGetStrileByteCountWithStatus(tif, kLazyStrips - 1, &status),
+              0u);
+    EXPECT_EQ(status, TIFF_STRILE_IO_ERROR);
+    mem.resetFaults();
+    EXPECT_EQ(_TIFFGetStrileByteCountWithStatus(tif, kLazyStrips - 1, &status),
+              4u);
+    EXPECT_EQ(status, TIFF_STRILE_OK);
+    TIFFClose(tif);
+}
+
+TEST(StrileStatus, LazyZeroReadIsIoError)
+{
+    expectIncompleteLazyReadIsIoError(0);
+}
+
+TEST(StrileStatus, LazyShortReadIsIoError)
+{
+    expectIncompleteLazyReadIsIoError(2);
+}
+
+/* An array that runs past the end of the file gives a short read each
+ * time: a data error, not an I/O error. */
+TEST(StrileStatus, LazyArrayPastEndOfFileIsDataError)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeManyStrips(mem));
+    ErrorCapture cap;
+    TIFF *tif = mem.open("rO", cap.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_FALSE(tif->tif_flags & TIFF_BIGTIFF);
+    ASSERT_FALSE(tif->tif_flags & TIFF_SWAB);
+    ASSERT_GT(tif->tif_dir.td_stripoffset_entry.tdir_count, 4u);
+    tif->tif_dir.td_stripoffset_entry.tdir_offset.toff_long =
+        static_cast<uint32_t>(mem.data().size() - 8);
+    TIFFStrileStatus status = TIFF_STRILE_OK;
+    EXPECT_EQ(_TIFFGetStrileOffsetWithStatus(tif, kLazyStrips - 1, &status),
+              0u);
+    EXPECT_EQ(status, TIFF_STRILE_DATA_ERROR);
+    TIFFClose(tif);
+}
+
+/* A page beyond the range a seek can reach (2**63 - 1) is refused by the
+ * library without calling the client: a data error, not an I/O error. */
+TEST(StrileStatus, LazyPageBeyondSeekRangeIsDataError)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeManyStrips(mem, "w8"));
+    ErrorCapture cap;
+    TIFF *tif = mem.open("rO", cap.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_TRUE(tif->tif_flags & TIFF_BIGTIFF);
+    ASSERT_FALSE(tif->tif_flags & TIFF_SWAB);
+    ASSERT_GT(tif->tif_dir.td_stripoffset_entry.tdir_count, 4u);
+    tif->tif_dir.td_stripoffset_entry.tdir_offset.toff_long8 =
+        static_cast<uint64_t>(INT64_MAX) - 4;
+    const uint64_t seeksBefore = mem.seekCalls();
+    TIFFStrileStatus status = TIFF_STRILE_OK;
+    EXPECT_EQ(_TIFFGetStrileOffsetWithStatus(tif, kLazyStrips - 1, &status),
+              0u);
+    EXPECT_EQ(status, TIFF_STRILE_DATA_ERROR);
+    EXPECT_EQ(mem.seekCalls(), seeksBefore);
+    TIFFClose(tif);
+}
+
+/* The native size procedures return zero when the query fails.  An open
+ * TIFF file is never empty, so that means the size is unknown, not that
+ * the page lies past the end: the failure may still be retried. */
+TEST(StrileStatus, LazyReadFailureWithUnknownSizeIsIoError)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeManyStrips(mem));
+    ErrorCapture cap;
+    TIFF *tif = mem.open("rO", cap.options());
+    ASSERT_NE(tif, nullptr);
+    mem.failReadsAfter(0, 0);
+    mem.failSizeQueries();
+    TIFFStrileStatus status = TIFF_STRILE_OK;
+    EXPECT_EQ(_TIFFGetStrileByteCountWithStatus(tif, kLazyStrips - 1, &status),
+              0u);
+    EXPECT_EQ(status, TIFF_STRILE_IO_ERROR);
+    mem.resetFaults();
+    EXPECT_EQ(_TIFFGetStrileByteCountWithStatus(tif, kLazyStrips - 1, &status),
+              4u);
+    EXPECT_EQ(status, TIFF_STRILE_OK);
+    TIFFClose(tif);
+}
+
+/* A page beyond the seek range fails every time, whether or not the file
+ * size is known. */
+TEST(StrileStatus, LazyPageBeyondSeekRangeIsDataErrorWithUnknownSize)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeManyStrips(mem, "w8"));
+    ErrorCapture cap;
+    TIFF *tif = mem.open("rO", cap.options());
+    ASSERT_NE(tif, nullptr);
+    ASSERT_TRUE(tif->tif_flags & TIFF_BIGTIFF);
+    ASSERT_FALSE(tif->tif_flags & TIFF_SWAB);
+    tif->tif_dir.td_stripoffset_entry.tdir_offset.toff_long8 =
+        static_cast<uint64_t>(INT64_MAX) - 4;
+    mem.failSizeQueries();
+    TIFFStrileStatus status = TIFF_STRILE_OK;
+    EXPECT_EQ(_TIFFGetStrileOffsetWithStatus(tif, kLazyStrips - 1, &status),
+              0u);
+    EXPECT_EQ(status, TIFF_STRILE_DATA_ERROR);
+    mem.resetFaults();
+    TIFFClose(tif);
+}
+
+TEST(StrileStatus, OutOfRangeStrileIsDataError)
+{
+    MemoryTiff mem;
+    ASSERT_NO_FATAL_FAILURE(writeManyStrips(mem));
+    ErrorCapture cap;
+    TIFF *tif = mem.open("r", cap.options());
+    ASSERT_NE(tif, nullptr);
+    TIFFStrileStatus status = TIFF_STRILE_OK;
+    EXPECT_EQ(_TIFFGetStrileOffsetWithStatus(tif, kLazyStrips, &status), 0u);
+    EXPECT_EQ(status, TIFF_STRILE_DATA_ERROR);
+    TIFFClose(tif);
+}
+
 } // namespace

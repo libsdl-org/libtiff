@@ -23,7 +23,14 @@ tmsize_t MemoryTiff::readProc(thandle_t h, void *buf, tmsize_t size)
     auto *m = static_cast<MemoryTiff *>(h);
     if (m->readCalls_++ >= m->readFailAt_)
     {
-        return static_cast<tmsize_t>(-1);
+        if (m->readFailResult_ < 0)
+        {
+            return static_cast<tmsize_t>(-1);
+        }
+        if (m->readFailResult_ < size)
+        {
+            size = m->readFailResult_;
+        }
     }
     if (size <= 0 || m->pos_ >= m->data_.size())
     {
@@ -62,7 +69,8 @@ tmsize_t MemoryTiff::writeProc(thandle_t h, void *buf, tmsize_t size)
 toff_t MemoryTiff::seekProc(thandle_t h, toff_t off, int whence)
 {
     auto *m = static_cast<MemoryTiff *>(h);
-    if (m->seekCalls_++ >= m->seekFailAt_)
+    const uint64_t call = m->seekCalls_++;
+    if (call >= m->seekFailAt_ && call < m->seekFailEnd_)
     {
         return static_cast<toff_t>(-1);
     }
@@ -88,7 +96,8 @@ int MemoryTiff::closeProc(thandle_t) { return 0; }
 
 toff_t MemoryTiff::sizeProc(thandle_t h)
 {
-    return static_cast<MemoryTiff *>(h)->data_.size();
+    auto *m = static_cast<MemoryTiff *>(h);
+    return m->sizeFails_ ? 0 : m->data_.size();
 }
 
 int MemoryTiff::mapProc(thandle_t h, void **base, toff_t *size)

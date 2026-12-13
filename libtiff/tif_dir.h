@@ -957,6 +957,67 @@ extern "C"
     extern int _TIFFFillStriles(TIFF *tif);
 
     /**
+     * @brief Classify the outcome of a strile offset or byte-count lookup.
+     * @ingroup libtiff_private_strile_metadata
+     *
+     * Lets a caller that would otherwise remember a failure tell a client
+     * I/O failure, which a later lookup may get past, from an error in the
+     * file's own metadata, which every later lookup repeats.
+     */
+    typedef enum
+    {
+        /** @brief The value was found (it may still be zero). */
+        TIFF_STRILE_OK = 0,
+        /** @brief The metadata is invalid or out of range (including a lazy
+         * page known to extend past the end of the file, or starting beyond
+         * the seek range), an allocation failed, or the deferred arrays
+         * could not be loaded; a later lookup fails the same way. */
+        TIFF_STRILE_DATA_ERROR = 1,
+        /** @brief The seek or read of a lazy metadata page failed or was
+         * short, and the page is not known to lie outside the file (the
+         * file size may be unknown); the entry stays unloaded, so a later
+         * lookup reads it again. */
+        TIFF_STRILE_IO_ERROR = 2
+    } TIFFStrileStatus;
+
+    /**
+     * @brief Look up a strile offset, classifying any failure.
+     * @ingroup libtiff_private_strile_metadata
+     *
+     * As TIFFGetStrileOffsetWithErr(), which reports both kinds of failure
+     * alike, but tells a retryable I/O failure from a data error. May load
+     * deferred arrays or a lazy page, with the same allocation, I/O and
+     * diagnostic effects.
+     *
+     * @param[in,out] tif Non-NULL live handle with matching schema/state;
+     * serialise access externally.
+     * @param[in] strile Zero-based logical strile index.
+     * @param[out] status Non-NULL outcome of this lookup.
+     * @return The offset, or zero when unavailable.
+     */
+    extern uint64_t _TIFFGetStrileOffsetWithStatus(TIFF *tif, uint32_t strile,
+                                                   TIFFStrileStatus *status);
+
+    /**
+     * @brief Look up a strile byte count, classifying any failure.
+     * @ingroup libtiff_private_strile_metadata
+     *
+     * As TIFFGetStrileByteCountWithErr(), which reports both kinds of
+     * failure alike, but tells a retryable I/O failure from a data error.
+     * May load deferred arrays or a lazy page, with the same allocation, I/O
+     * and diagnostic effects.
+     *
+     * @param[in,out] tif Non-NULL live handle with matching schema/state;
+     * serialise access externally.
+     * @param[in] strile Zero-based logical strile index.
+     * @param[out] status Non-NULL outcome of this lookup.
+     * @return The byte count, or zero when unavailable.
+     */
+    extern uint64_t _TIFFGetStrileByteCountWithStatus(TIFF *tif,
+                                                      uint32_t strile,
+                                                      TIFFStrileStatus *status);
+
+    /**
      * @brief Identify the namespace described by a field array.
      * @ingroup libtiff_private_fields
      */
